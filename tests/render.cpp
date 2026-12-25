@@ -86,6 +86,7 @@ int main(int argc, char** argv)
 		Picture(painter, used, name + "-collapsed.png", 560, 0, position, Size::Medium, false, selected, true);
 	}
 	Picture(painter, desk, folder + "\\tower-bottom.png", 2400, 260, Position::Tower, Size::Medium, false);
+	Picture(painter, desk, folder + "\\tower-docked-bottom.png", 1600, 360, Position::Tower, Size::Medium, false);
 	Picture(painter, desk, folder + "\\tower-dragging.png", 1200, 640, Position::Tower, Size::Medium, false, "", false, "KLM60N", { 460, 330 });
 	return 0;
 }

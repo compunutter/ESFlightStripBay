@@ -6,6 +6,8 @@ It shares one screen with the radar, for mouse and keyboard, or goes on a second
 
 ![Tower](docs/tower.png)
 
+The pictures here are drawn by the plugin with made-up traffic.
+
 ## Start
 
 1. Load the plugin ([Install](#install)) and connect. The strip bays open inside EuroScope's window.
@@ -69,7 +71,13 @@ Most bays fill from the bottom, so the strip at the bottom is next.
 | Click the title of a bay | Tap | Fold or unfold it |
 | Right click a bay | | New strip, information strip, fold |
 
-![Menu of a strip](docs/menu.png)
+Dragging a strip onto the runway. The yellow line shows where it will go:
+
+![Dragging a strip](docs/drag.png)
+
+Choosing a level, and the menu of a strip:
+
+![Choosing a level](docs/level.png) ![Menu of a strip](docs/menu.png)
 
 A **pen** writes anywhere on a strip except on the callsign and the button. Its eraser takes away what it touches. **WRITE** in the bottom bar lets the mouse write as well.
 
@@ -102,9 +110,25 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **OPACITY** | See the radar through it |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
 
+**BOTTOM**, below the radar:
+
 ![Docked at the bottom](docs/bottom.png)
 
+**TOUCH**, for a second screen, with a heading written on QTR27 by pen:
+
+![Touch size](docs/touch.png)
+
+**PAPER**:
+
 ![Paper](docs/paper.png)
+
+**SMALL**, beside the radar:
+
+![Small size](docs/small.png)
+
+Collapsed:
+
+![Collapsed](docs/collapsed.png)
 
 The keyboard stays with EuroScope's command line, except while you type a value in a menu of the strips.
 
