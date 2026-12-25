@@ -1,0 +1,5 @@
+LIBRARY ESFlightStripBay
+
+EXPORTS
+	EuroScopePlugInInit=?EuroScopePlugInInit@@YAXPAPAVCPlugIn@EuroScopePlugIn@@@Z
+	EuroScopePlugInExit=?EuroScopePlugInExit@@YAXXZ

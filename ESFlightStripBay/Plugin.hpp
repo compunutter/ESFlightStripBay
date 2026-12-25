@@ -1,0 +1,90 @@
+#pragma once
+
+#include "BayWindow.hpp"
+#include "Commands.hpp"
+#include "Desk.hpp"
+#include "Painter.hpp"
+
+#include "EuroScopePlugIn.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class CESFlightStripBayPlugin : public EuroScopePlugIn::CPlugIn, private ESFlightStripBay::Controls, private ESFlightStripBay::BayHost
+{
+public:
+	CESFlightStripBayPlugin();
+	virtual ~CESFlightStripBayPlugin();
+
+	void OnTimer(int Counter) override;
+	bool OnCompileCommand(const char* sCommandLine) override;
+	void OnAirportRunwayActivityChanged(void) override;
+	void OnNewMetarReceived(const char* sStation, const char* sFullMetar) override;
+	void OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFlightPlan FlightPlan, const char* sSenderController, const char* sTargetController) override;
+	void OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area) override;
+	void OnGetTagItem(EuroScopePlugIn::CFlightPlan FlightPlan, EuroScopePlugIn::CRadarTarget RadarTarget, int ItemCode, int TagData,
+		char sItemString[16], int* pColorCode, COLORREF* pRGB, double* pFontSize) override;
+	EuroScopePlugIn::CRadarScreen* OnRadarScreenCreated(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated) override;
+
+	void SetRadarArea(const RECT& area);	// within the radar view
+
+private:
+	// Controls
+	void SetGroundState(const std::string& callsign, ESFlightStripBay::GroundState state) override;
+	void SetClearance(const std::string& callsign, bool cleared) override;
+	void SetLevel(const std::string& callsign, int feet) override;
+	void SetHeading(const std::string& callsign, int degrees) override;
+	void SetSpeed(const std::string& callsign, int knots) override;
+	void SetSquawk(const std::string& callsign, const std::string& code) override;
+	void SetDirect(const std::string& callsign, const std::string& fix) override;
+	void Assume(const std::string& callsign) override;
+	void Refuse(const std::string& callsign) override;
+	void Release(const std::string& callsign) override;
+	void Handoff(const std::string& callsign, const std::string& controller) override;
+
+	// BayHost
+	ESFlightStripBay::Desk& Strips() override { return m_Desk; }
+	std::string Qnh() override;
+	std::string Hint() override;
+	RECT RadarArea() override;
+	std::string Selected() override;
+	void Select(const std::string& callsign) override;
+	std::vector<ESFlightStripBay::OnlineController> Controllers() override;
+	void Pass(const std::string& callsign, const std::string& controller) override;
+	std::string AirportChoice() override { return m_Airports; }
+	void ChooseAirports(const std::string& airports) override;
+	void StripsChanged() override;
+	void SettingsChanged() override;
+	void NewWindow(ESFlightStripBay::BayWindow& beside) override;
+	void RemoveWindow(ESFlightStripBay::BayWindow& window) override;
+	bool IsOnly(const ESFlightStripBay::BayWindow& window) override;
+
+	void CreateWindows();
+	std::string Login() const;
+	void FollowLogin();
+	void Refresh();
+	void Tag(const std::string& callsign, const std::string& code);
+	void Check(bool accepted, const std::string& callsign, const char* what);
+	ESFlightStripBay::BayWindow* WindowWith(const std::string& callsign);
+	ESFlightStripBay::Position Board();
+	void Run(const ESFlightStripBay::Command& command, ESFlightStripBay::BayWindow& window);
+	void RunOnStrip(const ESFlightStripBay::Command& command);
+	void Tell(const std::string& message);
+	std::string LoadValue(const std::string& variable);
+	void SaveValue(const std::string& variable, const std::string& description, const std::string& value);
+
+	ESFlightStripBay::Desk m_Desk;
+	ESFlightStripBay::Painter m_Painter;
+	HWND m_Owner = nullptr;
+	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Windows;
+	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Removed;	// until nothing is running in them
+	std::string m_Airports;		// chosen by hand
+	std::string m_Login;
+	bool m_LoginKnown = false;
+	std::map<std::string, std::string> m_Pressures;		// by station
+	RECT m_RadarArea = { 0, 0, 0, 0 };
+	RECT m_Docked = { 0, 0, 0, 0 };		// where the windows were docked last
+	bool m_RunwaysChanged = true;
+};

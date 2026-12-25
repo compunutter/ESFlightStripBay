@@ -1,0 +1,1145 @@
+#include "Desk.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <sstream>
+
+namespace ESFlightStripBay
+{
+namespace
+{
+
+// Pilots who lose their connection are often back within minutes. What was written about them
+// is kept for this long.
+const unsigned long long kRemember = 10ULL * 60 * 1000;
+
+const int kPendingMinutes = 30;		// how early a sector gets its strips
+const unsigned long long kFresh = 30ULL * 1000;	// how long a strip that came by itself stands out
+const unsigned long long kAnswer = 5ULL * 1000;		// how long EuroScope may take to know what it was told
+
+struct ActionText
+{
+	Action action;
+	const char* button;
+	const char* menu;
+};
+
+const ActionText kActionTexts[] =
+{
+	{ Action::Clear, "CLR", "Clearance given" },
+	{ Action::CancelClearance, "UNCLR", "Cancel clearance" },
+	{ Action::Start, "START", "Start approved" },
+	{ Action::Push, "PUSH", "Push approved" },
+	{ Action::Taxi, "TAXI", "Taxi" },
+	{ Action::ToTower, "TWR", "Transfer to tower" },
+	{ Action::TaxiIn, "TAXI", "Taxi in" },
+	{ Action::Park, "PARK", "On stand" },
+	{ Action::HoldingPoint, "HP", "At the holding point" },
+	{ Action::LineUp, "LINE UP", "Line up" },
+	{ Action::TakeOff, "T/O", "Cleared for take-off" },
+	{ Action::CancelTakeOff, "STOP", "Cancel take-off" },
+	{ Action::Land, "LAND", "Cleared to land" },
+	{ Action::TouchAndGo, "T&G", "Cleared touch and go" },
+	{ Action::CancelLanding, "CONT", "Cancel landing clearance" },
+	{ Action::GoAround, "GA", "Go around" },
+	{ Action::Vacated, "VAC", "Runway vacated" },
+	{ Action::Airborne, "AIR", "Airborne" },
+	{ Action::ToRadar, "RADAR", "Transfer to radar" },
+	{ Action::Assume, "ASSUME", "Assume" },
+	{ Action::Refuse, "REFUSE", "Refuse handoff" },
+	{ Action::ClearedApproach, "APP", "Cleared approach (ILS)" },
+	{ Action::CancelApproach, "UNAPP", "Cancel approach clearance" },
+	{ Action::Hold, "HOLD", "Hold" },
+	{ Action::LeaveHold, "LEAVE", "Leave the hold" },
+	{ Action::Handoff, "XFER", "Transfer to next controller" },
+	{ Action::Release, "DROP", "Release" },
+	{ Action::Remove, "DONE", "Remove strip" },
+};
+
+bool InTheAir(const Flight& flight)
+{
+	return flight.radar && flight.groundSpeed >= 60 && (std::abs(flight.verticalSpeed) > 200
+		|| (flight.fromOrigin > 2.0 && flight.toDestination > 2.0));
+}
+
+bool OnTheGround(const Flight& flight)
+{
+	return flight.radar && flight.groundSpeed < 50;
+}
+
+bool HasIt(const Flight& flight)
+{
+	return flight.control == Control::Mine || flight.control == Control::OfferedByMe;
+}
+
+// Bays an aircraft's strip can go back and forth between.
+bool Circles(BayId bay)
+{
+	return bay == BayId::Circuit;
+}
+
+std::string Upper(std::string text)
+{
+	std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+	return text;
+}
+
+} // namespace
+
+const char* ButtonText(Action action)
+{
+	for (const ActionText& text : kActionTexts)
+		if (text.action == action)
+			return text.button;
+	return "";
+}
+
+const char* MenuText(Action action)
+{
+	for (const ActionText& text : kActionTexts)
+		if (text.action == action)
+			return text.menu;
+	return "";
+}
+
+const std::vector<std::string>& Board::In(BayId bay) const
+{
+	static const std::vector<std::string> kEmpty;
+	const auto found = bays.find(bay);
+	return found == bays.end() ? kEmpty : found->second;
+}
+
+Desk::Desk(Controls& controls)
+	: m_Controls(controls)
+{
+}
+
+// ---- airports and runways --------------------------------------------------------------
+
+void Desk::SetAirports(const std::vector<std::string>& airports)
+{
+	if (airports == m_Airports)
+		return;
+	m_Airports = airports;
+	for (const auto& entry : m_Flights)
+		PlaceAll(entry.second);
+}
+
+void Desk::SetRunways(const std::vector<ActiveRunway>& runways)
+{
+	m_Runways = runways;
+}
+
+bool Desk::IsHome(const std::string& airport) const
+{
+	return !airport.empty() && std::any_of(m_Airports.begin(), m_Airports.end(),
+		[&](const std::string& home) { return airport.compare(0, home.size(), home) == 0; });
+}
+
+// With one airport the runways need no more than their name.
+std::vector<std::string> Desk::RunwayNames() const
+{
+	std::set<std::string> airports;
+	for (const ActiveRunway& runway : m_Runways)
+		if (IsHome(runway.airport))
+			airports.insert(runway.airport);
+	std::vector<std::string> names;
+	for (const ActiveRunway& runway : m_Runways)
+	{
+		if (!IsHome(runway.airport))
+			continue;
+		const std::string name = airports.size() > 1 ? runway.airport + " " + runway.name : runway.name;
+		if (std::find(names.begin(), names.end(), name) == names.end())
+			names.push_back(name);
+	}
+	return names;
+}
+
+std::string Desk::RunwayOf(Position position, const Flight& flight) const
+{
+	const std::string& chosen = MarksOf(flight.callsign).runway;
+	if (!chosen.empty())
+		return chosen;
+	const Kind kind = KindOf(position, flight);
+	const bool arriving = kind == Kind::Arrival || (kind == Kind::Local && MarksOf(flight.callsign).flown);
+	const std::string& airport = arriving ? flight.destination : flight.origin;
+	const std::string& name = arriving ? flight.arrivalRunway : flight.departureRunway;
+	const std::vector<std::string> names = RunwayNames();
+	if (!name.empty())
+	{
+		const std::string full = airport + " " + name;
+		return std::find(names.begin(), names.end(), full) != names.end() ? full : name;
+	}
+
+	// No runway in the flight plan, but when only one is in use for this it must be that.
+	std::string only;
+	for (const ActiveRunway& runway : m_Runways)
+	{
+		if (runway.airport != airport || !(arriving ? runway.arrivals : runway.departures))
+			continue;
+		if (!only.empty())
+			return std::string();
+		const std::string full = runway.airport + " " + runway.name;
+		only = std::find(names.begin(), names.end(), full) != names.end() ? full : runway.name;
+	}
+	return only;
+}
+
+const LastDeparture* Desk::LastFrom(const std::string& runway) const
+{
+	const auto found = m_LastDepartures.find(runway);
+	return found == m_LastDepartures.end() ? nullptr : &found->second;
+}
+
+// ---- flights ---------------------------------------------------------------------------
+
+const Flight* Desk::Find(const std::string& callsign) const
+{
+	const auto found = m_Flights.find(callsign);
+	return found == m_Flights.end() ? nullptr : &found->second;
+}
+
+const Marks& Desk::MarksOf(const std::string& callsign) const
+{
+	static const Marks kNone;
+	const auto found = m_Marks.find(callsign);
+	return found == m_Marks.end() ? kNone : found->second;
+}
+
+const Strip* Desk::FindStrip(Position position, const std::string& id) const
+{
+	const Board& board = At(position);
+	const auto found = board.strips.find(id);
+	return found == board.strips.end() ? nullptr : &found->second;
+}
+
+Strip* Desk::Get(Position position, const std::string& id)
+{
+	return const_cast<Strip*>(FindStrip(position, id));
+}
+
+Kind Desk::KindOf(Position position, const Flight& flight) const
+{
+	bool from = IsHome(flight.origin), to = IsHome(flight.destination);
+	if (position == Position::Area)
+	{
+		// A sector does not have an airport. Its strips are about its region.
+		const auto regional = [&](const std::string& airport)
+		{
+			if (m_Airports.empty())
+				return airport.compare(0, 2, "EG") == 0;
+			return std::any_of(m_Airports.begin(), m_Airports.end(), [&](const std::string& home)
+				{ return airport.size() >= 2 && airport.compare(0, 2, home, 0, 2) == 0; });
+		};
+		from = regional(flight.origin);
+		to = regional(flight.destination);
+	}
+	else if (from && (flight.destination.empty() || flight.destination == flight.origin || flight.destination == "ZZZZ"))
+		return Kind::Local;
+	if (from && to)
+		return flight.fromOrigin <= flight.toDestination ? Kind::Departure : Kind::Arrival;
+	return from ? Kind::Departure : to ? Kind::Arrival : Kind::Transit;
+}
+
+bool Desk::Wants(const std::string& callsign, const std::string& origin, const std::string& destination, Control control) const
+{
+	if (control != Control::NotConcerned || IsHome(origin) || IsHome(destination))
+		return true;
+	return std::any_of(std::begin(m_Pinned), std::end(m_Pinned),
+		[&](const std::set<std::string>& pinned) { return pinned.count(callsign) != 0; });
+}
+
+// Where the state of an aircraft would put its strip. What it was before matters where a
+// distance decides, so that a strip does not flicker between two bays.
+BayId Desk::Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const
+{
+	const Kind kind = KindOf(position, flight);
+	const bool air = InTheAir(flight);
+	const bool ground = OnTheGround(flight);
+	const bool back = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
+	const bool landed = back && marks.flown && ground && (flight.toDestination < 5.0 || kind == Kind::Local);
+	const bool outbound = !back && kind != Kind::Transit;
+	const auto within = [&](double distance, double near, BayId here) { return distance < (before == here ? near * 1.2 : near); };
+
+	switch (position)
+	{
+	case Position::Ground:
+		if (outbound)
+		{
+			if (air)
+				return BayId::Hidden;
+			switch (flight.ground)
+			{
+			case GroundState::StartUp:
+			case GroundState::Push: return BayId::StartPush;
+			case GroundState::Taxi: return BayId::TaxiOut;
+			case GroundState::Depart: return BayId::WithTower;
+			default: break;
+			}
+			if (flight.clearance)
+				return BayId::Cleared;
+			return ground && flight.fromOrigin < 5.0 ? BayId::Pending : BayId::Hidden;
+		}
+		if (!back || flight.ground == GroundState::Parked)
+			return BayId::Hidden;
+		if (flight.ground == GroundState::TaxiIn)
+			return BayId::TaxiIn;
+		if (landed || (kind == Kind::Arrival && air && within(flight.toDestination, 12.0, BayId::Arrivals)))
+			return BayId::Arrivals;
+
+		// Taxiing when this controller came. One that does not move is parked.
+		return kind == Kind::Arrival && ground && flight.toDestination < 5.0 && (flight.groundSpeed > 2 || before == BayId::Arrivals)
+			? BayId::Arrivals : BayId::Hidden;
+
+	case Position::Tower:
+		if (kind == Kind::Transit)
+			return HasIt(flight) && air ? BayId::Circuit : BayId::Hidden;
+		if (kind == Kind::Local && (air || (marks.flown && flight.radar && !ground)))	// also while it touches and goes
+			return within(flight.fromOrigin, 25.0, BayId::Circuit) ? BayId::Circuit : BayId::Hidden;
+		if (outbound)
+		{
+			if (air)
+				return within(flight.fromOrigin, 12.0, BayId::Airborne) ? BayId::Airborne : BayId::Hidden;
+			switch (flight.ground)
+			{
+			case GroundState::StartUp:
+			case GroundState::Push: return BayId::TowerPending;
+			case GroundState::Taxi: return BayId::TowerTaxi;
+			case GroundState::Depart: return BayId::Runway;
+			default: return BayId::Hidden;
+			}
+		}
+		if (flight.ground == GroundState::Parked)
+			return BayId::Hidden;
+		if (flight.ground == GroundState::TaxiIn)
+			return BayId::Vacated;
+		if (landed)
+			return BayId::Runway;
+		if (!flight.radar || ground)
+			return BayId::Hidden;	// not here yet, or parked before this controller came
+		if (within(flight.toDestination, 12.0, BayId::Final))
+			return BayId::Final;
+		return within(flight.toDestination, 30.0, BayId::Inbound) ? BayId::Inbound : BayId::Hidden;
+
+	case Position::Approach:
+		if (landed || flight.ground == GroundState::Parked || flight.ground == GroundState::TaxiIn)
+			return BayId::Hidden;
+		if (kind == Kind::Arrival)
+		{
+			if (!air)
+				return BayId::Hidden;
+			if (flight.cleared == kClearedIls || flight.cleared == kClearedVisual || within(flight.toDestination, 8.0, BayId::FinalApproach))
+				return BayId::FinalApproach;
+			if (HasIt(flight))
+				return BayId::ActiveArrivals;
+			return flight.control == Control::OfferedToMe || within(flight.toDestination, 100.0, BayId::PendingArrivals)
+				? BayId::PendingArrivals : BayId::Hidden;
+		}
+		if (kind == Kind::Transit || (kind == Kind::Local && air))
+			return HasIt(flight) || flight.control == Control::OfferedToMe || flight.control == Control::Coordinated
+				? BayId::Transits : BayId::Hidden;
+		if (HasIt(flight))
+			return BayId::ActiveDepartures;
+		if (!air)
+			return flight.ground == GroundState::Taxi || flight.ground == GroundState::Depart ? BayId::PendingDepartures : BayId::Hidden;
+		return flight.tracker.empty() && within(flight.fromOrigin, 30.0, BayId::PendingDepartures) ? BayId::PendingDepartures : BayId::Hidden;
+
+	default:
+		switch (flight.control)
+		{
+		case Control::OfferedToMe: return BayId::Offered;
+		case Control::Mine: return BayId::Accepted;
+		case Control::OfferedByMe:
+		case Control::Redundant: return BayId::Transferred;
+		case Control::Coordinated: return BayId::AreaPending;
+		case Control::Notified:
+			return flight.entryMinutes >= 0 && flight.entryMinutes <= kPendingMinutes ? BayId::AreaPending : BayId::Hidden;
+		default: return BayId::Hidden;
+		}
+	}
+}
+
+// The strip follows the aircraft only when the state of the aircraft changes, and then only
+// forwards, or backwards when the state itself went back. So a strip that was moved by hand,
+// ahead of EuroScope or for another reason, stays where it was put.
+void Desk::Place(Position position, const Flight& flight)
+{
+	const auto found = At(position).strips.find(flight.callsign);
+	const bool known = found != At(position).strips.end();
+	const Marks& marks = MarksOf(flight.callsign);
+	const BayId wanted = Automatic(position, flight, marks, known ? found->second.automatic : BayId::Hidden);
+	const bool pinned = m_Pinned[static_cast<int>(position)].count(flight.callsign) != 0;
+	if (!known && wanted == BayId::Hidden && !pinned)
+		return;
+
+	Strip& strip = BoardOf(position).strips[flight.callsign];
+	strip.id = flight.callsign;
+	const BayId before = strip.automatic;
+	const bool changed = wanted != before;
+	strip.automatic = wanted;
+	if (changed)
+		strip.removed = false;
+	if (strip.removed)
+		return;
+	if (wanted == BayId::Hidden)
+	{
+		if (pinned)
+		{
+			// Brought here by hand, so there has to be some place for it.
+			if (strip.bay == BayId::Hidden)
+				Put(position, strip, position == Position::Ground ? BayId::Pending : position == Position::Tower ? BayId::Circuit
+					: position == Position::Approach ? BayId::Transits : BayId::AreaPending, std::string());
+		}
+		else
+		{
+			Take(position, flight.callsign);
+			BoardOf(position).strips.erase(flight.callsign);
+		}
+		return;
+	}
+	if (strip.bay == BayId::Hidden)
+	{
+		strip.fresh = true;
+		Put(position, strip, wanted, std::string());
+		return;
+	}
+	if (!changed || wanted == strip.bay)
+		return;
+
+	const Bay* const now = FindBay(position, strip.bay);
+	const Bay* const old = FindBay(position, before);
+	const Bay* const next = FindBay(position, wanted);
+	if (Circles(wanted) || Circles(before) || marks.goAround || now == nullptr || next->stage >= now->stage
+		|| (old != nullptr && next->stage < old->stage))
+	{
+		strip.fresh = true;
+		Put(position, strip, wanted, std::string());
+	}
+}
+
+void Desk::PlaceAll(const Flight& flight)
+{
+	for (int position = 0; position < kPositions; ++position)
+		Place(static_cast<Position>(position), flight);
+}
+
+// Leaves the strip where it is although the state is another one now. The other boards follow.
+void Desk::Settle(Position position, Strip& strip, const Flight& flight)
+{
+	const BayId automatic = Automatic(position, flight, MarksOf(flight.callsign), strip.automatic);
+	if (automatic != BayId::Hidden)
+		strip.automatic = automatic;
+	PlaceAll(flight);
+}
+
+void Desk::TookOff(const Flight& flight, Marks& marks)
+{
+	marks.airborneAt = m_Now.Text();
+	const std::string runway = RunwayOf(Position::Tower, flight);
+	if (!runway.empty())
+		m_LastDepartures[runway] = { flight.callsign, flight.wake, m_Now.ticks };
+}
+
+void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
+{
+	m_Now = now;
+	const bool first = m_Flights.empty();	// everything is new to a controller who has just come
+	std::set<std::string> here;
+	for (const Flight& reported : flights)
+	{
+		Flight flight = reported;
+		Honour(flight);
+		here.insert(flight.callsign);
+		Marks& marks = m_Marks[flight.callsign];
+		marks.seen = now.ticks;
+		if (InTheAir(flight))
+		{
+			// Only a departure that was watched from the ground has a time and a runway.
+			if (!marks.flown && (marks.grounded || marks.takeOff))
+				TookOff(flight, marks);
+			marks.flown = true;
+			marks.grounded = marks.linedUp = marks.takeOff = false;
+		}
+		else if (!marks.flown)
+			marks.grounded = OnTheGround(flight) && flight.fromOrigin < 5.0;
+		else if (OnTheGround(flight) && flight.toDestination < 5.0)
+		{
+			if (marks.landedAt.empty())
+				marks.landedAt = now.Text();
+			marks.goAround = false;
+
+			// Going again: from here it is a departure.
+			if (flight.ground == GroundState::StartUp || flight.ground == GroundState::Push || flight.ground == GroundState::Taxi)
+			{
+				marks.flown = marks.land = marks.touchAndGo = false;
+				marks.airborneAt.clear();
+				marks.landedAt.clear();
+			}
+		}
+		Flight& known = m_Flights[flight.callsign];
+		known = flight;
+		PlaceAll(known);
+	}
+
+	std::vector<std::string> gone;
+	for (const auto& entry : m_Flights)
+		if (!entry.second.manual && here.count(entry.first) == 0)
+			gone.push_back(entry.first);
+	for (const std::string& callsign : gone)
+		Drop(callsign);
+	for (auto entry = m_Marks.begin(); entry != m_Marks.end();)
+	{
+		if (entry->first[0] != '#' && m_Flights.count(entry->first) == 0 && now.ticks - entry->second.seen > kRemember)
+			entry = m_Marks.erase(entry);
+		else
+			++entry;
+	}
+	for (int position = 0; position < kPositions; ++position)
+	{
+		Sort(static_cast<Position>(position));
+		for (auto& entry : m_Boards[position].strips)
+			if (first || now.ticks - entry.second.since > kFresh)
+				entry.second.fresh = false;
+	}
+}
+
+void Desk::Drop(const std::string& callsign)
+{
+	for (int position = 0; position < kPositions; ++position)
+	{
+		Take(static_cast<Position>(position), callsign);
+		m_Boards[position].strips.erase(callsign);
+		std::vector<std::string>& bin = m_Boards[position].bin;
+		bin.erase(std::remove(bin.begin(), bin.end(), callsign), bin.end());
+	}
+	m_Flights.erase(callsign);
+}
+
+// ---- order -----------------------------------------------------------------------------
+
+void Desk::Take(Position position, const std::string& id)
+{
+	Board& board = BoardOf(position);
+	const auto found = board.strips.find(id);
+	if (found == board.strips.end())
+		return;
+	std::vector<std::string>& bay = board.bays[found->second.bay];
+	bay.erase(std::remove(bay.begin(), bay.end(), id), bay.end());
+	if (bay.empty())
+		board.sortedByHand.erase(found->second.bay);
+	found->second.bay = BayId::Hidden;
+}
+
+void Desk::Put(Position position, Strip& strip, BayId bay, const std::string& before)
+{
+	Take(position, strip.id);
+	std::vector<std::string>& strips = BoardOf(position).bays[bay];
+	strips.insert(std::find(strips.begin(), strips.end(), before), strip.id);
+	strip.bay = bay;
+	strip.removed = false;
+	strip.since = m_Now.ticks;
+}
+
+double Desk::SortKey(Position position, const Bay& bay, const std::string& id) const
+{
+	const double last = 1e9;
+	const Flight* const flight = Find(id);
+	if (flight == nullptr)
+		return last;
+	if (bay.order == Order::Level)
+		return flight->radar ? flight->altitude : last;
+	if (bay.id == BayId::Pending)
+	{
+		// Times just after midnight come after those just before it.
+		const std::string& filed = flight->departureTime;
+		if (filed.size() != 4 || !std::all_of(filed.begin(), filed.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+			return last;
+		const int time = std::atoi(filed.c_str());
+		const int minutes = time / 100 * 60 + time % 100 - (m_Now.hour * 60 + m_Now.minute);
+		return ((minutes + 720) % 1440 + 1440) % 1440;
+	}
+	if (position == Position::Area)
+	{
+		const int minutes = bay.id == BayId::Accepted ? flight->exitMinutes : flight->entryMinutes;
+		return minutes < 0 ? last : minutes;
+	}
+	return flight->radar ? flight->toDestination : last;
+}
+
+// Bays that sort themselves stop doing so once the user has changed the order, until they have
+// been empty.
+void Desk::Sort(Position position)
+{
+	Board& board = BoardOf(position);
+	for (const Bay& bay : BaysOf(position))
+	{
+		if (bay.order == Order::Queue || board.sortedByHand.count(bay.id) != 0)
+			continue;
+		std::vector<std::string>& strips = board.bays[bay.id];
+		std::stable_sort(strips.begin(), strips.end(), [&](const std::string& left, const std::string& right)
+			{ return SortKey(position, bay, left) < SortKey(position, bay, right); });
+	}
+}
+
+std::string Desk::GroupOf(Position position, BayId id, const std::string& strip) const
+{
+	const Bay* const bay = FindBay(position, id);
+	const Flight* const flight = Find(strip);
+	if (bay == nullptr || bay->grouping == Grouping::None)
+		return std::string();
+	if (bay->grouping == Grouping::ExitFix)
+		return flight == nullptr || flight->exitFix.empty() ? "NO EXIT POINT" : flight->exitFix;
+
+	const std::vector<std::string> names = RunwayNames();
+	const std::string runway = flight != nullptr ? RunwayOf(position, *flight) : MarksOf(strip).runway;
+	if (std::find(names.begin(), names.end(), runway) != names.end())
+		return runway;
+	return names.empty() ? std::string() : names.front();
+}
+
+// The runways are always there, as CAP 493 asks for. Exit points only while there is traffic.
+std::vector<std::string> Desk::Groups(Position position, BayId id) const
+{
+	const Bay* const bay = FindBay(position, id);
+	std::vector<std::string> groups;
+	if (bay == nullptr || bay->grouping == Grouping::None)
+		return groups;
+	if (bay->grouping == Grouping::Runway)
+	{
+		groups = RunwayNames();
+		if (groups.empty())
+			groups.push_back(std::string());
+		return groups;
+	}
+	for (const std::string& strip : At(position).In(id))
+	{
+		const std::string group = GroupOf(position, id, strip);
+		if (std::find(groups.begin(), groups.end(), group) == groups.end())
+			groups.push_back(group);
+	}
+	std::sort(groups.begin(), groups.end());
+	return groups;
+}
+
+// ---- actions ---------------------------------------------------------------------------
+
+Action Desk::Next(Position position, const std::string& callsign) const
+{
+	const Flight* const flight = Find(callsign);
+	const Strip* const strip = FindStrip(position, callsign);
+	if (flight == nullptr || strip == nullptr)
+		return Action::None;
+	const Marks& marks = MarksOf(callsign);
+	const bool back = KindOf(position, *flight) == Kind::Arrival || marks.flown;
+	if (position == Position::Approach && flight->control == Control::OfferedByMe)
+		return Action::None;	// up to the other controller
+	switch (strip->bay)
+	{
+	case BayId::Pending: return Action::Clear;
+	case BayId::Cleared: return Action::Start;
+	case BayId::StartPush: return flight->ground == GroundState::Push ? Action::Taxi : Action::Push;
+	case BayId::TaxiOut: return Action::ToTower;
+	case BayId::WithTower: return Action::Remove;
+	case BayId::Arrivals: return flight->manual || OnTheGround(*flight) ? Action::TaxiIn : Action::None;
+	case BayId::TaxiIn: return Action::Park;
+
+	case BayId::TowerPending: return Action::Taxi;
+	case BayId::TowerTaxi: return Action::HoldingPoint;
+	case BayId::Holding: return Action::LineUp;
+	case BayId::Inbound: return Action::None;
+	case BayId::Final: return Action::Land;
+	case BayId::Circuit:
+		return KindOf(position, *flight) != Kind::Transit ? Action::Land : HasIt(*flight) ? Action::Handoff : Action::Remove;
+	case BayId::Runway: return marks.touchAndGo || marks.takeOff ? Action::Airborne : back ? Action::Vacated : Action::TakeOff;
+	case BayId::Airborne: return Action::ToRadar;
+	case BayId::Vacated: return Action::Remove;
+
+	case BayId::PendingArrivals: return HasIt(*flight) ? Action::None : Action::Assume;
+	case BayId::PendingDepartures: return HasIt(*flight) || !InTheAir(*flight) ? Action::None : Action::Assume;
+	case BayId::Stack: return Action::LeaveHold;
+	case BayId::ActiveArrivals: return Action::ClearedApproach;
+	case BayId::FinalApproach: return HasIt(*flight) ? Action::Handoff : Action::Remove;
+	case BayId::ActiveDepartures:
+	case BayId::Transits: return HasIt(*flight) ? Action::Handoff : flight->manual ? Action::Remove : Action::Assume;
+
+	case BayId::Offered:
+	case BayId::AreaPending: return Action::Assume;
+	case BayId::Accepted: return Action::Handoff;
+	case BayId::AreaHold: return Action::LeaveHold;
+	case BayId::Transferred: return Action::Remove;
+	default: return Action::None;
+	}
+}
+
+std::vector<Action> Desk::Actions(Position position, const std::string& callsign) const
+{
+	const Flight* const flight = Find(callsign);
+	const Strip* const strip = FindStrip(position, callsign);
+	std::vector<Action> actions;
+	if (flight == nullptr || strip == nullptr)
+		return actions;
+	const Marks& marks = MarksOf(callsign);
+	const bool back = KindOf(position, *flight) == Kind::Arrival || marks.flown;
+	const auto add = [&](Action action, bool when) { if (when) actions.push_back(action); };
+
+	switch (position)
+	{
+	case Position::Ground:
+		add(Action::Start, !back && flight->ground == GroundState::None);
+		add(Action::Push, !back && (flight->ground == GroundState::None || flight->ground == GroundState::StartUp));
+		add(Action::Taxi, !back && flight->ground != GroundState::Taxi);
+		add(Action::CancelClearance, !back && flight->clearance);
+		break;
+	case Position::Tower:
+		add(Action::HoldingPoint, !back && strip->bay != BayId::Holding);
+		add(Action::LineUp, !back && !marks.linedUp);
+		add(Action::TakeOff, !back);
+		add(Action::CancelTakeOff, !back && marks.takeOff);
+		add(Action::Land, back);
+		add(Action::TouchAndGo, back);
+		add(Action::CancelLanding, back && (marks.land || marks.touchAndGo));
+		add(Action::GoAround, back);
+		add(Action::Vacated, back && strip->bay != BayId::Vacated);
+		break;
+	case Position::Approach:
+		add(Action::Hold, strip->bay != BayId::Stack);
+		add(Action::ClearedApproach, KindOf(position, *flight) != Kind::Departure);
+		add(Action::CancelApproach, flight->cleared == kClearedIls || flight->cleared == kClearedVisual);
+		break;
+	default:
+		add(Action::Hold, strip->bay != BayId::AreaHold);
+		break;
+	}
+	if (position != Position::Ground && !flight->manual)
+	{
+		add(Action::Assume, !HasIt(*flight));
+		add(Action::Refuse, flight->control == Control::OfferedToMe);
+		add(Action::Handoff, flight->control == Control::Mine);
+		add(Action::Release, HasIt(*flight));
+	}
+	add(Action::Remove, true);
+	const Action next = Next(position, callsign);
+	actions.erase(std::remove(actions.begin(), actions.end(), next), actions.end());
+	return actions;
+}
+
+Desk::Asked& Desk::Ask(const std::string& callsign)
+{
+	Asked& asked = m_Asked[callsign];
+	asked.until = m_Now.ticks + kAnswer;
+	return asked;
+}
+
+// Without this a strip would jump back for a moment after every step. If EuroScope still has
+// something else after a while, it did not accept the change and the strip has to show that.
+void Desk::Honour(Flight& flight)
+{
+	const auto found = m_Asked.find(flight.callsign);
+	if (found == m_Asked.end())
+		return;
+	Asked& asked = found->second;
+	asked.ground = asked.ground && asked.state != flight.ground;
+	asked.clearance = asked.clearance && asked.cleared != flight.clearance;
+	asked.level = asked.level && asked.feet != flight.cleared;
+	if (m_Now.ticks > asked.until || (!asked.ground && !asked.clearance && !asked.level))
+	{
+		m_Asked.erase(found);
+		return;
+	}
+	if (asked.ground)
+		flight.ground = asked.state;
+	if (asked.clearance)
+		flight.clearance = asked.cleared;
+	if (asked.level)
+		flight.cleared = asked.feet;
+}
+
+void Desk::SetGround(Flight& flight, GroundState state)
+{
+	if (flight.ground == state)
+		return;
+	flight.ground = state;
+	if (flight.manual)
+		return;
+	Asked& asked = Ask(flight.callsign);
+	asked.ground = true;
+	asked.state = state;
+	m_Controls.SetGroundState(flight.callsign, state);
+}
+
+void Desk::SetClearance(Flight& flight, bool cleared)
+{
+	if (flight.clearance == cleared)
+		return;
+	flight.clearance = cleared;
+	if (flight.manual)
+		return;
+	Asked& asked = Ask(flight.callsign);
+	asked.clearance = true;
+	asked.cleared = cleared;
+	m_Controls.SetClearance(flight.callsign, cleared);
+}
+
+void Desk::Perform(Position position, const std::string& callsign, Action action, const std::string& controller)
+{
+	const auto found = m_Flights.find(callsign);
+	Strip* const strip = Get(position, callsign);
+	if (strip != nullptr && strip->info && action == Action::Remove)
+	{
+		Take(position, callsign);
+		BoardOf(position).strips.erase(callsign);
+		m_Marks.erase(callsign);
+		return;
+	}
+	if (found == m_Flights.end() || strip == nullptr)
+		return;
+	Flight& flight = found->second;
+	Marks& marks = m_Marks[callsign];
+	strip->fresh = false;
+	const auto put = [&](BayId bay) { if (strip->bay != bay) Put(position, *strip, bay, std::string()); };
+
+	switch (action)
+	{
+	case Action::Clear: SetClearance(flight, true); break;
+	case Action::CancelClearance: SetClearance(flight, false); break;
+	case Action::Start: SetGround(flight, GroundState::StartUp); break;
+	case Action::Push: SetGround(flight, GroundState::Push); break;
+	case Action::Taxi: SetGround(flight, GroundState::Taxi); break;
+	case Action::ToTower: put(BayId::WithTower); return;
+	case Action::TaxiIn: SetGround(flight, GroundState::TaxiIn); break;
+	case Action::Park:
+		SetGround(flight, GroundState::Parked);
+		if (flight.manual)
+			action = Action::Remove;
+		break;
+
+	case Action::HoldingPoint: put(BayId::Holding); return;
+	case Action::LineUp:
+		marks.linedUp = true;
+		put(BayId::Runway);
+		return;
+	case Action::TakeOff:
+		marks.takeOff = true;
+		put(BayId::Runway);
+		SetGround(flight, GroundState::Depart);
+		break;
+	case Action::CancelTakeOff:
+		marks.takeOff = false;
+		SetGround(flight, GroundState::Taxi);
+		Settle(position, *strip, flight);
+		return;
+	case Action::Airborne:
+		// The radar tells by itself, but it does not see everyone.
+		if (!marks.flown)
+			TookOff(flight, marks);
+		marks.flown = true;
+		marks.grounded = marks.linedUp = marks.takeOff = marks.touchAndGo = false;
+		put(KindOf(position, flight) == Kind::Local ? BayId::Circuit : BayId::Airborne);
+		return;
+	case Action::Land:
+	case Action::TouchAndGo:
+		marks.land = action == Action::Land;
+		marks.touchAndGo = !marks.land;
+		marks.goAround = false;
+		put(BayId::Runway);
+		return;
+	case Action::CancelLanding:
+		marks.land = marks.touchAndGo = false;
+		put(KindOf(position, flight) == Kind::Local ? BayId::Circuit : BayId::Final);
+		return;
+	case Action::GoAround:
+		marks.land = marks.touchAndGo = false;
+		marks.goAround = true;
+		put(KindOf(position, flight) == Kind::Local ? BayId::Circuit : BayId::Airborne);
+		return;
+	case Action::Vacated:
+		marks.land = marks.touchAndGo = false;
+		if (marks.landedAt.empty())
+			marks.landedAt = m_Now.Text();
+		put(BayId::Vacated);
+		SetGround(flight, GroundState::TaxiIn);
+		break;
+	case Action::ToRadar:
+		if (flight.control == Control::Mine && !controller.empty())
+			m_Controls.Handoff(callsign, controller);
+		action = Action::Remove;
+		break;
+
+	case Action::Assume: m_Controls.Assume(callsign); return;		// EuroScope says whether it worked
+	case Action::Refuse: m_Controls.Refuse(callsign); return;
+	case Action::Release: m_Controls.Release(callsign); return;
+	case Action::Handoff: m_Controls.Handoff(callsign, controller); return;
+	case Action::ClearedApproach: SetLevel(callsign, kClearedIls); return;
+	case Action::CancelApproach: SetLevel(callsign, 0); return;
+	case Action::Hold: put(position == Position::Area ? BayId::AreaHold : BayId::Stack); return;
+	case Action::LeaveHold:
+		put(position == Position::Area ? BayId::Accepted : HasIt(flight) ? BayId::ActiveArrivals : BayId::PendingArrivals);
+		return;
+	default: break;
+	}
+
+	if (action == Action::Remove)
+	{
+		marks.goAround = false;
+		m_Pinned[static_cast<int>(position)].erase(callsign);
+		Take(position, callsign);
+		strip->removed = true;
+		std::vector<std::string>& bin = BoardOf(position).bin;
+		bin.erase(std::remove(bin.begin(), bin.end(), callsign), bin.end());
+		bin.push_back(callsign);
+		return;
+	}
+	PlaceAll(flight);
+}
+
+void Desk::Move(Position position, const std::string& id, BayId bay, const std::string& before, const std::string& group)
+{
+	Strip* const strip = Get(position, id);
+	if (strip == nullptr || FindBay(position, bay) == nullptr || before == id)
+		return;
+	const bool sameBay = strip->bay == bay;
+	Put(position, *strip, bay, before);
+	strip->fresh = false;
+	if (sameBay || !before.empty())
+		BoardOf(position).sortedByHand.insert(bay);
+	if (!group.empty() && FindBay(position, bay)->grouping == Grouping::Runway && group != GroupOf(position, bay, id))
+		m_Marks[id].runway = group;
+
+	const auto found = m_Flights.find(id);
+	if (sameBay || found == m_Flights.end())
+		return;
+	Flight& flight = found->second;
+	switch (bay)
+	{
+	case BayId::Pending:
+		SetGround(flight, GroundState::None);
+		SetClearance(flight, false);
+		break;
+	case BayId::Cleared:
+		SetGround(flight, GroundState::None);
+		SetClearance(flight, true);
+		break;
+	case BayId::StartPush:
+	case BayId::TowerPending:
+		if (flight.ground != GroundState::Push)
+			SetGround(flight, GroundState::StartUp);
+		break;
+	case BayId::TaxiOut:
+	case BayId::TowerTaxi:
+	case BayId::Holding:
+		SetGround(flight, GroundState::Taxi);
+		break;
+	case BayId::TaxiIn:
+	case BayId::Vacated:
+		SetGround(flight, GroundState::TaxiIn);
+		break;
+	default:
+		break;	// being on the runway or in a sector is not decided by moving a strip
+	}
+
+	Settle(position, *strip, flight);
+}
+
+// ---- values ----------------------------------------------------------------------------
+
+void Desk::SetLevel(const std::string& callsign, int feet)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	found->second.cleared = feet;
+	if (!found->second.manual)
+	{
+		Asked& asked = Ask(callsign);
+		asked.level = true;
+		asked.feet = feet;
+		m_Controls.SetLevel(callsign, feet);
+	}
+	PlaceAll(found->second);
+}
+
+void Desk::SetHeading(const std::string& callsign, int degrees)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	found->second.heading = degrees;
+	if (!found->second.manual)
+		m_Controls.SetHeading(callsign, degrees);
+}
+
+void Desk::SetSpeed(const std::string& callsign, int knots)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	found->second.speed = knots;
+	if (!found->second.manual)
+		m_Controls.SetSpeed(callsign, knots);
+}
+
+void Desk::SetSquawk(const std::string& callsign, const std::string& code)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	found->second.squawk = code;
+	if (!found->second.manual)
+		m_Controls.SetSquawk(callsign, code);
+}
+
+void Desk::SetDirect(const std::string& callsign, const std::string& fix)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	found->second.direct = fix;
+	if (!found->second.manual)
+		m_Controls.SetDirect(callsign, fix);
+}
+
+void Desk::SetRunway(const std::string& callsign, const std::string& runway)
+{
+	m_Marks[callsign].runway = runway;
+}
+
+void Desk::SetNote(const std::string& id, const std::string& note)
+{
+	m_Marks[id].note = note;
+	m_Marks[id].seen = m_Now.ticks;
+}
+
+// ---- what is done to the strip itself ----------------------------------------------------
+
+void Desk::Look(Position position, const std::string& id)
+{
+	if (Strip* const strip = Get(position, id))
+		strip->fresh = false;
+}
+
+void Desk::Cock(Position position, const std::string& id)
+{
+	if (Strip* const strip = Get(position, id))
+		strip->cocked = !strip->cocked;
+}
+
+void Desk::AddInk(Position position, const std::string& id, const Stroke& stroke)
+{
+	Strip* const strip = Get(position, id);
+	if (strip != nullptr && stroke.size() > 1)
+		strip->ink.push_back(stroke);
+}
+
+// Takes away whole strokes that come within reach, as the eraser end of a digital pen does.
+bool Desk::EraseInk(Position position, const std::string& id, InkPoint at, float reachX, float reachY)
+{
+	Strip* const strip = Get(position, id);
+	if (strip == nullptr)
+		return false;
+	const auto touches = [&](const Stroke& stroke)
+	{
+		return std::any_of(stroke.begin(), stroke.end(), [&](const InkPoint& point)
+			{ return std::fabs(point.x - at.x) <= reachX && std::fabs(point.y - at.y) <= reachY; });
+	};
+	const auto end = std::remove_if(strip->ink.begin(), strip->ink.end(), touches);
+	const bool any = end != strip->ink.end();
+	strip->ink.erase(end, strip->ink.end());
+	return any;
+}
+
+void Desk::ClearInk(Position position, const std::string& id)
+{
+	if (Strip* const strip = Get(position, id))
+		strip->ink.clear();
+}
+
+bool Desk::Write(Position position, const std::string& text)
+{
+	std::istringstream words(Upper(text));
+	std::string callsign, type, rest;
+	if (!(words >> callsign) || callsign[0] == '#')
+		return false;
+	words >> type;
+	std::getline(words, rest);
+	rest.erase(0, rest.find_first_not_of(' '));
+
+	m_Pinned[static_cast<int>(position)].insert(callsign);
+	if (Find(callsign) == nullptr)
+	{
+		Flight& flight = m_Flights[callsign];
+		flight.callsign = callsign;
+		flight.type = type;
+		flight.rules = 'V';
+		flight.manual = true;
+		flight.origin = flight.destination = m_Airports.empty() ? std::string() : m_Airports.front();
+		m_Marks[callsign].note = rest;
+	}
+	else if (!type.empty())
+		m_Marks[callsign].note = rest.empty() ? type : type + " " + rest;
+	m_Marks[callsign].seen = m_Now.ticks;
+
+	Board& board = BoardOf(position);
+	const auto known = board.strips.find(callsign);
+	if (known != board.strips.end())
+		known->second.removed = false;
+	Place(position, m_Flights[callsign]);
+	return true;
+}
+
+std::string Desk::AddInfo(Position position, BayId bay, const std::string& text, InfoColour colour)
+{
+	if (text.empty() || FindBay(position, bay) == nullptr)
+		return std::string();
+	const std::string id = "#" + std::to_string(m_NextInfo++);
+	Strip& strip = BoardOf(position).strips[id];
+	strip.id = id;
+	strip.info = true;
+	strip.text = text;
+	strip.colour = colour;
+	Put(position, strip, bay, std::string());
+	return id;
+}
+
+void Desk::SetInfo(Position position, const std::string& id, const std::string& text, InfoColour colour)
+{
+	Strip* const strip = Get(position, id);
+	if (strip == nullptr || !strip->info || text.empty())
+		return;
+	strip->text = text;
+	strip->colour = colour;
+}
+
+void Desk::Bring(Position position, const std::string& callsign)
+{
+	const auto found = m_Flights.find(callsign);
+	m_Pinned[static_cast<int>(position)].insert(callsign);
+	if (found == m_Flights.end())
+		return;		// it is there after the next update
+	Board& board = BoardOf(position);
+	const auto known = board.strips.find(callsign);
+	if (known != board.strips.end())
+		known->second.removed = false;
+	Place(position, found->second);
+	if (Strip* const strip = Get(position, callsign))
+		strip->fresh = true;
+}
+
+bool Desk::Recover(Position position)
+{
+	std::vector<std::string>& bin = BoardOf(position).bin;
+	while (!bin.empty())
+	{
+		const std::string callsign = bin.back();
+		bin.pop_back();
+		if (Find(callsign) == nullptr)
+			continue;
+		Bring(position, callsign);
+		return true;
+	}
+	return false;
+}
+
+} // namespace ESFlightStripBay

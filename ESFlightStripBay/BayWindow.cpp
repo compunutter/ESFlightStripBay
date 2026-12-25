@@ -1,0 +1,1580 @@
+#include "BayWindow.hpp"
+
+#include <windowsx.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace ESFlightStripBay
+{
+namespace
+{
+
+const char kClassName[] = "ESFlightStripBayWindow";
+const char kTitle[] = "Flight strips";
+
+const int kEdge = 5;			// what is grabbed to resize
+const int kMinWidth = 200;
+const int kMinHeight = 120;
+const UINT_PTR kTimerHold = 1;	// a finger that stays opens the menu
+const UINT kHoldTime = 600;
+const UINT_PTR kTimerDrag = 2;	// scrolls while a strip is held at the edge of a bay
+
+std::vector<BayWindow*> s_Windows;
+HWINEVENTHOOK s_Hook = nullptr;
+
+struct Preset
+{
+	const char* text;
+	InfoColour colour;
+};
+
+// The extra information strips that CAP 493 Appendix D names, and those in the photographs.
+const Preset kPresets[] =
+{
+	{ "RUNWAY BLOCKED", InfoColour::Red },
+	{ "RUNWAY CLOSED", InfoColour::Red },
+	{ "RUNWAY INSPECTION", InfoColour::Red },
+	{ "VEHICLE ON RUNWAY", InfoColour::Red },
+	{ "WORK IN PROGRESS", InfoColour::Yellow },
+	{ "LVP IN FORCE", InfoColour::Orange },
+	{ "DANGER AREA ACTIVE", InfoColour::Orange },
+	{ "AIRSPACE DELEGATED", InfoColour::Orange },
+	{ "RADAR OPEN", InfoColour::Yellow },
+	{ "RADAR CLOSED", InfoColour::Yellow },
+	{ "NO DEPARTURES", InfoColour::Red },
+	{ "CHECK WHEELS", InfoColour::White },
+};
+
+const char* const kColours[] = { "yellow", "orange", "red", "white" };
+
+void Add(PickerContent& content, const std::string& text, const std::string& value, bool on = false)
+{
+	Choice choice;
+	choice.text = text;
+	choice.value = value;
+	choice.on = on;
+	content.choices.push_back(choice);
+}
+
+void AddHeading(PickerContent& content, const std::string& text)
+{
+	Choice choice;
+	choice.text = text;
+	choice.style = Choice::Style::Heading;
+	content.choices.push_back(choice);
+}
+
+bool StartsWith(const std::string& text, const char* start)
+{
+	return text.compare(0, std::string(start).size(), start) == 0;
+}
+
+bool IsNumber(const std::string& text)
+{
+	return !text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+}
+
+} // namespace
+
+BayId InfoBay(Position position)
+{
+	switch (position)
+	{
+	case Position::Ground: return BayId::TaxiOut;
+	case Position::Tower: return BayId::Runway;
+	case Position::Approach: return BayId::Transits;
+	default: return BayId::AreaPending;
+	}
+}
+
+// ---- life ------------------------------------------------------------------------------
+
+BayWindow::BayWindow(int number, HWND owner, const WindowSettings& settings, BayHost& host, Painter& painter)
+	: m_Host(host)
+	, m_Painter(painter)
+	, m_Picker(painter)
+	, m_Number(number)
+	, m_Owner(owner)
+	, m_Settings(settings)
+{
+	// The first window registers the class and the hook and the last one takes them away. A
+	// class that is left behind would point into a DLL that EuroScope has unloaded.
+	if (s_Windows.empty())
+	{
+		WNDCLASSEXA info = {};
+		info.cbSize = sizeof(info);
+		info.lpfnWndProc = &BayWindow::Procedure;
+		info.hInstance = ModuleHandle();
+		info.hCursor = LoadCursorA(nullptr, reinterpret_cast<LPCSTR>(IDC_ARROW));
+		info.lpszClassName = kClassName;
+		RegisterClassExA(&info);
+		s_Hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+			&BayWindow::OwnerMoved, GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_OUTOFCONTEXT);
+	}
+	s_Windows.push_back(this);
+	Create();
+}
+
+BayWindow::~BayWindow()
+{
+	m_Picker.Close();
+	if (m_Window != nullptr)
+		DestroyWindow(m_Window);
+	s_Windows.erase(std::remove(s_Windows.begin(), s_Windows.end(), this), s_Windows.end());
+	if (!s_Windows.empty())
+		return;
+	if (s_Hook != nullptr)
+		UnhookWinEvent(s_Hook);
+	s_Hook = nullptr;
+	UnregisterClassA(kClassName, ModuleHandle());
+}
+
+// A window that is apart belongs to nobody, so that it can lie on another screen, has a place
+// in the task bar and is not minimised with EuroScope. The others are part of EuroScope's.
+void BayWindow::Create()
+{
+	if (m_Window != nullptr)
+		DestroyWindow(m_Window);
+	const bool apart = m_Settings.dock == Dock::Apart;
+	const DWORD style = apart ? WS_OVERLAPPEDWINDOW : WS_POPUP;
+	const DWORD extended = WS_EX_NOACTIVATE | WS_EX_LAYERED | (apart ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
+	CreateWindowExA(extended, kClassName, kTitle, style, 0, 0, kMinWidth, kMinHeight, apart ? nullptr : m_Owner, nullptr, ModuleHandle(), this);
+	if (m_Window == nullptr)
+		return;
+	SetLayeredWindowAttributes(m_Window, 0, static_cast<BYTE>(255 * std::max(30, std::min(100, m_Settings.opacity)) / 100), LWA_ALPHA);
+
+	// Holding a finger or the pen still is for the strips and not for the right mouse button.
+	SetPropA(m_Window, "MicrosoftTabletPenServiceProperty", reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(0x00000001 | 0x00010000)));
+	Place();
+}
+
+// ---- place -----------------------------------------------------------------------------
+
+// Puts the window where the user left it, or as near as EuroScope's window allows now. The
+// wish itself is kept, so making EuroScope smaller and larger again changes nothing.
+void BayWindow::Place()
+{
+	if (m_Window == nullptr || m_Placing)
+		return;
+	m_Placing = true;
+	if (m_Settings.dock == Dock::Apart)
+	{
+		RECT area = m_Settings.apart;
+		if (MonitorFromRect(&area, MONITOR_DEFAULTTONULL) == nullptr)
+		{
+			// The second screen is not there today.
+			const int width = area.right - area.left, height = area.bottom - area.top;
+			area = { 80, 80, 80 + width, 80 + height };
+		}
+		SetWindowPos(m_Window, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE | SWP_NOZORDER);
+		if (!m_Settings.shown)
+			ShowWindow(m_Window, SW_HIDE);
+		else if (!IsWindowVisible(m_Window) || (m_Settings.maximized != (IsZoomed(m_Window) != FALSE)))
+			ShowWindow(m_Window, m_Settings.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE);
+		m_Placing = false;
+		return;
+	}
+	if (IsIconic(m_Owner))
+	{
+		m_Placing = false;
+		return;
+	}
+
+	RECT client = {};
+	GetClientRect(m_Owner, &client);
+	const RECT radar = m_Host.RadarArea();
+	const int bar = BarHeight(m_Settings.size);
+	const int across = radar.right - radar.left, down = radar.bottom - radar.top;
+	RECT area = m_Settings.place;
+	const auto within = [](int value, int least, int most) { return std::max(least, std::min(value, std::max(least, most))); };
+	switch (m_Settings.dock)
+	{
+	case Dock::Left:
+	case Dock::Right:
+	{
+		const int width = within(m_Settings.extent, kMinWidth, across);
+		area = radar;
+		if (m_Settings.dock == Dock::Left)
+			area.right = area.left + width;
+		else
+			area.left = area.right - width;
+		if (m_Settings.collapsed)
+			area.bottom = area.top + bar;
+		break;
+	}
+	case Dock::Bottom:
+		area = radar;
+		area.top = area.bottom - (m_Settings.collapsed ? bar : within(m_Settings.extent, kMinHeight, down));
+		break;
+	default:
+	{
+		const int width = within(area.right - area.left, kMinWidth, client.right);
+		const int height = m_Settings.collapsed ? bar : within(area.bottom - area.top, kMinHeight, client.bottom);
+		area.left = within(area.left, 0, client.right - width);
+		area.top = within(area.top, 0, client.bottom - height);
+		area.right = area.left + width;
+		area.bottom = area.top + height;
+		break;
+	}
+	}
+	POINT corner = { area.left, area.top };
+	ClientToScreen(m_Owner, &corner);
+	SetWindowPos(m_Window, nullptr, corner.x, corner.y, area.right - area.left, area.bottom - area.top,
+		SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | (m_Settings.shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	m_Placing = false;
+}
+
+// After the user has moved or resized the window.
+void BayWindow::KeepPlace()
+{
+	if (m_Window == nullptr || m_Placing || IsIconic(m_Window))
+		return;
+	if (m_Settings.dock == Dock::Apart)
+	{
+		m_Settings.maximized = IsZoomed(m_Window) != FALSE;
+		if (!m_Settings.maximized)
+			GetWindowRect(m_Window, &m_Settings.apart);
+		m_Host.SettingsChanged();
+		return;
+	}
+	RECT area;
+	GetWindowRect(m_Window, &area);
+	MapWindowPoints(nullptr, m_Owner, reinterpret_cast<POINT*>(&area), 2);
+	const RECT radar = m_Host.RadarArea();
+	const bool attached = m_Settings.dock == Dock::Left ? area.left == radar.left && area.top == radar.top
+		: m_Settings.dock == Dock::Right ? area.right == radar.right && area.top == radar.top
+		: m_Settings.dock == Dock::Bottom ? area.left == radar.left && area.bottom == radar.bottom : false;
+	if (attached)
+	{
+		if (!m_Settings.collapsed || m_Settings.dock != Dock::Bottom)
+			m_Settings.extent = m_Settings.dock == Dock::Bottom ? area.bottom - area.top : area.right - area.left;
+	}
+	else
+	{
+		// Taken away from its edge, or it never had one.
+		const RECT before = m_Settings.place;
+		m_Settings.dock = Dock::Free;
+		m_Settings.place = area;
+		if (m_Settings.collapsed)
+			m_Settings.place.bottom = area.top + (before.bottom - before.top);
+	}
+	Place();
+	m_Host.SettingsChanged();
+	Redraw();
+}
+
+void CALLBACK BayWindow::OwnerMoved(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD)
+{
+	if (object != OBJID_WINDOW || window == nullptr)
+		return;
+	for (BayWindow* bay : s_Windows)
+		if (bay->m_Owner == window && bay->m_Settings.dock != Dock::Apart)
+			bay->Place();
+}
+
+LRESULT BayWindow::HitTest(POINT point)
+{
+	RECT client;
+	GetClientRect(m_Window, &client);
+	const bool left = point.x < kEdge, right = point.x >= client.right - kEdge;
+	const bool top = point.y < kEdge, bottom = point.y >= client.bottom - kEdge;
+	switch (m_Settings.dock)
+	{
+	case Dock::Apart: return HTCLIENT;
+	case Dock::Left: if (right) return HTRIGHT; break;
+	case Dock::Right: if (left) return HTLEFT; break;
+	case Dock::Bottom: if (top && !m_Settings.collapsed) return HTTOP; break;
+	default:
+		if (m_Settings.collapsed)
+		{
+			if (left || right)
+				return left ? HTLEFT : HTRIGHT;
+			break;
+		}
+		if (top && left) return HTTOPLEFT;
+		if (top && right) return HTTOPRIGHT;
+		if (bottom && left) return HTBOTTOMLEFT;
+		if (bottom && right) return HTBOTTOMRIGHT;
+		if (left) return HTLEFT;
+		if (right) return HTRIGHT;
+		if (top) return HTTOP;
+		if (bottom) return HTBOTTOM;
+		break;
+	}
+
+	// The window is moved by whatever is free in the bar at the top.
+	const View& view = Layout();
+	const BarItem* const item = view.frame.ItemAt(point);
+	if (PtInRect(&view.frame.top, point) && (item == nullptr || item->id == BarId::Title))
+		return HTCAPTION;
+	return HTCLIENT;
+}
+
+// ---- settings --------------------------------------------------------------------------
+
+void BayWindow::Redraw() const
+{
+	if (m_Window != nullptr)
+		InvalidateRect(m_Window, nullptr, FALSE);
+}
+
+void BayWindow::Show(bool show)
+{
+	if (show == m_Settings.shown)
+		return;
+	m_Settings.shown = show;
+	if (!show)
+		m_Picker.Close();
+	Place();
+	if (show && m_Window != nullptr)
+		SetWindowPos(m_Window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::Reset()
+{
+	WindowSettings fresh;
+	fresh.position = m_Settings.position;
+	fresh.automatic = m_Settings.automatic;
+	fresh.paper = m_Settings.paper;
+	m_Settings = fresh;
+	m_Scroll.clear();
+	Create();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetPosition(Position position, bool automatic)
+{
+	if (position == m_Settings.position && automatic == m_Settings.automatic)
+		return;
+	Abort();
+	if (position != m_Settings.position)
+		m_Scroll.clear();
+	m_Settings.position = position;
+	m_Settings.automatic = automatic;
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetSize(Size size)
+{
+	m_Settings.size = size;
+	m_Scroll.clear();
+	Place();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetPaper(bool paper)
+{
+	m_Settings.paper = paper;
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetDock(Dock dock)
+{
+	if (dock == m_Settings.dock)
+		return;
+	const bool again = dock == Dock::Apart || m_Settings.dock == Dock::Apart;
+	const bool sideways = m_Settings.dock == Dock::Left || m_Settings.dock == Dock::Right;
+	const bool turned = (dock == Dock::Bottom) == sideways || m_Settings.dock == Dock::Free || m_Settings.dock == Dock::Apart;
+	if (turned && (dock == Dock::Left || dock == Dock::Right || dock == Dock::Bottom))
+		m_Settings.extent = 360;
+	if (dock == Dock::Apart)
+	{
+		m_Settings.collapsed = false;
+
+		// Onto the other screen, if there is one.
+		struct Search { HMONITOR own; RECT found; bool any; } search = { MonitorFromWindow(m_Owner, MONITOR_DEFAULTTONEAREST), {}, false };
+		EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, RECT*, LPARAM parameter) -> BOOL
+		{
+			Search& search = *reinterpret_cast<Search*>(parameter);
+			MONITORINFO info = {};
+			info.cbSize = sizeof(info);
+			if (monitor == search.own || !GetMonitorInfoA(monitor, &info))
+				return TRUE;
+			search.found = info.rcWork;
+			search.any = true;
+			return FALSE;
+		}, reinterpret_cast<LPARAM>(&search));
+		const bool there = MonitorFromRect(&m_Settings.apart, MONITOR_DEFAULTTONULL) != search.own;
+		if (search.any && !there)
+		{
+			m_Settings.apart = search.found;
+			InflateRect(&m_Settings.apart, -40, -40);
+			m_Settings.maximized = true;
+		}
+	}
+	m_Settings.dock = dock;
+	if (again)
+		Create();
+	else
+		Place();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetCollapsed(bool collapsed)
+{
+	if (m_Settings.dock == Dock::Apart || collapsed == m_Settings.collapsed)
+		return;
+	m_Settings.collapsed = collapsed;
+	Place();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetOpacity(int percent)
+{
+	m_Settings.opacity = std::max(30, std::min(100, percent));
+	if (m_Window != nullptr)
+		SetLayeredWindowAttributes(m_Window, 0, static_cast<BYTE>(255 * m_Settings.opacity / 100), LWA_ALPHA);
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetWriting(bool writing)
+{
+	m_Writing = writing;
+	Redraw();
+}
+
+// ---- drawing ---------------------------------------------------------------------------
+
+const View& BayWindow::Layout()
+{
+	RECT client = {};
+	if (m_Window != nullptr)
+		GetClientRect(m_Window, &client);
+	const Desk& desk = m_Host.Strips();
+	FrameState state;
+	state.position = m_Settings.position;
+	state.size = m_Settings.size;
+	state.collapsed = m_Settings.collapsed;
+	state.floating = m_Settings.dock != Dock::Apart;
+	state.writing = m_Writing;
+	state.qnh = m_Host.Qnh();
+	m_View.desk = &desk;
+	m_View.position = m_Settings.position;
+	m_View.size = m_Settings.size;
+	m_View.paper = m_Settings.paper;
+	m_View.frame = Surround(desk, client, state);
+	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded);
+	m_View.selected = m_Host.Selected();
+	m_View.hint = desk.At(m_Settings.position).strips.empty() ? m_Host.Hint() : std::string();
+	return m_View;
+}
+
+void BayWindow::Paint(HDC target)
+{
+	RECT client;
+	GetClientRect(m_Window, &client);
+	if (client.right <= 0 || client.bottom <= 0)
+		return;
+	const Canvas canvas(target, client.right, client.bottom);
+	m_Painter.Paint(canvas.DC(), client, Layout());
+	canvas.Show();
+}
+
+void BayWindow::Done()
+{
+	Redraw();
+	m_Host.StripsChanged();
+}
+
+// ---- input -----------------------------------------------------------------------------
+
+POINT BayWindow::ToScreen(POINT point) const
+{
+	ClientToScreen(m_Window, &point);
+	return point;
+}
+
+POINT BayWindow::Middle() const
+{
+	RECT area = {};
+	GetWindowRect(m_Window, &area);
+	return { (area.left + area.right) / 2 - 150, (area.top + area.bottom) / 2 - 150 };
+}
+
+void BayWindow::Hover(POINT point)
+{
+	const View& view = Layout();
+	const StripArea* const strip = view.scene.StripAt(point);
+	const std::string id = strip == nullptr ? std::string() : strip->id;
+	const BoxId box = strip == nullptr ? BoxId::None : BoxAt(*strip, point);
+	if (id == view.hover && box == view.hoverBox)
+		return;
+	m_View.hover = id;
+	m_View.hoverBox = box;
+	Redraw();
+}
+
+void BayWindow::AddPoint(POINT point)
+{
+	const StripArea* const strip = m_View.scene.Find(m_Id);
+	if (strip == nullptr)
+		return;
+	RECT inner = strip->area;
+	const int holder = MetricsOf(m_Settings.size).holder;
+	InflateRect(&inner, -holder, -holder);
+	const float width = static_cast<float>(std::max(1L, inner.right - inner.left)), height = static_cast<float>(std::max(1L, inner.bottom - inner.top));
+	const auto part = [](float value) { return std::max(0.0f, std::min(1.0f, value)); };
+	m_View.stroke.push_back({ part((point.x - inner.left) / width), part((point.y - inner.top) / height) });
+}
+
+void BayWindow::Erase(POINT point)
+{
+	const StripArea* const strip = Layout().scene.StripAt(point);
+	if (strip == nullptr)
+		return;
+	const float width = static_cast<float>(std::max(1L, strip->area.right - strip->area.left)), height = static_cast<float>(std::max(1L, strip->area.bottom - strip->area.top));
+	const InkPoint at = { (point.x - strip->area.left) / width, (point.y - strip->area.top) / height };
+	if (m_Host.Strips().EraseInk(m_Settings.position, strip->id, at, 9.0f / width, 11.0f / height))
+		Redraw();
+}
+
+void BayWindow::Down(POINT point, Source source, bool menu)
+{
+	Abort();
+	m_Picker.Close();
+	const View& view = Layout();
+	m_Source = source;
+	m_Menu = menu;
+	m_Start = m_Last = point;
+	m_Mode = Mode::Pressed;
+	m_Id.clear();
+	m_Box = BoxId::None;
+	m_Bay = BayId::Hidden;
+	m_Header = false;
+	m_Item.id = BarId::None;
+
+	if (const BarItem* const item = view.frame.ItemAt(point))
+	{
+		m_Item = *item;
+		return;
+	}
+	const BayArea* const bay = view.scene.BayAt(point);
+	if (bay == nullptr)
+		return;
+	m_Bay = bay->bay->id;
+	m_Header = PtInRect(&bay->header, point) != FALSE;
+	const StripArea* const strip = view.scene.StripAt(point);
+	if (source == Source::Eraser)
+	{
+		m_Mode = Mode::Erase;
+		Erase(point);
+		return;
+	}
+	if (strip == nullptr)
+		return;
+	m_Id = strip->id;
+	m_Box = BoxAt(*strip, point);
+	m_Host.Strips().Look(m_Settings.position, m_Id);
+
+	// The pen writes, except where it takes hold of the strip or presses the button.
+	const bool writes = source == Source::Pen || (source == Source::Mouse && m_Writing);
+	if (writes && !menu && m_Box != BoxId::Callsign && m_Box != BoxId::Next)
+	{
+		m_Mode = Mode::Ink;
+		m_View.inking = m_Id;
+		m_View.stroke.clear();
+		AddPoint(point);
+	}
+	else if (source == Source::Touch && m_Window != nullptr)
+		SetTimer(m_Window, kTimerHold, kHoldTime, nullptr);
+	Redraw();
+}
+
+void BayWindow::Track(POINT point)
+{
+	if (m_Mode == Mode::None)
+	{
+		Hover(point);
+		return;
+	}
+	if (point.x == m_Last.x && point.y == m_Last.y)
+		return;
+	const POINT step = { point.x - m_Last.x, point.y - m_Last.y };
+	m_Last = point;
+
+	if (m_Mode == Mode::Pressed && !m_Menu)
+	{
+		const int slack = m_Source == Source::Mouse ? 4 : m_Source == Source::Pen ? 8 : 12;
+		if (std::abs(point.x - m_Start.x) <= slack && std::abs(point.y - m_Start.y) <= slack)
+			return;
+		if (m_Window != nullptr)
+			KillTimer(m_Window, kTimerHold);
+		if (!m_Id.empty())
+		{
+			m_Mode = Mode::Drag;
+			m_View.dragged = m_Id;
+			if (m_Window != nullptr)
+				SetTimer(m_Window, kTimerDrag, 60, nullptr);
+		}
+		else if (m_Bay != BayId::Hidden)
+			m_Mode = Mode::Scroll;
+	}
+	switch (m_Mode)
+	{
+	case Mode::Drag:
+		m_View.offset = { point.x - m_Start.x, point.y - m_Start.y };
+		m_View.target = TargetAt(Layout().scene, m_Host.Strips(), m_Settings.position, point, m_Id);
+		Redraw();
+		break;
+	case Mode::Ink:
+		AddPoint(point);
+		Redraw();
+		break;
+	case Mode::Erase:
+		Erase(point);
+		break;
+	case Mode::Scroll:
+	{
+		const Bay* const bay = FindBay(m_Settings.position, m_Bay);
+		Scroll(m_Bay, bay != nullptr && bay->fromBottom ? step.y : -step.y);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+void BayWindow::Up(POINT point)
+{
+	Track(point);
+	const Mode mode = m_Mode;
+	const Target target = m_View.target;
+	const Stroke stroke = m_View.stroke;
+	const std::string id = m_Id;
+	Abort();
+
+	switch (mode)
+	{
+	case Mode::Drag:
+		if (target.valid)
+			m_Host.Strips().Move(m_Settings.position, id, target.bay, target.before, target.group);
+		Done();
+		return;
+	case Mode::Ink:
+	{
+		// A dot is a tap, so the pen can press what a finger can.
+		if (std::abs(point.x - m_Start.x) > 3 || std::abs(point.y - m_Start.y) > 3 || stroke.size() > 6)
+		{
+			m_Host.Strips().AddInk(m_Settings.position, id, stroke);
+			Done();
+		}
+		else
+			ClickBox(id, m_Box, point);
+		return;
+	}
+	case Mode::Pressed:
+		break;
+	default:
+		return;
+	}
+
+	if (m_Item.id != BarId::None)
+	{
+		const BarItem* const item = Layout().frame.ItemAt(point);
+		if (item != nullptr && item->id == m_Item.id && item->value == m_Item.value)
+		{
+			if (m_Menu)
+				OpenWindowMenu(ToScreen(point));
+			else
+				ClickBar(m_Item, point);
+		}
+	}
+	else if (!id.empty())
+	{
+		if (m_Menu)
+			OpenStripMenu(id, ToScreen(point));
+		else
+			ClickBox(id, m_Box, point);
+	}
+	else if (m_Bay != BayId::Hidden)
+	{
+		if (m_Menu)
+			OpenBayMenu(m_Bay, ToScreen(point));
+		else if (m_Header)
+		{
+			if (m_Settings.folded.erase(m_Bay) == 0)
+				m_Settings.folded.insert(m_Bay);
+			Redraw();
+			m_Host.SettingsChanged();
+		}
+		else
+		{
+			// "3 MORE ABOVE"
+			const BayArea* const bay = Layout().scene.BayAt(point);
+			const int room = bay == nullptr ? 0 : bay->body.bottom - bay->body.top;
+			if (bay != nullptr && bay->content > room && (point.y < bay->body.top + 24 || point.y > bay->body.bottom - 24))
+				Scroll(m_Bay, ((point.y < bay->body.top + 24) == bay->bay->fromBottom ? 1 : -1) * room * 3 / 4);
+		}
+	}
+}
+
+void BayWindow::Abort()
+{
+	if (m_Window != nullptr)
+	{
+		KillTimer(m_Window, kTimerHold);
+		KillTimer(m_Window, kTimerDrag);
+	}
+	const bool active = m_Mode != Mode::None;
+	m_Mode = Mode::None;
+	m_View.dragged.clear();
+	m_View.offset = { 0, 0 };
+	m_View.target = Target();
+	m_View.inking.clear();
+	m_View.stroke.clear();
+	if (m_Mouse)
+	{
+		m_Mouse = false;
+		ReleaseCapture();
+	}
+	if (active)
+		Redraw();
+}
+
+// Towards the end of the bay for positive values.
+void BayWindow::Scroll(BayId id, int pixels)
+{
+	for (const BayArea& bay : Layout().scene.bays)
+	{
+		if (bay.bay->id != id || bay.folded)
+			continue;
+		const int most = std::max<int>(0, bay.content + 8 - (bay.body.bottom - bay.body.top));
+		const int scroll = std::max(0, std::min(most, bay.scroll + pixels));
+		if (scroll == bay.scroll && m_Scroll[id] == scroll)
+			return;
+		m_Scroll[id] = scroll;
+		Redraw();
+		return;
+	}
+}
+
+// ---- what a click does -----------------------------------------------------------------
+
+void BayWindow::ClickBar(const BarItem& item, POINT point)
+{
+	const POINT screen = ToScreen({ point.x, m_View.frame.content.top });
+	switch (item.id)
+	{
+	case BarId::Tab:
+		if (m_Settings.collapsed)
+			SetCollapsed(false);
+		else
+			SetPosition(static_cast<Position>(item.value), false);
+		break;
+	case BarId::BayCount:
+		SetCollapsed(false);
+		break;
+	case BarId::Collapse:
+		SetCollapsed(!m_Settings.collapsed);
+		break;
+	case BarId::Close:
+		Show(false);
+		break;
+	case BarId::NewStrip:
+		AskForStrip();
+		break;
+	case BarId::Info:
+		AskForInfo(std::string(), Middle());
+		break;
+	case BarId::Recover:
+		if (m_Host.Strips().Recover(m_Settings.position))
+			Done();
+		break;
+	case BarId::Write:
+		SetWriting(!m_Writing);
+		break;
+	case BarId::Menu:
+	{
+		RECT area;
+		GetWindowRect(m_Window, &area);
+		OpenWindowMenu({ area.right - 330, area.bottom - 420 });
+		break;
+	}
+	case BarId::Title:
+		OpenWindowMenu(screen);
+		break;
+	default:
+		break;
+	}
+}
+
+void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
+{
+	Desk& desk = m_Host.Strips();
+	const Strip* const strip = desk.FindStrip(m_Settings.position, id);
+	if (strip == nullptr)
+		return;
+	const POINT screen = ToScreen({ point.x + 8, point.y + 12 });
+	if (strip->info)
+	{
+		AskForInfo(id, screen);
+		return;
+	}
+	if (box != BoxId::Next)
+		m_Host.Select(id);
+	switch (box)
+	{
+	case BoxId::Next: Do(id, desk.Next(m_Settings.position, id)); break;
+	case BoxId::Cleared: AskForLevel(id, screen); break;
+	case BoxId::Heading: AskForHeading(id, screen); break;
+	case BoxId::Speed: AskForSpeed(id, screen); break;
+	case BoxId::Squawk: AskForSquawk(id, screen); break;
+	case BoxId::Runway: AskForRunway(id, screen); break;
+	case BoxId::Note: AskForNote(id, screen); break;
+	case BoxId::NextSector:
+		AskForController("HANDOFF " + id, screen, [this, id](const std::string& callsign)
+		{
+			m_Host.Strips().Perform(m_Settings.position, id, Action::Handoff, callsign);
+			Done();
+		}, false);
+		break;
+	default: break;
+	}
+	Redraw();
+}
+
+void BayWindow::Do(const std::string& id, Action action)
+{
+	Desk& desk = m_Host.Strips();
+	const Flight* const flight = desk.Find(id);
+	if (action == Action::None)
+		return;
+	if (flight == nullptr || (action != Action::Handoff && action != Action::ToRadar))
+	{
+		desk.Perform(m_Settings.position, id, action);
+		Done();
+		return;
+	}
+
+	const std::vector<OnlineController> controllers = m_Host.Controllers();
+	const bool online = std::any_of(controllers.begin(), controllers.end(), [&](const OnlineController& controller) { return controller.callsign == flight->nextController; });
+	if (online || action == Action::ToRadar)
+	{
+		desk.Perform(m_Settings.position, id, action, online ? flight->nextController : std::string());
+		Done();
+		return;
+	}
+	AskForController("HANDOFF " + id, Middle(), [this, id](const std::string& callsign)
+	{
+		if (callsign == "release")
+			m_Host.Strips().Perform(m_Settings.position, id, Action::Release);
+		else
+			m_Host.Strips().Perform(m_Settings.position, id, Action::Handoff, callsign);
+		Done();
+	}, true);
+}
+
+void BayWindow::Ask(POINT screen, const PickerContent& content, const Picker::Chosen& chosen)
+{
+	m_Picker.Open(m_Window, screen, m_Settings.size == Size::Small ? Size::Medium : m_Settings.size, m_Settings.paper, content, chosen);
+}
+
+void BayWindow::AskForLevel(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	const int transition = m_Host.Strips().Transition();
+	PickerContent content;
+	content.title = "LEVEL " + id;
+	content.typed = true;
+	content.label = "80, A40, ILS";
+	content.columns = 6;
+	if (m_Settings.position != Position::Area)
+	{
+		AddHeading(content, "APPROACH");
+		Add(content, "ILS", "ILS", flight->cleared == kClearedIls);
+		Add(content, "VIS", "VIS", flight->cleared == kClearedVisual);
+	}
+	else
+		AddHeading(content, "");
+	Add(content, "NONE", "0", flight->cleared == 0);
+	const auto add = [&](int feet) { Add(content, LevelText(feet, transition), LevelText(feet, transition), flight->cleared == feet); };
+	if (m_Settings.position != Position::Area)
+	{
+		AddHeading(content, "ALTITUDE");
+		for (int feet = 1500; feet <= transition; feet += feet < 4000 ? 500 : 1000)
+			add(feet);
+		AddHeading(content, "FLIGHT LEVEL");
+		for (int feet = (transition / 1000 + 1) * 1000; feet <= 20000; feet += 1000)
+			add(feet);
+		for (int feet = 22000; feet <= 28000; feet += 2000)
+			add(feet);
+	}
+	else
+	{
+		AddHeading(content, "FLIGHT LEVEL");
+		for (int feet = 8000; feet <= 41000; feet += 1000)
+			add(feet);
+		add(43000);
+		add(45000);
+	}
+	Ask(screen, content, [this, id, transition](const std::string& value)
+	{
+		int feet = 0;
+		if (!ParseLevel(value, transition, feet))
+			return;
+		m_Host.Strips().SetLevel(id, feet);
+		Done();
+	});
+}
+
+void BayWindow::AskForHeading(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "HEADING " + id;
+	content.typed = true;
+	content.label = "250, or a point";
+	content.columns = 9;
+	for (int degrees = 10; degrees <= 360; degrees += 10)
+	{
+		char text[8];
+		std::snprintf(text, sizeof(text), "%03d", degrees);
+		Add(content, text, text, flight->heading == degrees);
+	}
+	AddHeading(content, "DIRECT TO");
+	for (std::size_t i = 0; i < flight->fixes.size() && i < 27; ++i)
+		Add(content, flight->fixes[i], flight->fixes[i], flight->direct == flight->fixes[i]);
+	Add(content, "NONE", "0", flight->heading == 0 && flight->direct.empty());
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		std::string text;
+		for (const char c : value)
+			if (c != ' ')
+				text += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+		const int degrees = IsNumber(text) && text.size() <= 3 ? std::atoi(text.c_str()) : -1;
+		if (text.empty() || degrees > 360 || (degrees < 0 && (text.size() < 2 || text.size() > 5)))
+			return;
+		Desk& desk = m_Host.Strips();
+		if (degrees < 0)
+			desk.SetDirect(id, text);
+		else
+		{
+			desk.SetHeading(id, degrees);
+			if (degrees == 0)
+				desk.SetDirect(id, std::string());
+		}
+		Done();
+	});
+}
+
+void BayWindow::AskForSpeed(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "SPEED " + id;
+	content.typed = true;
+	content.label = "220";
+	content.columns = 6;
+	const int from = m_Settings.position == Position::Area ? 220 : 150, to = m_Settings.position == Position::Area ? 350 : 300;
+	for (int knots = from; knots <= to; knots += 10)
+		Add(content, std::to_string(knots), std::to_string(knots), flight->speed == knots);
+	Add(content, "NONE", "0", flight->speed == 0);
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		if (!IsNumber(value) || value.size() > 3)
+			return;
+		m_Host.Strips().SetSpeed(id, std::atoi(value.c_str()));
+		Done();
+	});
+}
+
+void BayWindow::AskForSquawk(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "SQUAWK " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = flight->squawk;
+	content.label = "4601";
+	content.columns = 2;
+	for (const char* code : { "7000", "2000", "2200", "7010" })
+		Add(content, code, code, flight->squawk == code);
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		if (value.size() != 4 || value.find_first_not_of("01234567") != std::string::npos)
+			return;
+		m_Host.Strips().SetSquawk(id, value);
+		Done();
+	});
+}
+
+void BayWindow::AskForRunway(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "RUNWAY " + id;
+	content.columns = 2;
+	content.typed = true;
+	content.label = "23R";
+	const std::string now = m_Host.Strips().RunwayOf(m_Settings.position, *flight);
+	for (const std::string& name : m_Host.Strips().RunwayNames())
+		Add(content, name, name, name == now);
+	Add(content, "AS FILED", "-");
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		std::string text;
+		for (const char c : value)
+			text += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+		if (text.empty() || text.size() > 8)
+			return;
+		m_Host.Strips().SetRunway(id, text == "-" ? std::string() : text);
+		Done();
+	});
+}
+
+void BayWindow::AskForNote(const std::string& id, POINT screen)
+{
+	PickerContent content;
+	content.title = "NOTE " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = m_Host.Strips().MarksOf(id).note;
+	content.label = "Note";
+	content.columns = 3;
+	Add(content, "CLEAR", "");
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		m_Host.Strips().SetNote(id, value);
+		Done();
+	});
+}
+
+void BayWindow::AskForStrip()
+{
+	PickerContent content;
+	content.title = std::string("NEW STRIP - ") + NameOf(m_Settings.position);
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.label = "GABCD PA28 circuits";
+	content.columns = 1;
+	AddHeading(content, "Callsign, type and what you like to add. Enter to finish");
+	Ask(Middle(), content, [this](const std::string& value)
+	{
+		if (m_Host.Strips().Write(m_Settings.position, value))
+			Done();
+	});
+}
+
+void BayWindow::AskForInfo(const std::string& id, POINT screen)
+{
+	const Strip* const strip = id.empty() ? nullptr : m_Host.Strips().FindStrip(m_Settings.position, id);
+	PickerContent content;
+	content.title = strip == nullptr ? "INFORMATION STRIP" : "CHANGE STRIP";
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = strip == nullptr ? std::string() : strip->text;
+	content.label = "WIP TWY J";
+	content.columns = 2;
+	if (strip != nullptr)
+	{
+		AddHeading(content, "COLOUR");
+		for (int i = 0; i < 4; ++i)
+			Add(content, kColours[i], std::string("colour:") + std::to_string(i), static_cast<int>(strip->colour) == i);
+		AddHeading(content, "TEXT");
+	}
+	for (int i = 0; i < static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0])); ++i)
+		Add(content, kPresets[i].text, "preset:" + std::to_string(i));
+	if (strip != nullptr)
+	{
+		AddHeading(content, "");
+		Add(content, "REMOVE", "remove");
+	}
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		Desk& desk = m_Host.Strips();
+		const Strip* const old = id.empty() ? nullptr : desk.FindStrip(m_Settings.position, id);
+		std::string text = value;
+		InfoColour colour = old == nullptr ? InfoColour::Yellow : old->colour;
+		if (StartsWith(value, "preset:"))
+		{
+			const Preset& preset = kPresets[std::atoi(value.c_str() + 7)];
+			text = preset.text;
+			colour = preset.colour;
+		}
+		else if (StartsWith(value, "colour:") && old != nullptr)
+		{
+			text = old->text;
+			colour = static_cast<InfoColour>(std::atoi(value.c_str() + 7));
+		}
+		else if (value == "remove" && old != nullptr)
+		{
+			desk.Perform(m_Settings.position, id, Action::Remove);
+			Done();
+			return;
+		}
+		if (old != nullptr)
+			desk.SetInfo(m_Settings.position, id, text, colour);
+		else
+			desk.AddInfo(m_Settings.position, InfoBay(m_Settings.position), text, colour);
+		Done();
+	});
+}
+
+void BayWindow::AskForController(const std::string& title, POINT screen, const Picker::Chosen& chosen, bool release)
+{
+	PickerContent content;
+	content.title = title;
+	content.typed = true;
+	content.filter = true;
+	content.label = "Who";
+	content.columns = 2;
+	for (const OnlineController& controller : m_Host.Controllers())
+		Add(content, controller.callsign + "  " + controller.frequency, controller.callsign);
+	if (content.choices.empty())
+		AddHeading(content, "Nobody else is online");
+	if (release)
+	{
+		AddHeading(content, "");
+		Add(content, "RELEASE", "release");
+	}
+	Ask(screen, content, [this, chosen](const std::string& value)
+	{
+		// Only who is there, not any text that was typed.
+		const std::vector<OnlineController> online = m_Host.Controllers();
+		if (value == "release" || std::any_of(online.begin(), online.end(), [&](const OnlineController& controller) { return controller.callsign == value; }))
+			chosen(value);
+	});
+}
+
+// ---- menus -----------------------------------------------------------------------------
+
+void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
+{
+	Desk& desk = m_Host.Strips();
+	const Position position = m_Settings.position;
+	const Strip* const strip = desk.FindStrip(position, id);
+	if (strip == nullptr)
+		return;
+	const Flight* const flight = desk.Find(id);
+	PickerContent content;
+	content.columns = 3;
+	content.title = strip->info ? strip->text : id;
+	if (flight != nullptr)
+	{
+		content.title += "  " + flight->type;
+		const Action next = desk.Next(position, id);
+		if (next != Action::None)
+		{
+			Add(content, MenuText(next), "do:" + std::to_string(static_cast<int>(next)));
+			content.choices.back().style = Choice::Style::Accent;
+		}
+		for (const Action action : desk.Actions(position, id))
+			Add(content, MenuText(action), "do:" + std::to_string(static_cast<int>(action)));
+		AddHeading(content, flight->origin + " " + flight->route + " " + flight->destination);
+		Add(content, "Level", "level");
+		Add(content, "Heading / direct", "heading");
+		Add(content, "Speed", "speed");
+		Add(content, "Squawk", "squawk");
+		Add(content, "Runway", "runway");
+		Add(content, "Note", "note");
+		Add(content, "Pass strip to", "pass");
+		AddHeading(content, "STRIP");
+	}
+	else
+	{
+		Add(content, "Change", "info");
+		Add(content, "Remove", "do:" + std::to_string(static_cast<int>(Action::Remove)));
+	}
+	Add(content, strip->cocked ? "Straighten" : "Cock out", "cock");
+	if (!strip->ink.empty())
+		Add(content, "Erase writing", "erase");
+	AddHeading(content, "MOVE TO");
+	for (const Bay& bay : BaysOf(position))
+		Add(content, bay.title, "bay:" + std::to_string(static_cast<int>(bay.id)), strip->bay == bay.id);
+
+	Ask(screen, content, [this, id, position, screen](const std::string& value)
+	{
+		Desk& strips = m_Host.Strips();
+		if (StartsWith(value, "do:"))
+		{
+			Do(id, static_cast<Action>(std::atoi(value.c_str() + 3)));
+			return;
+		}
+		if (StartsWith(value, "bay:"))
+			strips.Move(position, id, static_cast<BayId>(std::atoi(value.c_str() + 4)), std::string());
+		else if (value == "cock")
+			strips.Cock(position, id);
+		else if (value == "erase")
+			strips.ClearInk(position, id);
+		else if (value == "level")
+			AskForLevel(id, screen);
+		else if (value == "heading")
+			AskForHeading(id, screen);
+		else if (value == "speed")
+			AskForSpeed(id, screen);
+		else if (value == "squawk")
+			AskForSquawk(id, screen);
+		else if (value == "runway")
+			AskForRunway(id, screen);
+		else if (value == "note")
+			AskForNote(id, screen);
+		else if (value == "info")
+			AskForInfo(id, screen);
+		else if (value == "pass")
+			AskForController("PASS STRIP " + id, screen, [this, id](const std::string& callsign) { m_Host.Pass(id, callsign); }, false);
+		Done();
+	});
+}
+
+void BayWindow::OpenBayMenu(BayId id, POINT screen)
+{
+	const Bay* const bay = FindBay(m_Settings.position, id);
+	if (bay == nullptr)
+		return;
+	PickerContent content;
+	content.title = bay->title;
+	content.columns = 2;
+	Add(content, "New strip", "strip");
+	Add(content, "Information strip", "info");
+	Add(content, m_Settings.folded.count(id) != 0 ? "Unfold bay" : "Fold bay", "fold");
+	Add(content, "Window menu", "menu");
+	Ask(screen, content, [this, id, screen](const std::string& value)
+	{
+		if (value == "strip")
+			AskForStrip();
+		else if (value == "info")
+			AskForInfo(std::string(), screen);
+		else if (value == "menu")
+			OpenWindowMenu(screen);
+		else if (value == "fold")
+		{
+			if (m_Settings.folded.erase(id) == 0)
+				m_Settings.folded.insert(id);
+			Redraw();
+			m_Host.SettingsChanged();
+		}
+	});
+}
+
+void BayWindow::OpenWindowMenu(POINT screen)
+{
+	PickerContent content;
+	content.title = "STRIP BAYS";
+	content.columns = 4;
+	AddHeading(content, "POSITION");
+	for (int position = 0; position < kPositions; ++position)
+		Add(content, TabOf(static_cast<Position>(position)), "position:" + std::to_string(position), !m_Settings.automatic && static_cast<int>(m_Settings.position) == position);
+	Add(content, "AS LOGIN", "automatic", m_Settings.automatic);
+	AddHeading(content, "SIZE AND LOOK");
+	static const char* const sizes[] = { "SMALL", "MEDIUM", "TOUCH" };
+	for (int size = 0; size < 3; ++size)
+		Add(content, sizes[size], "size:" + std::to_string(size), static_cast<int>(m_Settings.size) == size);
+	Add(content, "PAPER", "paper", m_Settings.paper);
+	AddHeading(content, "WINDOW");
+	static const char* const docks[] = { "FLOATING", "LEFT", "RIGHT", "BOTTOM", "2ND SCREEN" };
+	for (int dock = 0; dock < 5; ++dock)
+		Add(content, docks[dock], "dock:" + std::to_string(dock), static_cast<int>(m_Settings.dock) == dock);
+	AddHeading(content, "OPACITY");
+	for (const int percent : { 100, 90, 80, 65 })
+		Add(content, std::to_string(percent) + "%", "opacity:" + std::to_string(percent), m_Settings.opacity == percent);
+	AddHeading(content, "");
+	Add(content, "AIRPORTS", "airports", !m_Host.AirportChoice().empty());
+	Add(content, "NEW WINDOW", "new");
+	if (!m_Host.IsOnly(*this))
+		Add(content, "REMOVE", "remove");
+	Add(content, "HIDE", "hide");
+	Ask(screen, content, [this, screen](const std::string& value)
+	{
+		const std::size_t colon = value.find(':');
+		const std::string what = value.substr(0, colon);
+		const int number = colon == std::string::npos ? 0 : std::atoi(value.c_str() + colon + 1);
+		if (what == "position")
+			SetPosition(static_cast<Position>(number), false);
+		else if (what == "automatic")
+			SetPosition(m_Settings.position, true);
+		else if (what == "size")
+			SetSize(static_cast<Size>(number));
+		else if (what == "paper")
+			SetPaper(!m_Settings.paper);
+		else if (what == "dock")
+			SetDock(static_cast<Dock>(number));
+		else if (what == "opacity")
+			SetOpacity(number);
+		else if (what == "new")
+			m_Host.NewWindow(*this);
+		else if (what == "remove")
+			m_Host.RemoveWindow(*this);
+		else if (what == "hide")
+			Show(false);
+		else if (what == "airports")
+		{
+			PickerContent airports;
+			airports.title = "AIRPORTS";
+			airports.typed = true;
+			airports.keys = m_Settings.size == Size::Large;
+			airports.text = m_Host.AirportChoice();
+			airports.label = "EGCC EGGP";
+			airports.columns = 2;
+			Add(airports, "AS LOGIN", "", m_Host.AirportChoice().empty());
+			Ask(screen, airports, [this](const std::string& text)
+			{
+				m_Host.ChooseAirports(text);
+				Done();
+			});
+		}
+	});
+}
+
+// ---- messages --------------------------------------------------------------------------
+
+LRESULT CALLBACK BayWindow::Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	BayWindow* self = reinterpret_cast<BayWindow*>(GetWindowLongPtrA(window, GWLP_USERDATA));
+	if (message == WM_NCCREATE)
+	{
+		self = static_cast<BayWindow*>(reinterpret_cast<CREATESTRUCTA*>(lParam)->lpCreateParams);
+		self->m_Window = window;
+		SetWindowLongPtrA(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+	}
+	if (self == nullptr)
+		return DefWindowProcA(window, message, wParam, lParam);
+	if (message == WM_NCDESTROY)
+	{
+		// EuroScope's own window takes this one with it, possibly before the plugin goes.
+		RemovePropA(window, "MicrosoftTabletPenServiceProperty");
+		SetWindowLongPtrA(window, GWLP_USERDATA, 0);
+		self->m_Window = nullptr;
+		return DefWindowProcA(window, message, wParam, lParam);
+	}
+	return self->Handle(message, wParam, lParam);
+}
+
+// Pens and fingers, the first one only. What is not handled here comes again as a mouse
+// message, so everything that begins in the client area has to be.
+bool BayWindow::HandlePointer(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	const UINT32 id = GET_POINTERID_WPARAM(wParam);
+	POINTER_INPUT_TYPE type = PT_POINTER;
+	if (!GetPointerType(id, &type) || (type != PT_PEN && type != PT_TOUCH))
+		return false;
+	if (!IS_POINTER_PRIMARY_WPARAM(wParam))
+		return true;
+	POINT point = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+	ScreenToClient(m_Window, &point);
+	if (message == WM_POINTERUPDATE && !IS_POINTER_INCONTACT_WPARAM(wParam))
+	{
+		Hover(point);
+		return true;
+	}
+	if (message == WM_POINTERUPDATE)
+	{
+		Track(point);
+		return true;
+	}
+	if (message == WM_POINTERUP)
+	{
+		if (m_Mode != Mode::None)
+			Up(point);
+		return true;
+	}
+	Source source = Source::Touch;
+	bool menu = false;
+	POINTER_PEN_INFO pen = {};
+	if (type == PT_PEN && GetPointerPenInfo(id, &pen))
+	{
+		source = (pen.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED)) != 0 ? Source::Eraser : Source::Pen;
+		menu = source == Source::Pen && (pen.penFlags & PEN_FLAG_BARREL) != 0;
+	}
+	Down(point, source, menu);
+	return true;
+}
+
+LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	const HWND window = m_Window;
+	const POINT point = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+	switch (message)
+	{
+	case WM_PAINT:
+	{
+		PAINTSTRUCT paint;
+		const HDC dc = BeginPaint(window, &paint);
+		Paint(dc);
+		EndPaint(window, &paint);
+		return 0;
+	}
+	case WM_PRINTCLIENT:
+		Paint(reinterpret_cast<HDC>(wParam));
+		return 0;
+	case WM_ERASEBKGND:
+		return 1;
+	case WM_SIZE:
+		Redraw();
+		if (m_Settings.dock == Dock::Apart && !m_Placing && (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED) && IsWindowVisible(window)
+			&& m_Settings.maximized != (wParam == SIZE_MAXIMIZED))
+			KeepPlace();
+		return 0;
+	case WM_MOVING:
+	case WM_SIZING:
+	{
+		// Windows only does this by itself for a window that is active.
+		const RECT& area = *reinterpret_cast<const RECT*>(lParam);
+		if (m_Settings.dock != Dock::Apart)
+			SetWindowPos(window, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+		return TRUE;
+	}
+	case WM_EXITSIZEMOVE:
+		KeepPlace();
+		return 0;
+	case WM_GETMINMAXINFO:
+	{
+		MINMAXINFO* const info = reinterpret_cast<MINMAXINFO*>(lParam);
+		info->ptMinTrackSize.x = kMinWidth;
+		info->ptMinTrackSize.y = m_Settings.collapsed ? 10 : kMinHeight;
+		return 0;
+	}
+	case WM_NCHITTEST:
+	{
+		if (m_Settings.dock == Dock::Apart)
+			break;
+		POINT at = point;
+		ScreenToClient(window, &at);
+		return HitTest(at);
+	}
+	case WM_NCLBUTTONDBLCLK:
+		if (m_Settings.dock != Dock::Apart)
+		{
+			SetCollapsed(!m_Settings.collapsed);
+			return 0;
+		}
+		break;
+	case WM_NCRBUTTONUP:
+		if (m_Settings.dock != Dock::Apart)
+		{
+			OpenWindowMenu(point);
+			return 0;
+		}
+		break;
+
+	case WM_MOUSEACTIVATE:
+	case WM_POINTERACTIVATE:
+	{
+		// The keyboard stays with EuroScope's command line. A click on a window within
+		// EuroScope brings that to the front like a click anywhere else in it.
+		DWORD process = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &process);
+		if (m_Settings.dock != Dock::Apart && process != GetCurrentProcessId())
+			SetForegroundWindow(m_Owner);
+		SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		if (m_Settings.dock == Dock::Apart && HIWORD(wParam) == 0 && LOWORD(lParam) != HTCLIENT)
+			break;	// its title bar works like any other
+		return message == WM_MOUSEACTIVATE ? MA_NOACTIVATE : PA_NOACTIVATE;
+	}
+	case WM_POINTERDOWN:
+	case WM_POINTERUPDATE:
+	case WM_POINTERUP:
+		if (HandlePointer(message, wParam, lParam))
+			return 0;
+		break;
+	case WM_POINTERCAPTURECHANGED:
+		Abort();
+		return 0;
+
+	case WM_LBUTTONDOWN:
+	case WM_RBUTTONDOWN:
+		Down(point, Source::Mouse, message == WM_RBUTTONDOWN);
+		m_Mouse = true;
+		SetCapture(window);
+		return 0;
+	case WM_MOUSEMOVE:
+	{
+		TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, window, 0 };
+		TrackMouseEvent(&track);
+		Track(point);
+		return 0;
+	}
+	case WM_LBUTTONUP:
+	case WM_RBUTTONUP:
+		if (m_Mode != Mode::None && m_Menu == (message == WM_RBUTTONUP))
+			Up(point);
+		return 0;
+	case WM_CAPTURECHANGED:
+		if (m_Mouse && reinterpret_cast<HWND>(lParam) != window)
+		{
+			m_Mouse = false;
+			Abort();
+		}
+		return 0;
+	case WM_MOUSELEAVE:
+		if (m_Mode == Mode::None)
+		{
+			m_View.hover.clear();
+			m_View.hoverBox = BoxId::None;
+			Redraw();
+		}
+		return 0;
+	case WM_MOUSEWHEEL:
+	{
+		POINT at = point;
+		ScreenToClient(window, &at);
+		const BayArea* const bay = Layout().scene.BayAt(at);
+		if (bay != nullptr)
+		{
+			// Up shows what is further up, whichever end that is.
+			const int step = GET_WHEEL_DELTA_WPARAM(wParam) * (MetricsOf(m_Settings.size).strip + 2) / WHEEL_DELTA;
+			Scroll(bay->bay->id, bay->bay->fromBottom ? step : -step);
+		}
+		return 0;
+	}
+	case WM_TIMER:
+		if (wParam == kTimerHold)
+		{
+			KillTimer(window, kTimerHold);
+			if (m_Mode == Mode::Pressed && !m_Id.empty())
+			{
+				const std::string id = m_Id;
+				const POINT at = ToScreen(m_Last);
+				Abort();
+				OpenStripMenu(id, at);
+			}
+			return 0;
+		}
+		if (wParam == kTimerDrag)
+		{
+			const BayArea* const bay = m_Mode == Mode::Drag ? Layout().scene.BayAt(m_Last) : nullptr;
+			if (bay != nullptr && !bay->folded)
+			{
+				const int zone = MetricsOf(m_Settings.size).strip / 2;
+				const int step = m_Last.y < bay->body.top + zone ? -8 : m_Last.y > bay->body.bottom - zone ? 8 : 0;
+				if (step != 0)
+				{
+					Scroll(bay->bay->id, bay->bay->fromBottom ? -step : step);
+					m_View.target = TargetAt(Layout().scene, m_Host.Strips(), m_Settings.position, m_Last, m_Id);
+				}
+			}
+			return 0;
+		}
+		break;
+	case WM_CLOSE:
+		Show(false);
+		return 0;
+	default:
+		break;
+	}
+	return DefWindowProcA(window, message, wParam, lParam);
+}
+
+} // namespace ESFlightStripBay

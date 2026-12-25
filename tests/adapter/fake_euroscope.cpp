@@ -1,0 +1,854 @@
+// A stand-in for EuroScope that the finished plugin is run in: just enough of its interface to
+// have aircraft, controllers and runways, and to see what the plugin does to them.
+//   run <ESFlightStripBay.dll> [folder for pictures]
+// All of it happens on a desktop of its own, so nothing of it can be seen or gets in the way.
+#include <windows.h>
+#include <gdiplus.h>
+
+#include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
+
+#include "../sample.hpp"
+#include "../../ESFlightStripBay/BayWindow.hpp"
+#include "../../ESFlightStripBay/Codes.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+using ESFlightStripBay::Control;
+using ESFlightStripBay::Flight;
+using ESFlightStripBay::GroundState;
+
+namespace
+{
+
+struct Aircraft
+{
+	Flight flight;
+	std::string pad;			// the scratch pad
+	std::string by;				// callsign of who tracks it
+};
+
+struct Runway
+{
+	std::string airport, names[2];
+	bool arrivals[2], departures[2];
+};
+
+struct Controller
+{
+	std::string callsign, id;
+	double frequency;
+	bool controls;
+};
+
+// Something that was sent to the server and is not back yet.
+struct Sent
+{
+	std::string callsign, code;
+	int seconds;
+};
+
+struct World
+{
+	std::vector<Aircraft> aircraft;
+	std::vector<Controller> controllers = {
+		{ "EGCC_TWR", "MTW", 118.625, true }, { "EGCC_GND", "MGD", 121.855, true }, { "MAN_E_CTR", "MNE", 133.8, true },
+		{ "MAN_W_CTR", "MNW", 128.055, true }, { "EGCC_ATIS", "ATI", 128.175, true }, { "EGLL_OBS", "OBS", 199.998, false } };
+	std::vector<Runway> runways = {
+		{ "EGCC Manchester", { "05L", "23R" }, { false, true }, { false, false } },
+		{ "EGCC Manchester", { "05R", "23L" }, { false, false }, { false, true } },
+		{ "EGGP Liverpool", { "09", "27" }, { false, true }, { false, true } },
+		{ "EGNT Newcastle", { "07", "25" }, { false, false }, { false, false } } };
+	std::map<std::string, std::string> settings;
+	std::vector<std::string> messages, log, functions, items;
+	std::vector<Sent> sent;
+	std::string asel;
+	std::string myself = "EGCC_TWR";
+	int connection = EuroScopePlugIn::CONNECTION_TYPE_DIRECT;
+	int saved = 0;
+	int answer = 0;				// seconds until the server knows
+	bool sectorSelected = false;
+};
+
+World g_World;
+int g_Failed = 0, g_Checked = 0;
+
+#define CHECK(condition) \
+	do { ++g_Checked; if (!(condition)) { ++g_Failed; std::printf("FAILED line %d: %s\n", __LINE__, #condition); } } while (false)
+
+// Handles are one more than the number of the thing, so that none of them is null.
+Aircraft* Of(void* handle) { return handle == nullptr ? nullptr : &g_World.aircraft[reinterpret_cast<std::size_t>(handle) - 1]; }
+void* HandleOf(const std::string& callsign)
+{
+	for (std::size_t i = 0; i < g_World.aircraft.size(); ++i)
+		if (g_World.aircraft[i].flight.callsign == callsign)
+			return reinterpret_cast<void*>(i + 1);
+	return nullptr;
+}
+Flight& Get(const std::string& callsign) { return Of(HandleOf(callsign))->flight; }
+
+bool Log(const std::string& text)
+{
+	g_World.log.push_back(text);
+	return true;
+}
+
+// The codes, as in EuroScope 3.2's own table of them.
+bool Apply(Flight& flight, const std::string& code)
+{
+	if (code == "CLEA" || code == "NOTC")
+		flight.clearance = code == "CLEA";
+	else if (code == "NSTS" || code == "STUP" || code == "ST-UP" || code == "PUSH" || code == "TAXI" || code == "DEPA" || code == "ARR" || code == "TXIN" || code == "PARK")
+		flight.ground = ESFlightStripBay::ParseGroundState(code);
+	else
+		return false;
+	return true;
+}
+
+// EuroScope lets nobody change an aircraft that another controller is tracking.
+bool Locked(void* handle) { return !Of(handle)->by.empty() && Of(handle)->by != g_World.myself; }
+
+} // namespace
+
+// The members of these classes are private, but each of them is only a handle or two.
+template <typename Class> Class WithHandle(void* first)
+{
+	Class object;
+	void* const handles[2] = { first, first };
+	std::memcpy(&object, handles, sizeof(Class) < sizeof handles ? sizeof(Class) : sizeof handles);
+	return object;
+}
+template <typename Class> void* HandleIn(const Class& object)
+{
+	void* handle;
+	std::memcpy(&handle, &object, sizeof handle);
+	return handle;
+}
+
+namespace EuroScopePlugIn
+{
+
+const char* CRadarTargetPositionData::GetSquawk(void) const { return Of(HandleIn(*this))->flight.squawking.c_str(); }
+int CRadarTargetPositionData::GetPressureAltitude(void) const { return Of(HandleIn(*this))->flight.altitude; }
+int CRadarTargetPositionData::GetFlightLevel(void) const { return Of(HandleIn(*this))->flight.altitude; }
+int CRadarTargetPositionData::GetReportedGS(void) const { return Of(HandleIn(*this))->flight.groundSpeed; }
+CRadarTargetPositionData CRadarTarget::GetPosition(void) const { return WithHandle<CRadarTargetPositionData>(HandleIn(*this)); }
+int CRadarTarget::GetVerticalSpeed(void) const { return Of(HandleIn(*this))->flight.verticalSpeed; }
+
+const char* CFlightPlanData::GetPlanType(void) const { return Of(HandleIn(*this))->flight.rules == 'V' ? "V" : "I"; }
+char CFlightPlanData::GetAircraftWtc(void) const { return Of(HandleIn(*this))->flight.wake; }
+const char* CFlightPlanData::GetAircraftFPType(void) const { return Of(HandleIn(*this))->flight.type.c_str(); }
+const char* CFlightPlanData::GetOrigin(void) const { return Of(HandleIn(*this))->flight.origin.c_str(); }
+const char* CFlightPlanData::GetDestination(void) const { return Of(HandleIn(*this))->flight.destination.c_str(); }
+const char* CFlightPlanData::GetRoute(void) const { return Of(HandleIn(*this))->flight.route.c_str(); }
+const char* CFlightPlanData::GetSidName(void) const { return Of(HandleIn(*this))->flight.sid.c_str(); }
+const char* CFlightPlanData::GetStarName(void) const { return Of(HandleIn(*this))->flight.star.c_str(); }
+const char* CFlightPlanData::GetDepartureRwy(void) const { return Of(HandleIn(*this))->flight.departureRunway.c_str(); }
+const char* CFlightPlanData::GetArrivalRwy(void) const { return Of(HandleIn(*this))->flight.arrivalRunway.c_str(); }
+const char* CFlightPlanData::GetEstimatedDepartureTime(void) const { return Of(HandleIn(*this))->flight.departureTime.c_str(); }
+
+int CFlightPlanExtractedRoute::GetPointsNumber(void) const { return static_cast<int>(Of(HandleIn(*this))->flight.fixes.size()); }
+int CFlightPlanExtractedRoute::GetPointsCalculatedIndex(void) const { return -1; }
+const char* CFlightPlanExtractedRoute::GetPointName(int Index) const { return Of(HandleIn(*this))->flight.fixes[Index].c_str(); }
+
+const char* CFlightPlanControllerAssignedData::GetSquawk(void) const { return Of(HandleIn(*this))->flight.squawk.c_str(); }
+int CFlightPlanControllerAssignedData::GetClearedAltitude(void) const { return Of(HandleIn(*this))->flight.cleared; }
+int CFlightPlanControllerAssignedData::GetAssignedSpeed(void) const { return Of(HandleIn(*this))->flight.speed; }
+int CFlightPlanControllerAssignedData::GetAssignedHeading(void) const { return Of(HandleIn(*this))->flight.heading; }
+const char* CFlightPlanControllerAssignedData::GetDirectToPointName(void) const { return Of(HandleIn(*this))->flight.direct.c_str(); }
+const char* CFlightPlanControllerAssignedData::GetScratchPadString(void) const { return Of(HandleIn(*this))->pad.c_str(); }
+const char* CFlightPlanControllerAssignedData::GetFlightStripAnnotation(int Index) const { return Index == 3 ? Of(HandleIn(*this))->flight.stand.c_str() : ""; }
+
+#define UNLESS_LOCKED if (Locked(HandleIn(*this))) return false; Aircraft& aircraft = *Of(HandleIn(*this)); const std::string& callsign = aircraft.flight.callsign
+bool CFlightPlanControllerAssignedData::SetSquawk(const char* sSquawk) { UNLESS_LOCKED; aircraft.flight.squawk = sSquawk; return Log(callsign + " squawk " + sSquawk); }
+bool CFlightPlanControllerAssignedData::SetClearedAltitude(int ClearedAltitude) { UNLESS_LOCKED; aircraft.flight.cleared = ClearedAltitude; return Log(callsign + " level " + std::to_string(ClearedAltitude)); }
+bool CFlightPlanControllerAssignedData::SetAssignedSpeed(int AssignedSpeed) { UNLESS_LOCKED; aircraft.flight.speed = AssignedSpeed; return Log(callsign + " speed " + std::to_string(AssignedSpeed)); }
+bool CFlightPlanControllerAssignedData::SetAssignedHeading(int AssignedHeading) { UNLESS_LOCKED; aircraft.flight.heading = AssignedHeading; return Log(callsign + " heading " + std::to_string(AssignedHeading)); }
+bool CFlightPlanControllerAssignedData::SetDirectToPointName(const char* sPointName) { UNLESS_LOCKED; aircraft.flight.direct = sPointName; return Log(callsign + " direct " + sPointName); }
+bool CFlightPlanControllerAssignedData::SetScratchPadString(const char* sString)
+{
+	UNLESS_LOCKED;
+	Flight unused = aircraft.flight;
+	aircraft.pad = sString;
+	if (!Apply(unused, sString))
+		return true;
+	if (g_World.answer > 0)
+		g_World.sent.push_back({ callsign, sString, g_World.answer });
+	else
+		Apply(aircraft.flight, sString);
+	return Log(callsign + " " + sString);
+}
+
+int CFlightPlan::GetState(void) const
+{
+	switch (Of(HandleIn(*this))->flight.control)
+	{
+	case Control::Notified: return FLIGHT_PLAN_STATE_NOTIFIED;
+	case Control::Coordinated: return FLIGHT_PLAN_STATE_COORDINATED;
+	case Control::OfferedToMe: return FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED;
+	case Control::OfferedByMe: return FLIGHT_PLAN_STATE_TRANSFER_FROM_ME_INITIATED;
+	case Control::Mine: return FLIGHT_PLAN_STATE_ASSUMED;
+	case Control::Redundant: return FLIGHT_PLAN_STATE_REDUNDANT;
+	default: return FLIGHT_PLAN_STATE_NON_CONCERNED;
+	}
+}
+const char* CFlightPlan::GetCallsign(void) const { return Of(HandleIn(*this))->flight.callsign.c_str(); }
+int CFlightPlan::GetFPState(void) const { return FLIGHT_PLAN_STATE_SIMULATED; }
+const char* CFlightPlan::GetTrackingControllerId(void) const { return Of(HandleIn(*this))->flight.tracker.c_str(); }
+bool CFlightPlan::GetTrackingControllerIsMe(void) const { return Of(HandleIn(*this))->by == g_World.myself; }
+const char* CFlightPlan::GetHandoffTargetControllerCallsign(void) const { return Of(HandleIn(*this))->flight.nextController.c_str(); }
+double CFlightPlan::GetDistanceToDestination(void) const { return Of(HandleIn(*this))->flight.toDestination; }
+double CFlightPlan::GetDistanceFromOrigin(void) const { return Of(HandleIn(*this))->flight.fromOrigin; }
+const char* CFlightPlan::GetNextCopxPointName(void) const { return "NEXT"; }
+int CFlightPlan::GetSectorEntryMinutes(void) const { return Of(HandleIn(*this))->flight.entryMinutes; }
+int CFlightPlan::GetSectorExitMinutes(void) const { return Of(HandleIn(*this))->flight.exitMinutes; }
+const char* CFlightPlan::GetGroundState(void) const
+{
+	switch (Of(HandleIn(*this))->flight.ground)
+	{
+	case GroundState::StartUp: return "STUP";
+	case GroundState::Push: return "PUSH";
+	case GroundState::Taxi: return "TAXI";
+	case GroundState::Depart: return "DEPA";
+	case GroundState::Arrived: return "ARR";
+	case GroundState::TaxiIn: return "TAXIIN";
+	case GroundState::Parked: return "PARK";
+	default: return "";
+	}
+}
+bool CFlightPlan::GetClearenceFlag(void) const { return Of(HandleIn(*this))->flight.clearance; }
+int CFlightPlan::GetFinalAltitude(void) const { return Of(HandleIn(*this))->flight.cruise; }
+const char* CFlightPlan::GetEntryCoordinationPointName(void) const { return Of(HandleIn(*this))->flight.entryFix.c_str(); }
+int CFlightPlan::GetEntryCoordinationAltitude(void) const { return Of(HandleIn(*this))->flight.entryLevel; }
+const char* CFlightPlan::GetExitCoordinationPointName(void) const { return Of(HandleIn(*this))->flight.exitFix.c_str(); }
+int CFlightPlan::GetExitCoordinationAltitude(void) const { return Of(HandleIn(*this))->flight.exitLevel; }
+const char* CFlightPlan::GetCoordinatedNextController(void) const { return Of(HandleIn(*this))->flight.nextController.c_str(); }
+CRadarTarget CFlightPlan::GetCorrelatedRadarTarget(void) const { return Of(HandleIn(*this))->flight.radar ? WithHandle<CRadarTarget>(HandleIn(*this)) : CRadarTarget(); }
+CFlightPlanExtractedRoute CFlightPlan::GetExtractedRoute(void) const { return WithHandle<CFlightPlanExtractedRoute>(HandleIn(*this)); }
+CFlightPlanData CFlightPlan::GetFlightPlanData(void) const { return WithHandle<CFlightPlanData>(HandleIn(*this)); }
+CFlightPlanControllerAssignedData CFlightPlan::GetControllerAssignedData(void) const { return WithHandle<CFlightPlanControllerAssignedData>(HandleIn(*this)); }
+
+bool CFlightPlan::StartTracking(void) { UNLESS_LOCKED; aircraft.by = g_World.myself; aircraft.flight.control = Control::Mine; return Log(callsign + " track"); }
+bool CFlightPlan::EndTracking(void) { UNLESS_LOCKED; aircraft.by.clear(); aircraft.flight.control = Control::NotConcerned; return Log(callsign + " release"); }
+void CFlightPlan::AcceptHandoff(void)
+{
+	Of(HandleIn(*this))->by = g_World.myself;
+	Of(HandleIn(*this))->flight.control = Control::Mine;
+	Log(Of(HandleIn(*this))->flight.callsign + " accept");
+}
+void CFlightPlan::RefuseHandoff(void)
+{
+	Of(HandleIn(*this))->flight.control = Control::Coordinated;
+	Log(Of(HandleIn(*this))->flight.callsign + " refuse");
+}
+bool CFlightPlan::InitiateHandoff(const char* sTargetController)
+{
+	UNLESS_LOCKED;
+	aircraft.flight.control = Control::OfferedByMe;
+	aircraft.flight.nextController = sTargetController;
+	return Log(callsign + " handoff " + sTargetController);
+}
+void CFlightPlan::PushFlightStrip(const char* sTargetController) { Log(Of(HandleIn(*this))->flight.callsign + " strip " + sTargetController); }
+
+const Controller& Who(void* handle) { return g_World.controllers[reinterpret_cast<std::size_t>(handle) - 1]; }
+const char* CController::GetCallsign(void) const { return Who(HandleIn(*this)).callsign.c_str(); }
+const char* CController::GetPositionId(void) const { return Who(HandleIn(*this)).id.c_str(); }
+double CController::GetPrimaryFrequency(void) const { return Who(HandleIn(*this)).frequency; }
+bool CController::IsController(void) const { return Who(HandleIn(*this)).controls; }
+
+CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char*, const char*, const char*) : m_pPluginData(NULL)
+{
+	CHECK(CompatibilityCode == COMPATIBILITY_CODE);
+	CHECK(std::string(sPlugInName) == "ESFlightStripBay");
+}
+CPlugIn::~CPlugIn(void) {}
+const char* CPlugIn::GetDataFromSettings(const char* sVariableName)
+{
+	const auto found = g_World.settings.find(sVariableName);
+	return found == g_World.settings.end() ? NULL : found->second.c_str();
+}
+void CPlugIn::SaveDataToSettings(const char* sVariableName, const char* sVariableDescription, const char* sValue)
+{
+	CHECK(std::strchr(sValue, ':') == nullptr && std::strchr(sVariableName, ':') == nullptr && *sVariableDescription != '\0');
+	g_World.settings[sVariableName] = sValue;
+	++g_World.saved;
+}
+void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); }
+void CPlugIn::RegisterTagItemFunction(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.functions.push_back(sDisplayName); }
+void CPlugIn::RegisterTagItemType(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.items.push_back(sDisplayName); }
+int CPlugIn::GetConnectionType(void) const { return g_World.connection; }
+int CPlugIn::GetTransitionAltitude(void) { return 5000; }
+
+CController CPlugIn::ControllerSelect(const char* sCallsign) const
+{
+	for (std::size_t i = 0; i < g_World.controllers.size(); ++i)
+		if (g_World.controllers[i].callsign == sCallsign)
+			return WithHandle<CController>(reinterpret_cast<void*>(i + 1));
+	return CController();
+}
+CController CPlugIn::ControllerMyself(void) const { return ControllerSelect(g_World.myself.c_str()); }
+CController CPlugIn::ControllerSelectFirst(void) const { return WithHandle<CController>(reinterpret_cast<void*>(1)); }
+CController CPlugIn::ControllerSelectNext(CController CurrentController) const
+{
+	const std::size_t next = reinterpret_cast<std::size_t>(HandleIn(CurrentController)) + 1;
+	return WithHandle<CController>(next > g_World.controllers.size() ? nullptr : reinterpret_cast<void*>(next));
+}
+CFlightPlan CPlugIn::FlightPlanSelect(const char* sCallsign) const { return WithHandle<CFlightPlan>(HandleOf(sCallsign)); }
+CFlightPlan CPlugIn::FlightPlanSelectASEL(void) const { return WithHandle<CFlightPlan>(HandleOf(g_World.asel)); }
+CFlightPlan CPlugIn::FlightPlanSelectFirst(void) const { return WithHandle<CFlightPlan>(g_World.aircraft.empty() ? nullptr : reinterpret_cast<void*>(1)); }
+CFlightPlan CPlugIn::FlightPlanSelectNext(CFlightPlan CurrentFlightPlan) const
+{
+	const std::size_t next = reinterpret_cast<std::size_t>(HandleIn(CurrentFlightPlan)) + 1;
+	return WithHandle<CFlightPlan>(next > g_World.aircraft.size() ? nullptr : reinterpret_cast<void*>(next));
+}
+void CPlugIn::SetASELAircraft(const CFlightPlan FlightPlan) { g_World.asel = Of(HandleIn(FlightPlan))->flight.callsign; }
+
+void CPlugIn::SelectActiveSectorfile(void) { g_World.sectorSelected = true; }
+CSectorElement CPlugIn::SectorFileElementSelectFirst(int ElementType) const
+{
+	CSectorElement element;
+	element.m_ElementType = ElementType;
+	element.m_Position = g_World.sectorSelected && ElementType == SECTOR_ELEMENT_RUNWAY && !g_World.runways.empty() ? 0 : -1;
+	return element;
+}
+CSectorElement CPlugIn::SectorFileElementSelectNext(CSectorElement CurrentElement, int ElementType) const
+{
+	CHECK(ElementType == CurrentElement.m_ElementType);
+	if (++CurrentElement.m_Position >= static_cast<int>(g_World.runways.size()))
+		CurrentElement.m_Position = -1;
+	return CurrentElement;
+}
+const char* CSectorElement::GetAirportName(void) const { return g_World.runways[m_Position].airport.c_str(); }
+const char* CSectorElement::GetRunwayName(int Index) const { return g_World.runways[m_Position].names[Index].c_str(); }
+bool CSectorElement::IsElementActive(bool Departure, int Index)
+{
+	return (Departure ? g_World.runways[m_Position].departures : g_World.runways[m_Position].arrivals)[Index];
+}
+
+CRadarScreen::CRadarScreen(void) : m_pRadarView(NULL), m_pPlugIn(NULL) {}
+RECT CRadarScreen::GetRadarArea(void) { return { 0, 0, 1599, 920 }; }
+RECT CRadarScreen::GetToolbarArea(void) { return { 0, 0, 1599, 28 }; }
+RECT CRadarScreen::GetChatArea(void) { return { 0, 800, 1599, 920 }; }
+
+} // namespace EuroScopePlugIn
+
+namespace
+{
+
+using ESFlightStripBay::BayWindow;
+using ESFlightStripBay::BoxArea;
+using ESFlightStripBay::BoxId;
+
+EuroScopePlugIn::CPlugIn* g_Plugin = nullptr;
+int g_Second = 0;
+std::string g_Folder;
+
+void Messages()
+{
+	MSG message;
+	while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE))
+	{
+		TranslateMessage(&message);
+		DispatchMessageA(&message);
+	}
+}
+
+// Lets time pass, but without waiting for it.
+void Tick(int seconds = 1)
+{
+	for (; seconds > 0; --seconds)
+	{
+		for (Sent& each : g_World.sent)
+			if (--each.seconds <= 0)
+				Apply(Get(each.callsign), each.code);
+		g_World.sent.erase(std::remove_if(g_World.sent.begin(), g_World.sent.end(), [](const Sent& each) { return each.seconds <= 0; }), g_World.sent.end());
+		g_Plugin->OnTimer(++g_Second);
+		Messages();
+	}
+}
+
+bool Say(const char* command)
+{
+	const bool handled = g_Plugin->OnCompileCommand(command);
+	Messages();
+	return handled;
+}
+
+bool Last(const std::string& text) { return !g_World.log.empty() && g_World.log.back() == text; }
+bool Told(const std::string& text) { return !g_World.messages.empty() && g_World.messages.back().find(text) != std::string::npos; }
+
+BOOL CALLBACK VisitWindow(HWND window, LPARAM parameter)
+{
+	char name[64] = "";
+	GetClassNameA(window, name, sizeof name);
+	if (std::string(name) == "ESFlightStripBayWindow")
+		reinterpret_cast<std::vector<HWND>*>(parameter)->push_back(window);
+	return TRUE;
+}
+
+BayWindow* In(HWND window) { return reinterpret_cast<BayWindow*>(GetWindowLongPtrA(window, GWLP_USERDATA)); }
+
+// By number.
+std::vector<HWND> Windows()
+{
+	std::vector<HWND> windows;
+	EnumThreadWindows(GetCurrentThreadId(), &VisitWindow, reinterpret_cast<LPARAM>(&windows));
+	std::sort(windows.begin(), windows.end(), [](HWND left, HWND right) { return In(left)->Number() < In(right)->Number(); });
+	return windows;
+}
+
+const ESFlightStripBay::StripArea* Strip(HWND window, const std::string& callsign) { return In(window)->Layout().scene.Find(callsign); }
+
+ESFlightStripBay::BayId BayOf(HWND window, const std::string& callsign)
+{
+	for (const auto& bay : In(window)->Layout().scene.bays)
+		for (const auto& strip : bay.strips)
+			if (strip.id == callsign)
+				return bay.bay->id;
+	return ESFlightStripBay::BayId::Hidden;
+}
+
+bool Click(HWND window, const std::string& callsign, BoxId box)
+{
+	const auto strip = Strip(window, callsign);
+	if (strip == nullptr)
+		return false;
+	for (const BoxArea& each : strip->boxes)
+	{
+		if (each.id != box)
+			continue;
+		const LPARAM point = MAKELPARAM((each.area.left + each.area.right) / 2, (each.area.top + each.area.bottom) / 2);
+		PostMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
+		PostMessageA(window, WM_LBUTTONUP, 0, point);
+		Messages();
+		return true;
+	}
+	return false;
+}
+
+void Picture(HWND window, const char* name)
+{
+	if (g_Folder.empty())
+		return;
+	RECT client;
+	GetClientRect(window, &client);
+	const HDC screen = GetDC(nullptr);
+	const HDC dc = CreateCompatibleDC(screen);
+	const HBITMAP bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
+	const HGDIOBJ old = SelectObject(dc, bitmap);
+	SendMessageA(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+	SelectObject(dc, old);
+	const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
+	const std::string path = g_Folder + "\\" + name;
+	CHECK(Gdiplus::Bitmap(bitmap, nullptr).Save(std::wstring(path.begin(), path.end()).c_str(), &png, nullptr) == Gdiplus::Ok);
+	DeleteObject(bitmap);
+	DeleteDC(dc);
+	ReleaseDC(nullptr, screen);
+}
+
+void Traffic()
+{
+	std::vector<Flight> flights = {
+		Sample::Out("EZY73KM", "A320", 'M', "EGPH", "POL5R", "12", "", "1240", 24000, GroundState::None, false),
+		Sample::Out("EXS41G", "B738", 'M', "LEPA", "LISTO2R", "31", "4650", "1235", 37000, GroundState::None, true),
+		Sample::Out("LOG5WF", "E145", 'M', "EGPD", "POL5R", "44", "4651", "1230", 23000, GroundState::Taxi, true),
+		Sample::Out("VIR75B", "A333", 'H', "KMCO", "EKLAD2R", "212", "4652", "1220", 36000, GroundState::Depart, true),
+		Sample::In("RYR9ZT", "B738", 'M', "EIDW", "PENIL1M", "", "4653", 6.0, 2000, ESFlightStripBay::kClearedIls, Control::NotConcerned),
+		Sample::In("BAW1387", "A320", 'M', "EGLL", "DAYNE2A", "", "4654", 14.0, 5000, 4000, Control::NotConcerned) };
+	Flight elsewhere = Sample::Out("EZY1LP", "A320", 'M', "EHAM", "REXAM2T", "", "5001", "1240", 35000, GroundState::Taxi, true);
+	elsewhere.origin = "EGGP";
+	flights.push_back(elsewhere);
+	Flight distant = Sample::In("AFR12", "A320", 'M', "LFPG", "", "", "1000", 100.0, 30000, 0, Control::NotConcerned);
+	distant.destination = "EGLL";
+	flights.push_back(distant);
+	g_World.aircraft.clear();
+	for (const Flight& flight : flights)
+		g_World.aircraft.push_back({ flight, "", "" });
+}
+
+void TestStart(HWND main, HWND view)
+{
+	CHECK(g_World.functions.size() == 3 && g_World.items.size() == 1);
+
+	// EuroScope loads plugins before its window is there.
+	ShowWindow(main, SW_HIDE);
+	Tick();
+	CHECK(Windows().empty());
+	CHECK(Say(".strips list") && Told("not found"));
+	ShowWindow(main, SW_SHOWNOACTIVATE);
+	Tick();
+	CHECK(Windows().size() == 1);
+	const HWND window = Windows()[0];
+	CHECK(IsWindowVisible(window) && GetWindow(window, GW_OWNER) == main && g_World.settings.empty());
+	CHECK(In(window)->Settings().position == Sample::Position::Tower);
+	CHECK(Strip(window, "VIR75B") != nullptr && Strip(window, "RYR9ZT") != nullptr);
+	CHECK(Strip(window, "EZY1LP") == nullptr && Strip(window, "AFR12") == nullptr);
+	CHECK(GetForegroundWindow() != window && GetFocus() != window);
+	Picture(window, "plugin-tower.png");
+
+	// Docked, it stays clear of the tool bar and the chat.
+	EuroScopePlugIn::CRadarScreen* const screen = g_Plugin->OnRadarScreenCreated("Standard ES radar screen", true, true, true, true);
+	CHECK(screen != nullptr);
+	for (int phase = 0; phase <= 3; ++phase)
+		screen->OnRefresh(NULL, phase);
+	const auto area = [&]() { RECT place; GetWindowRect(window, &place); MapWindowPoints(NULL, view, reinterpret_cast<POINT*>(&place), 2); return place; };
+	Say(".strips left");
+	CHECK(area().left == 0 && area().top == 28 && area().bottom == 800);
+	Say(".strips bottom");
+	CHECK(area().left == 0 && area().bottom == 800 && area().right >= 1598 && area().top > 300);
+	Picture(window, "plugin-bottom.png");
+
+	// It follows when EuroScope's window gets another size.
+	SetWindowPos(main, NULL, 0, 0, 1400, 900, SWP_NOZORDER | SWP_NOACTIVATE);
+	SetWindowPos(view, NULL, 0, 0, 1384, 800, SWP_NOZORDER | SWP_NOACTIVATE);
+	Tick();
+	CHECK(area().right <= 1385 && area().right > 1380);
+	SetWindowPos(main, NULL, 0, 0, 1616, 1000, SWP_NOZORDER | SWP_NOACTIVATE);
+	SetWindowPos(view, NULL, 0, 0, 1599, 920, SWP_NOZORDER | SWP_NOACTIVATE);
+	Tick();
+	screen->OnAsrContentToBeClosed();
+	Tick();
+	Say(".strips float");
+	CHECK(area().bottom - area().top == 600);
+}
+
+void TestLogin()
+{
+	const HWND window = Windows()[0];
+	const std::pair<const char*, Sample::Position> logins[] = { { "EGCC_GND", Sample::Position::Ground }, { "EGCC_DEL", Sample::Position::Ground },
+		{ "EGCC_S_APP", Sample::Position::Approach }, { "MAN_E_CTR", Sample::Position::Area }, { "EGCC_TWR", Sample::Position::Tower } };
+	for (const auto& login : logins)
+	{
+		g_World.controllers[0].callsign = g_World.myself = login.first;
+		Tick();
+		CHECK(In(window)->Settings().position == login.second);
+		if (login.second != Sample::Position::Area)
+			CHECK(In(window)->Layout().desk->Airports() == std::vector<std::string>{ "EGCC" });
+		else	// all airports with active runways
+			CHECK(In(window)->Layout().desk->Airports() == (std::vector<std::string>{ "EGCC", "EGGP" }));
+	}
+
+	// Chosen by hand, it stays where it is.
+	Say(".strips area");
+	Tick();
+	CHECK(In(window)->Settings().position == Sample::Position::Area);
+	Say(".strips auto");
+	Tick();
+	CHECK(In(window)->Settings().position == Sample::Position::Tower);
+
+	Say(".strips airports eggp");
+	CHECK(Strip(window, "EZY1LP") != nullptr && Strip(window, "VIR75B") == nullptr && g_World.settings["Airports"] == "EGGP");
+	Say(".strips airports");
+	CHECK(Strip(window, "EZY1LP") == nullptr && Strip(window, "VIR75B") != nullptr && g_World.settings["Airports"].empty());
+
+	// No strips without a connection, but it says why.
+	g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_NO;
+	const std::vector<Aircraft> aircraft = g_World.aircraft;
+	g_World.aircraft.clear();
+	Tick();
+	CHECK(In(window)->Layout().hint == "Not connected");
+	g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_DIRECT;
+	g_World.aircraft = aircraft;
+	Tick();
+	CHECK(In(window)->Layout().hint.empty() && Strip(window, "VIR75B") != nullptr);
+
+	g_Plugin->OnNewMetarReceived("EGCC", "EGCC 251220Z 24012KT 9999 FEW020 11/07 Q1013 NOSIG");
+	Tick();
+	bool shown = false;
+	for (const auto& item : In(window)->Layout().frame.items)
+		shown = shown || item.text.find("1013") != std::string::npos;
+	CHECK(shown || In(window)->Layout().frame.items.empty());
+}
+
+void TestStates()
+{
+	const HWND window = Windows()[0];
+	Say(".strips gnd");
+	Tick();
+
+	// The scratch pad has its own text back after each code.
+	Of(HandleOf("EZY73KM"))->pad = "REQ LEVEL";
+	CHECK(Click(window, "EZY73KM", BoxId::Next) && Last("EZY73KM CLEA") && Get("EZY73KM").clearance && Of(HandleOf("EZY73KM"))->pad == "REQ LEVEL");
+	Tick();
+	CHECK(BayOf(window, "EZY73KM") == ESFlightStripBay::BayId::Cleared);
+	const std::pair<const char*, GroundState> steps[] = { { "EZY73KM STUP", GroundState::StartUp }, { "EZY73KM PUSH", GroundState::Push }, { "EZY73KM TAXI", GroundState::Taxi } };
+	for (const auto& step : steps)
+	{
+		CHECK(Click(window, "EZY73KM", BoxId::Next));
+		CHECK(Last(step.first) && Get("EZY73KM").ground == step.second && Of(HandleOf("EZY73KM"))->pad == "REQ LEVEL");
+		Tick();
+	}
+	CHECK(BayOf(window, "EZY73KM") == ESFlightStripBay::BayId::TaxiOut);
+
+	// A strip that waits for the server's answer does not jump back meanwhile.
+	g_World.answer = 3;
+	CHECK(Click(window, "EXS41G", BoxId::Next) && Last("EXS41G STUP"));
+	const ESFlightStripBay::BayId after = BayOf(window, "EXS41G");
+	CHECK(after != ESFlightStripBay::BayId::Hidden && Get("EXS41G").ground == GroundState::None);
+	for (int i = 0; i < 4; ++i)
+	{
+		Tick();
+		CHECK(BayOf(window, "EXS41G") == after);
+	}
+	CHECK(Get("EXS41G").ground == GroundState::StartUp);
+	g_World.answer = 0;
+
+	// Another controller's aircraft can't be changed, and the strip has to show that in the end.
+	Of(HandleOf("LOG5WF"))->by = "MAN_E_CTR";
+	g_World.asel = "LOG5WF";
+	const std::size_t messages = g_World.messages.size();
+	const std::size_t logged = g_World.log.size();
+	Say(".strips twr");
+	Say(".strip lineup");
+	CHECK(g_World.log.size() == logged || g_World.messages.size() > messages);
+	Of(HandleOf("LOG5WF"))->by.clear();
+	Tick();
+}
+
+void TestCommands()
+{
+	const HWND window = Windows()[0];
+	Say(".strips twr");
+	Tick();
+	CHECK(!Say(".striptease") && !Say(".mini") && !Say("strips"));
+	CHECK(Say(".strips nonsense") && Told("Usage: .strips"));
+	CHECK(Say(".strip nonsense") && Told("Usage: .strip "));
+	CHECK(Say(".strips off") && !IsWindowVisible(window));
+	CHECK(Say(".strips") && IsWindowVisible(window));
+
+	// The next step of the selected aircraft, all the way to the climb.
+	g_World.asel = "VIR75B";
+	Say(".strip");
+	CHECK(In(window)->Layout().desk->MarksOf("VIR75B").takeOff || In(window)->Layout().desk->MarksOf("VIR75B").linedUp);
+	Say(".strip note left turn 160");
+	CHECK(In(window)->Layout().desk->MarksOf("VIR75B").note == "left turn 160");
+	char item[16] = "";
+	int colour = 0;
+	COLORREF rgb = 0;
+	double size = 0.0;
+	g_Plugin->OnGetTagItem(g_Plugin->FlightPlanSelect("VIR75B"), EuroScopePlugIn::CRadarTarget(), 1, 0, item, &colour, &rgb, &size);
+	CHECK(std::string(item) == "left turn 160");
+	CHECK(Say(".strip park") && Told("does not go with"));
+	g_World.asel.clear();
+	CHECK(Say(".strip") && Told("Select an aircraft"));
+	g_World.asel = "AFR12";
+	CHECK(Say(".strip") && Told("no strip for AFR12"));
+
+	g_World.asel = "RYR9ZT";
+	Say(".strip land");
+	CHECK(In(window)->Layout().desk->MarksOf("RYR9ZT").land);
+	Say(".strip goaround");
+	CHECK(In(window)->Layout().desk->MarksOf("RYR9ZT").goAround && !In(window)->Layout().desk->MarksOf("RYR9ZT").land);
+	Say(".strip remove");
+	CHECK(Strip(window, "RYR9ZT") == nullptr);
+	Say(".strip undo");
+	CHECK(Strip(window, "RYR9ZT") != nullptr);
+	Say(".strip new GABCD PA28 circuits");
+	CHECK(Strip(window, "GABCD") != nullptr);
+	Say(".strip info WORK IN PROGRESS A1");
+	CHECK(Strip(window, "#1") != nullptr);
+
+	// From a tag. EuroScope has selected the aircraft by then.
+	g_World.asel = "EZY73KM";
+	g_Plugin->OnFunctionCall(2, "", {}, {});
+	CHECK(In(window)->Popup().IsOpen());
+	In(window)->Popup().Close();
+	g_World.asel = "AFR12";
+	g_Plugin->OnFunctionCall(1, "", {}, {});
+	CHECK(Told("no strip for AFR12"));
+
+	// Another controller passes a strip.
+	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "MAN_E_CTR", "EGCC_TWR");
+	CHECK(Strip(window, "AFR12") != nullptr && Told("MAN_E_CTR passed the strip of AFR12"));
+	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGCC_TWR", "MAN_E_CTR");
+	CHECK(Strip(window, "EZY1LP") == nullptr);
+}
+
+void TestHandoffs()
+{
+	const HWND window = Windows()[0];
+	Say(".strips app");
+	Aircraft& arrival = *Of(HandleOf("BAW1387"));
+	arrival.by = "MAN_E_CTR";
+	arrival.flight.control = Control::OfferedToMe;
+	Tick();
+	g_World.asel = "BAW1387";
+	Say(".strip assume");
+	CHECK(Last("BAW1387 accept"));
+	Tick();
+	CHECK(BayOf(window, "BAW1387") != ESFlightStripBay::BayId::Hidden);
+	CHECK(Click(window, "BAW1387", BoxId::Cleared) && In(window)->Popup().IsOpen());
+	RECT area;
+	CHECK(In(window)->Popup().Find("A30", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(Last("BAW1387 level 3000"));
+
+	// Neither the ATIS, an observer nor myself can be handed anything.
+	const auto button = [&]() { return ESFlightStripBay::Fill(*In(window)->Layout().desk, Sample::Position::Approach, *In(window)->Layout().desk->Find("BAW1387"), BoxId::Next).text; };
+	CHECK(button() == "APP");
+	Say(".strip handoff");
+	CHECK(In(window)->Popup().IsOpen() && In(window)->Popup().Find("MAN_W_CTR", area));
+	CHECK(!In(window)->Popup().Find("EGCC_ATIS", area) && !In(window)->Popup().Find("EGLL_OBS", area) && !In(window)->Popup().Find("EGCC_TWR", area));
+	CHECK(In(window)->Popup().Find("MAN_W_CTR", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(Last("BAW1387 handoff MAN_W_CTR"));
+	Tick();
+	CHECK(button() == "> MNW");
+	Picture(window, "plugin-approach.png");
+}
+
+void TestWindows()
+{
+	Say(".strips new");
+	CHECK(Windows().size() == 2 && g_World.settings["Windows"] == "1,2");
+	Say(".strips 2 gnd");
+	Say(".strips 1 twr");
+	Say(".strips 2 detach");
+	Tick();
+	CHECK(Windows().size() == 2 && GetWindow(Windows()[1], GW_OWNER) == NULL && GetWindow(Windows()[0], GW_OWNER) != NULL);
+	CHECK(In(Windows()[1])->Settings().position == Sample::Position::Ground && In(Windows()[0])->Settings().position == Sample::Position::Tower);
+	Picture(Windows()[1], "plugin-second.png");
+	Say(".strips 2 paper");
+	CHECK(In(Windows()[1])->Settings().paper && !In(Windows()[0])->Settings().paper);
+	Say(".strips touch");
+	CHECK(In(Windows()[1])->Settings().size == ESFlightStripBay::Size::Large && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large);
+	CHECK(Say(".strips 7") && Told("no strip window 7"));
+	Say(".strips 2 remove");
+	Tick();
+	CHECK(Windows().size() == 1 && g_World.settings["Windows"] == "1");
+	CHECK(Say(".strips 1 remove") && Told("last strip window") && Windows().size() == 1);
+	for (int i = 0; i < 20; ++i)
+		Say(".strips new");
+	CHECK(Windows().size() == 12 && Told("No more than 12"));
+	for (int i = 12; i > 2; --i)
+		Say((".strips " + std::to_string(i) + " remove").c_str());
+	Tick();
+	CHECK(Windows().size() == 2);
+}
+
+int Main(const char* library)
+{
+	const HWND main = CreateWindowExA(0, "#32770", "EuroScope v3.2.3.2 - stand-in", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 1616, 1000, NULL, NULL, NULL, NULL);
+	WNDCLASSA viewClass = {};
+	viewClass.lpfnWndProc = &DefWindowProcA;
+	viewClass.lpszClassName = "AfxWnd140";
+	RegisterClassA(&viewClass);
+	const HWND view = CreateWindowExA(0, "AfxWnd140", "", WS_CHILD | WS_VISIBLE, 0, 0, 1599, 920, main, NULL, NULL, NULL);
+	const HWND line = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VISIBLE, 0, 925, 1599, 20, main, NULL, NULL, NULL);
+	SetFocus(line);
+
+	Traffic();
+	DWORD left[4][2] = {};
+	HMODULE plugin = NULL;
+	for (int round = 0; round < 4; ++round)
+	{
+		plugin = LoadLibraryA(library);
+		const auto init = reinterpret_cast<void (*)(EuroScopePlugIn::CPlugIn**)>(GetProcAddress(plugin, "EuroScopePlugInInit"));
+		const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(plugin, "EuroScopePlugInExit"));
+		CHECK(plugin != NULL && init != NULL && exit != NULL);
+		if (init == NULL || exit == NULL)
+			return 1;
+		init(&g_Plugin);
+		CHECK(g_Plugin != nullptr);
+		if (round == 0)
+		{
+			TestStart(main, view);
+			TestLogin();
+			TestStates();
+			TestCommands();
+			TestHandoffs();
+			TestWindows();
+		}
+		else if (round < 3)
+		{
+			// As it was left, and nothing is saved when nothing changes.
+			g_World.saved = 0;
+			Tick(3);
+			CHECK(Windows().size() == 2 && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large && g_World.saved == 0);
+			CHECK(In(Windows()[0])->Settings().position == Sample::Position::Tower);
+
+			LARGE_INTEGER frequency, from, to;
+			for (int i = 0; i < 1500; ++i)
+			{
+				Flight flight = Sample::Out(("TST" + std::to_string(i)).c_str(), "A320", 'M', "EHAM", "", "", "1000", "1240", 35000, GroundState::None, false);
+				flight.origin = i < 60 ? "EGCC" : "KJFK";
+				g_World.aircraft.push_back({ flight, "", "" });
+			}
+			Tick();
+			QueryPerformanceFrequency(&frequency);
+			QueryPerformanceCounter(&from);
+			for (int i = 0; i < 20; ++i)
+				g_Plugin->OnTimer(++g_Second);
+			QueryPerformanceCounter(&to);
+			std::printf("a second with 1500 aircraft takes %.2f ms\n", (to.QuadPart - from.QuadPart) * 1000.0 / frequency.QuadPart / 20);
+			Traffic();
+		}
+		else
+		{
+			// EuroScope's window goes first when it is closed.
+			Tick();
+			DestroyWindow(main);
+			Messages();
+			Tick();
+		}
+		exit();
+		Messages();
+		CHECK(Windows().empty());
+		FreeLibrary(plugin);
+		left[round][0] = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+		left[round][1] = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+		CHECK(GetModuleHandleA(library) == NULL);
+		WNDCLASSA found;
+		CHECK(!GetClassInfoA(plugin, "ESFlightStripBayWindow", &found) && !GetClassInfoA(plugin, "ESFlightStripBayPicker", &found));
+	}
+	// Loading it again and again leaves nothing behind.
+	CHECK(left[2][0] <= left[1][0] && left[2][1] <= left[1][1]);
+	return 0;
+}
+
+struct Job
+{
+	HDESK desktop;
+	const char* library;
+};
+
+DWORD WINAPI Work(void* parameter)
+{
+	const Job& job = *static_cast<const Job*>(parameter);
+	if (!SetThreadDesktop(job.desktop))
+		return std::printf("FAILED: no desktop of its own\n"), 1;
+	return Main(job.library);
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) int Run(int count, char** arguments)
+{
+	if (count < 2)
+		return std::puts("run <ESFlightStripBay.dll> [folder for pictures]"), 2;
+	if (count > 2)
+		g_Folder = arguments[2];
+	Gdiplus::GdiplusStartupInput input;
+	ULONG_PTR token = 0;
+	Gdiplus::GdiplusStartup(&token, &input, nullptr);
+	Job job = { CreateDesktopA("ESFlightStripBayTest", NULL, NULL, 0, GENERIC_ALL, NULL), arguments[1] };
+	if (job.desktop == NULL)
+		return std::puts("FAILED: could not make a desktop"), 2;
+	const HANDLE thread = CreateThread(NULL, 0, &Work, &job, 0, NULL);
+	DWORD code = 3;
+	if (thread != NULL && WaitForSingleObject(thread, 60000) == WAIT_OBJECT_0)
+		GetExitCodeThread(thread, &code);
+	else
+		std::puts("FAILED: did not finish");
+	CloseDesktop(job.desktop);
+	std::printf("%d checks, %d failed\n", g_Checked, g_Failed);
+	std::fflush(stdout);
+	if (code == 3)
+		TerminateProcess(GetCurrentProcess(), 3);
+	Gdiplus::GdiplusShutdown(token);
+	return g_Failed == 0 && code == 0 ? 0 : 1;
+}

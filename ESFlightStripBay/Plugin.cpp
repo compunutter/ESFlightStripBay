@@ -1,0 +1,723 @@
+#include "Plugin.hpp"
+
+#include "Codes.hpp"
+#include "FlightSource.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+using namespace ESFlightStripBay;
+
+namespace
+{
+
+const char kName[] = "ESFlightStripBay";
+const std::size_t kMostWindows = 12;
+
+enum TagFunction { kFunctionNext = 1, kFunctionMenu, kFunctionNote };
+enum TagItem { kItemNote = 1 };
+
+struct Search
+{
+	HWND window;
+	LONG size;
+};
+
+BOOL CALLBACK VisitWindow(HWND window, LPARAM parameter)
+{
+	char title[64] = "";
+	GetWindowTextA(window, title, sizeof(title));
+	if (GetWindow(window, GW_OWNER) != NULL || !IsWindowVisible(window) || std::string(title).compare(0, 11, "EuroScope v") != 0)
+		return TRUE;
+	reinterpret_cast<Search*>(parameter)->window = window;
+	return FALSE;
+}
+
+HWND FindMainWindow()
+{
+	Search search = { NULL, 0 };
+	EnumThreadWindows(GetCurrentThreadId(), &VisitWindow, reinterpret_cast<LPARAM>(&search));
+	return search.window;
+}
+
+// The radar view is the largest window of MFC's within the main window.
+BOOL CALLBACK VisitView(HWND window, LPARAM parameter)
+{
+	char name[16] = "";
+	GetClassNameA(window, name, sizeof(name));
+	RECT area = {};
+	GetWindowRect(window, &area);
+	Search& search = *reinterpret_cast<Search*>(parameter);
+	const LONG size = (area.right - area.left) * (area.bottom - area.top);
+	if (std::string(name).compare(0, 6, "AfxWnd") == 0 && size > search.size)
+		search = { window, size };
+	return TRUE;
+}
+
+std::string Variable(int number)
+{
+	return "Window" + std::to_string(number);
+}
+
+// Stays with every display only to learn which part of it is the radar.
+class CAreaScreen : public EuroScopePlugIn::CRadarScreen
+{
+public:
+	explicit CAreaScreen(CESFlightStripBayPlugin& plugin) : m_Plugin(plugin) {}
+
+	void OnAsrContentToBeClosed(void) override { delete this; }
+
+	void OnRefresh(HDC hDC, int Phase) override
+	{
+		(void)hDC;
+		if (Phase != EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS)
+			return;
+		RECT area = GetRadarArea();
+		const RECT toolbar = GetToolbarArea(), chat = GetChatArea();
+		if (toolbar.bottom > area.top && toolbar.bottom < area.bottom / 2)
+			area.top = toolbar.bottom;
+		if (chat.top > (area.top + area.bottom) / 2 && chat.top < area.bottom)
+			area.bottom = chat.top;
+		m_Plugin.SetRadarArea(area);
+	}
+
+private:
+	CESFlightStripBayPlugin& m_Plugin;
+};
+
+} // namespace
+
+CESFlightStripBayPlugin::CESFlightStripBayPlugin()
+	: EuroScopePlugIn::CPlugIn(
+		EuroScopePlugIn::COMPATIBILITY_CODE,
+		kName,
+		"1.0.0",
+		"George Complin",
+		"Copyright (C) 2026 George Complin")
+	, m_Desk(*this)
+	, m_Airports(LoadValue("Airports"))
+{
+	RegisterTagItemFunction("Strip - next step", kFunctionNext);
+	RegisterTagItemFunction("Strip - menu", kFunctionMenu);
+	RegisterTagItemFunction("Strip - note", kFunctionNote);
+	RegisterTagItemType("Strip note", kItemNote);
+}
+
+CESFlightStripBayPlugin::~CESFlightStripBayPlugin()
+{
+}
+
+// ---- windows ---------------------------------------------------------------------------
+
+// EuroScope loads plugins before its window is up, so the strip bays wait for it.
+void CESFlightStripBayPlugin::CreateWindows()
+{
+	m_Owner = FindMainWindow();
+	if (m_Owner == NULL)
+		return;
+	std::vector<int> numbers;
+	std::string number;
+	for (const char c : LoadValue("Windows") + ",")
+	{
+		if (c != ',')
+		{
+			number += c;
+			continue;
+		}
+		const int value = std::atoi(number.c_str());
+		if (value > 0 && value < 100 && numbers.size() < kMostWindows && std::find(numbers.begin(), numbers.end(), value) == numbers.end())
+			numbers.push_back(value);
+		number.clear();
+	}
+	if (numbers.empty())
+		numbers.push_back(1);
+	std::sort(numbers.begin(), numbers.end());
+	BayHost& host = *this;
+	for (const int each : numbers)
+		m_Windows.push_back(std::make_unique<BayWindow>(each, m_Owner, FromText(LoadValue(Variable(each))), host, m_Painter));
+}
+
+void CESFlightStripBayPlugin::NewWindow(BayWindow& beside)
+{
+	if (m_Windows.size() >= kMostWindows)
+	{
+		Tell("No more than " + std::to_string(kMostWindows) + " strip windows can be open");
+		return;
+	}
+
+	// The lowest number that is free. The others keep theirs, because commands use them.
+	int number = 1;
+	auto place = m_Windows.begin();
+	for (; place != m_Windows.end() && (*place)->Number() == number; ++place)
+		++number;
+
+	WindowSettings settings = beside.Settings();
+	settings.position = static_cast<Position>((static_cast<int>(settings.position) + 1) % kPositions);
+	settings.automatic = false;		// two windows with the same strips would be no use
+	settings.dock = Dock::Free;
+	settings.collapsed = false;
+	settings.shown = true;
+	settings.folded.clear();
+	OffsetRect(&settings.place, 40, 40);
+	BayHost& host = *this;
+	m_Windows.insert(place, std::make_unique<BayWindow>(number, m_Owner, settings, host, m_Painter));
+	SettingsChanged();
+}
+
+void CESFlightStripBayPlugin::RemoveWindow(BayWindow& window)
+{
+	const auto found = std::find_if(m_Windows.begin(), m_Windows.end(), [&](const std::unique_ptr<BayWindow>& other) { return other.get() == &window; });
+	if (m_Windows.size() < 2 || found == m_Windows.end())
+		return;
+	m_Removed.push_back(std::move(*found));
+	m_Windows.erase(found);
+	window.Show(false);
+	SettingsChanged();
+}
+
+bool CESFlightStripBayPlugin::IsOnly(const BayWindow& window)
+{
+	(void)window;
+	return m_Windows.size() == 1;
+}
+
+void CESFlightStripBayPlugin::StripsChanged()
+{
+	for (const auto& window : m_Windows)
+		window->Redraw();
+}
+
+EuroScopePlugIn::CRadarScreen* CESFlightStripBayPlugin::OnRadarScreenCreated(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated)
+{
+	(void)sDisplayName, (void)NeedRadarContent, (void)GeoReferenced, (void)CanBeSaved, (void)CanBeCreated;
+	return new CAreaScreen(*this);
+}
+
+void CESFlightStripBayPlugin::SetRadarArea(const RECT& area)
+{
+	m_RadarArea = area;
+}
+
+// Where a window can be docked without covering the tool bar, the chat or the command line.
+RECT CESFlightStripBayPlugin::RadarArea()
+{
+	RECT client = {};
+	GetClientRect(m_Owner, &client);
+	Search search = { NULL, 0 };
+	EnumChildWindows(m_Owner, &VisitView, reinterpret_cast<LPARAM>(&search));
+	RECT view = client;
+	if (search.window != NULL)
+	{
+		GetWindowRect(search.window, &view);
+		MapWindowPoints(NULL, m_Owner, reinterpret_cast<POINT*>(&view), 2);
+	}
+	RECT radar = m_RadarArea;
+	OffsetRect(&radar, view.left, view.top);
+	RECT common;
+	return IntersectRect(&common, &radar, &view) && common.right - common.left > 200 && common.bottom - common.top > 150 ? common : view;
+}
+
+// ---- traffic ---------------------------------------------------------------------------
+
+std::string CESFlightStripBayPlugin::Login() const
+{
+	if (GetConnectionType() == EuroScopePlugIn::CONNECTION_TYPE_NO)
+		return std::string();
+	const EuroScopePlugIn::CController myself = ControllerMyself();
+	const char* const callsign = myself.IsValid() ? myself.GetCallsign() : nullptr;
+	return callsign == nullptr ? std::string() : std::string(callsign);
+}
+
+// Shows the position that goes with the login, and the airport's strips. A radar or area
+// controller has the airports whose runways are active in EuroScope.
+void CESFlightStripBayPlugin::FollowLogin()
+{
+	const std::string login = Login();
+	const bool changed = !m_LoginKnown || login != m_Login;
+	m_Login = login;
+	m_LoginKnown = true;
+
+	Position position;
+	if (PositionFor(login, position))
+		for (const auto& window : m_Windows)
+			if (window->Settings().automatic)
+				window->SetPosition(position, true);
+
+	if (!changed && !m_RunwaysChanged)
+		return;
+	const std::vector<ActiveRunway> runways = CollectRunways(*this);
+	m_RunwaysChanged = false;
+	std::vector<std::string> airports = AirportsIn(m_Airports);
+	if (airports.empty())
+		airports = AirportsIn(AirportOf(login));
+	if (airports.empty())
+		for (const ActiveRunway& runway : runways)
+			if (std::find(airports.begin(), airports.end(), runway.airport) == airports.end())
+				airports.push_back(runway.airport);
+	m_Desk.SetRunways(runways);
+	m_Desk.SetAirports(airports);
+}
+
+void CESFlightStripBayPlugin::Refresh()
+{
+	SYSTEMTIME time = {};
+	GetSystemTime(&time);
+	Clock now;
+	now.hour = time.wHour;
+	now.minute = time.wMinute;
+	now.second = time.wSecond;
+	now.ticks = GetTickCount64();
+	m_Desk.SetTransition(GetTransitionAltitude());
+	m_Desk.Update(CollectFlights(*this, m_Desk), now);
+	StripsChanged();
+}
+
+void CESFlightStripBayPlugin::OnTimer(int Counter)
+{
+	m_Removed.clear();
+	if (m_Windows.empty())
+		CreateWindows();
+	if (Counter % 30 == 0)
+		m_RunwaysChanged = true;	// a new sector file does not announce itself
+	FollowLogin();
+	Refresh();
+
+	const RECT area = m_Owner == NULL ? RECT() : RadarArea();
+	if (!EqualRect(&area, &m_Docked))
+	{
+		m_Docked = area;
+		for (const auto& window : m_Windows)
+			window->Fit();
+	}
+}
+
+void CESFlightStripBayPlugin::OnAirportRunwayActivityChanged(void)
+{
+	m_RunwaysChanged = true;
+}
+
+void CESFlightStripBayPlugin::OnNewMetarReceived(const char* sStation, const char* sFullMetar)
+{
+	if (sStation == nullptr || sFullMetar == nullptr)
+		return;
+	const std::string pressure = PressureIn(sFullMetar);
+	if (!pressure.empty())
+		m_Pressures[sStation] = pressure;
+}
+
+std::string CESFlightStripBayPlugin::Qnh()
+{
+	for (const std::string& airport : m_Desk.Airports())
+	{
+		const auto found = m_Pressures.find(airport);
+		if (found != m_Pressures.end())
+			return m_Desk.Airports().size() > 1 ? airport + " " + found->second : found->second;
+	}
+	return std::string();
+}
+
+std::string CESFlightStripBayPlugin::Hint()
+{
+	if (GetConnectionType() == EuroScopePlugIn::CONNECTION_TYPE_NO)
+		return "Not connected";
+	return m_Desk.Airports().empty() ? "Choose an airport under MENU, AIRPORTS" : std::string();
+}
+
+void CESFlightStripBayPlugin::ChooseAirports(const std::string& airports)
+{
+	m_Airports.clear();
+	for (const std::string& airport : AirportsIn(airports))
+		m_Airports += (m_Airports.empty() ? "" : " ") + airport;
+	SaveValue("Airports", "Airports of the strips", m_Airports);
+	m_RunwaysChanged = true;
+	FollowLogin();
+	Refresh();
+}
+
+// ---- what the strips change --------------------------------------------------------------
+
+void CESFlightStripBayPlugin::Check(bool accepted, const std::string& callsign, const char* what)
+{
+	if (!accepted)
+		Tell("EuroScope did not accept the " + std::string(what) + " for " + callsign + ". Another controller may be tracking it, or you are not logged in as a controller");
+}
+
+// See GroundCode. The scratch pad gets its own text back at once.
+void CESFlightStripBayPlugin::Tag(const std::string& callsign, const std::string& code)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (!plan.IsValid())
+		return;
+	EuroScopePlugIn::CFlightPlanControllerAssignedData assigned = plan.GetControllerAssignedData();
+	const char* const text = assigned.GetScratchPadString();
+	const std::string before = text == nullptr ? "" : text;
+	Check(assigned.SetScratchPadString(code.c_str()), callsign, "state");
+	assigned.SetScratchPadString(before.c_str());
+}
+
+void CESFlightStripBayPlugin::SetGroundState(const std::string& callsign, GroundState state)
+{
+	Tag(callsign, GroundCode(state));
+}
+
+void CESFlightStripBayPlugin::SetClearance(const std::string& callsign, bool cleared)
+{
+	Tag(callsign, ClearanceCode(cleared));
+}
+
+void CESFlightStripBayPlugin::SetLevel(const std::string& callsign, int feet)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetClearedAltitude(feet), callsign, "level");
+}
+
+void CESFlightStripBayPlugin::SetHeading(const std::string& callsign, int degrees)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetAssignedHeading(degrees), callsign, "heading");
+}
+
+void CESFlightStripBayPlugin::SetSpeed(const std::string& callsign, int knots)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetAssignedSpeed(knots), callsign, "speed");
+}
+
+void CESFlightStripBayPlugin::SetSquawk(const std::string& callsign, const std::string& code)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetSquawk(code.c_str()), callsign, "squawk");
+}
+
+void CESFlightStripBayPlugin::SetDirect(const std::string& callsign, const std::string& fix)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetDirectToPointName(fix.c_str()), callsign, "direct");
+}
+
+void CESFlightStripBayPlugin::Assume(const std::string& callsign)
+{
+	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (!plan.IsValid())
+		return;
+	if (plan.GetState() == EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED)
+		plan.AcceptHandoff();
+	else if (!plan.GetTrackingControllerIsMe())
+		Check(plan.StartTracking(), callsign, "tracking");
+}
+
+void CESFlightStripBayPlugin::Refuse(const std::string& callsign)
+{
+	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		plan.RefuseHandoff();
+}
+
+void CESFlightStripBayPlugin::Release(const std::string& callsign)
+{
+	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.EndTracking(), callsign, "release");
+}
+
+void CESFlightStripBayPlugin::Handoff(const std::string& callsign, const std::string& controller)
+{
+	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.InitiateHandoff(controller.c_str()), callsign, "handoff");
+}
+
+// ---- other controllers and the selected aircraft -----------------------------------------
+
+std::string CESFlightStripBayPlugin::Selected()
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelectASEL();
+	const char* const callsign = plan.IsValid() ? plan.GetCallsign() : nullptr;
+	return callsign == nullptr ? std::string() : std::string(callsign);
+}
+
+void CESFlightStripBayPlugin::Select(const std::string& callsign)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		SetASELAircraft(plan);
+	StripsChanged();
+}
+
+std::vector<OnlineController> CESFlightStripBayPlugin::Controllers()
+{
+	std::vector<OnlineController> controllers;
+	const std::string myself = Login();
+	for (EuroScopePlugIn::CController each = ControllerSelectFirst(); each.IsValid(); each = ControllerSelectNext(each))
+	{
+		const std::string callsign = each.GetCallsign();
+		const bool atis = callsign.size() > 5 && callsign.compare(callsign.size() - 5, 5, "_ATIS") == 0;
+		if (!each.IsController() || atis || callsign == myself)
+			continue;
+		char frequency[16];
+		std::snprintf(frequency, sizeof(frequency), "%.3f", each.GetPrimaryFrequency());
+		controllers.push_back({ callsign, each.GetPositionId(), frequency });
+	}
+	std::sort(controllers.begin(), controllers.end(), [](const OnlineController& left, const OnlineController& right) { return left.callsign < right.callsign; });
+	return controllers;
+}
+
+void CESFlightStripBayPlugin::Pass(const std::string& callsign, const std::string& controller)
+{
+	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		plan.PushFlightStrip(controller.c_str());
+}
+
+void CESFlightStripBayPlugin::OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFlightPlan FlightPlan, const char* sSenderController, const char* sTargetController)
+{
+	const std::string myself = Login();
+	if (!FlightPlan.IsValid() || sTargetController == nullptr || sSenderController == nullptr || myself != sTargetController || myself == sSenderController)
+		return;
+	const std::string callsign = FlightPlan.GetCallsign();
+	m_Desk.Bring(Board(), callsign);
+	Refresh();
+	Tell(std::string(sSenderController) + " passed the strip of " + callsign);
+}
+
+// ---- tags --------------------------------------------------------------------------------
+
+void CESFlightStripBayPlugin::OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area)
+{
+	(void)sItemString, (void)Pt, (void)Area;
+	const std::string callsign = Selected();
+	BayWindow* const window = WindowWith(callsign);
+	if (window == nullptr)
+	{
+		if (!callsign.empty())
+			Tell("There is no strip for " + callsign);
+		return;
+	}
+	POINT cursor = {};
+	GetCursorPos(&cursor);
+	if (FunctionId == kFunctionNext)
+		window->Do(callsign, m_Desk.Next(window->Settings().position, callsign));
+	else if (FunctionId == kFunctionMenu)
+		window->OpenStripMenu(callsign, cursor);
+	else if (FunctionId == kFunctionNote)
+		window->AskForNote(callsign, cursor);
+}
+
+void CESFlightStripBayPlugin::OnGetTagItem(EuroScopePlugIn::CFlightPlan FlightPlan, EuroScopePlugIn::CRadarTarget RadarTarget, int ItemCode, int TagData,
+	char sItemString[16], int* pColorCode, COLORREF* pRGB, double* pFontSize)
+{
+	(void)RadarTarget, (void)TagData, (void)pColorCode, (void)pRGB, (void)pFontSize;
+	if (ItemCode != kItemNote || !FlightPlan.IsValid())
+		return;
+	const std::string note = m_Desk.MarksOf(FlightPlan.GetCallsign()).note.substr(0, 15);
+	std::memcpy(sItemString, note.c_str(), note.size() + 1);
+}
+
+// ---- commands ----------------------------------------------------------------------------
+
+// The board for what comes without a place of its own: that of the login if it is on the screen.
+Position CESFlightStripBayPlugin::Board()
+{
+	Position position = Position::Tower;
+	const bool known = PositionFor(m_Login, position);
+	for (const auto& window : m_Windows)
+		if (known && window->Settings().position == position)
+			return position;
+	return m_Windows.empty() ? position : m_Windows.front()->Settings().position;
+}
+
+// A window that has the strip, if possible the one for the login and one that can be seen.
+BayWindow* CESFlightStripBayPlugin::WindowWith(const std::string& callsign)
+{
+	const Position first = Board();
+	BayWindow* best = nullptr;
+	int most = -1;
+	for (const auto& window : m_Windows)
+	{
+		const WindowSettings& settings = window->Settings();
+		const Strip* const strip = m_Desk.FindStrip(settings.position, callsign);
+		const int value = (settings.shown ? 2 : 0) + (settings.position == first ? 1 : 0);
+		if (callsign.empty() || strip == nullptr || strip->bay == BayId::Hidden || value <= most)
+			continue;
+		best = window.get();
+		most = value;
+	}
+	return best;
+}
+
+bool CESFlightStripBayPlugin::OnCompileCommand(const char* sCommandLine)
+{
+	Command command;
+	if (!ParseCommand(sCommandLine == nullptr ? "" : sCommandLine, command))
+		return false;
+	if (m_Windows.empty())
+		CreateWindows();
+	if (m_Windows.empty())
+	{
+		Tell("EuroScope's main window was not found");
+		return true;
+	}
+	if (command.what >= Command::What::StripNext || (command.what == Command::What::Unknown && std::string(sCommandLine).compare(0, 7, ".strips") != 0))
+	{
+		RunOnStrip(command);
+		return true;
+	}
+
+	switch (command.what)
+	{
+	case Command::What::Unknown:
+		Tell(WindowUsage());
+		return true;
+	case Command::What::New:
+		NewWindow(*m_Windows.back());
+		return true;
+	case Command::What::List:
+		for (const auto& window : m_Windows)
+			Tell(std::to_string(window->Number()) + "   " + NameOf(window->Settings().position) + (window->Settings().shown ? "" : "   (hidden)"));
+		return true;
+	case Command::What::Airports:
+		ChooseAirports(command.text);
+		return true;
+	default:
+		break;
+	}
+
+	if (command.window == 0)
+	{
+		// What a window shows is up to the first one, and the rest is for all of them.
+		const bool one = command.what == Command::What::Position || command.what == Command::What::Automatic || command.what == Command::What::Dock
+			|| command.what == Command::What::Remove;
+		const bool shown = std::any_of(m_Windows.begin(), m_Windows.end(), [](const std::unique_ptr<BayWindow>& window) { return window->Settings().shown; });
+		if (command.what == Command::What::Toggle)
+			command.what = shown ? Command::What::Hide : Command::What::Show;
+		for (std::size_t i = 0; i < (one ? 1 : m_Windows.size()); ++i)
+			Run(command, *m_Windows[i]);
+		return true;
+	}
+	for (const auto& window : m_Windows)
+	{
+		if (window->Number() == command.window)
+		{
+			Run(command, *window);
+			return true;
+		}
+	}
+	Tell("There is no strip window " + std::to_string(command.window));
+	return true;
+}
+
+void CESFlightStripBayPlugin::Run(const Command& command, BayWindow& window)
+{
+	switch (command.what)
+	{
+	case Command::What::Toggle: window.Show(!window.Settings().shown); break;
+	case Command::What::Show: window.Show(true); break;
+	case Command::What::Hide: window.Show(false); break;
+	case Command::What::Reset: window.Reset(); break;
+	case Command::What::Collapse: window.SetCollapsed(!window.Settings().collapsed); break;
+	case Command::What::Position: window.SetPosition(static_cast<Position>(command.number), false); break;
+	case Command::What::Automatic: window.SetPosition(window.Settings().position, true); break;
+	case Command::What::Size: window.SetSize(static_cast<Size>(command.number)); break;
+	case Command::What::Paper: window.SetPaper(command.number != 0); break;
+	case Command::What::Dock: window.SetDock(static_cast<Dock>(command.number)); break;
+	case Command::What::Opacity: window.SetOpacity(command.number); break;
+	case Command::What::Write: window.SetWriting(!window.Writing()); break;
+	case Command::What::Remove:
+		if (m_Windows.size() == 1)
+			Tell("The last strip window can be hidden but not removed");
+		RemoveWindow(window);
+		break;
+	default: break;
+	}
+}
+
+void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
+{
+	if (command.what == Command::What::Unknown)
+	{
+		Tell(StripUsage());
+		return;
+	}
+	const Position here = Board();
+	if (command.what == Command::What::StripRecover)
+		m_Desk.Recover(here);
+	else if (command.what == Command::What::StripWrite)
+		m_Desk.Write(here, command.text);
+	else if (command.what == Command::What::StripInfo)
+		m_Desk.AddInfo(here, InfoBay(here), command.text, InfoColour::Yellow);
+	else
+	{
+		const std::string callsign = Selected();
+		if (callsign.empty())
+		{
+			Tell("Select an aircraft first");
+			return;
+		}
+		if (command.what == Command::What::StripNote)
+			m_Desk.SetNote(callsign, command.text);
+		else if (BayWindow* const window = WindowWith(callsign))
+		{
+			const Position position = window->Settings().position;
+			if (command.what == Command::What::StripNext)
+				window->Do(callsign, m_Desk.Next(position, callsign));
+			else if (command.what == Command::What::StripAction)
+			{
+				const Action action = static_cast<Action>(command.number);
+				const std::vector<Action> others = m_Desk.Actions(position, callsign);
+				if (action == m_Desk.Next(position, callsign) || std::find(others.begin(), others.end(), action) != others.end())
+					window->Do(callsign, action);
+				else
+					Tell(std::string(MenuText(action)) + " does not go with the strip of " + callsign + " now");
+			}
+			else if (command.what == Command::What::StripCock)
+				m_Desk.Cock(position, callsign);
+			else if (command.what == Command::What::StripMenu)
+			{
+				POINT cursor = {};
+				GetCursorPos(&cursor);
+				window->OpenStripMenu(callsign, cursor);
+			}
+		}
+		else
+			Tell("There is no strip for " + callsign);
+	}
+	StripsChanged();
+}
+
+void CESFlightStripBayPlugin::Tell(const std::string& message)
+{
+	DisplayUserMessage(kName, kName, message.c_str(), true, true, false, false, false);
+}
+
+// ---- settings ----------------------------------------------------------------------------
+
+void CESFlightStripBayPlugin::SettingsChanged()
+{
+	std::string numbers;
+	for (const auto& window : m_Windows)
+	{
+		numbers += (numbers.empty() ? "" : ",") + std::to_string(window->Number());
+		SaveValue(Variable(window->Number()), "Strip window " + std::to_string(window->Number()), ToText(window->Settings()));
+	}
+	if (!numbers.empty())
+		SaveValue("Windows", "Strip windows", numbers);
+}
+
+std::string CESFlightStripBayPlugin::LoadValue(const std::string& variable)
+{
+	const char* const value = GetDataFromSettings(variable.c_str());
+	return value == nullptr ? std::string() : std::string(value);
+}
+
+// Saving marks EuroScope's settings as changed, so only do it when they are.
+void CESFlightStripBayPlugin::SaveValue(const std::string& variable, const std::string& description, const std::string& value)
+{
+	if (LoadValue(variable) != value)
+		SaveDataToSettings(variable.c_str(), description.c_str(), value.c_str());
+}

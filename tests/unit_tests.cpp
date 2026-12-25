@@ -1,0 +1,826 @@
+// Tests of the strips, their boxes and the layout, without EuroScope.
+
+#include "../ESFlightStripBay/Boxes.hpp"
+#include "../ESFlightStripBay/Codes.hpp"
+#include "../ESFlightStripBay/Commands.hpp"
+#include "../ESFlightStripBay/Desk.hpp"
+#include "../ESFlightStripBay/Scene.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+using namespace ESFlightStripBay;
+
+namespace
+{
+
+int g_Failures = 0;
+int g_Checks = 0;
+
+#define CHECK(condition) \
+	do { ++g_Checks; if (!(condition)) { ++g_Failures; std::printf("%s:%d: %s\n", __FILE__, __LINE__, #condition); } } while (false)
+
+// Notes what would have been changed in EuroScope.
+class Recorder : public Controls
+{
+public:
+	std::vector<std::string> calls;
+
+	void SetGroundState(const std::string& callsign, GroundState state) override { calls.push_back(callsign + " ground " + std::to_string(static_cast<int>(state))); }
+	void SetClearance(const std::string& callsign, bool cleared) override { calls.push_back(callsign + (cleared ? " clear" : " unclear")); }
+	void SetLevel(const std::string& callsign, int feet) override { calls.push_back(callsign + " level " + std::to_string(feet)); }
+	void SetHeading(const std::string& callsign, int degrees) override { calls.push_back(callsign + " heading " + std::to_string(degrees)); }
+	void SetSpeed(const std::string& callsign, int knots) override { calls.push_back(callsign + " speed " + std::to_string(knots)); }
+	void SetSquawk(const std::string& callsign, const std::string& code) override { calls.push_back(callsign + " squawk " + code); }
+	void SetDirect(const std::string& callsign, const std::string& fix) override { calls.push_back(callsign + " direct " + fix); }
+	void Assume(const std::string& callsign) override { calls.push_back(callsign + " assume"); }
+	void Refuse(const std::string& callsign) override { calls.push_back(callsign + " refuse"); }
+	void Release(const std::string& callsign) override { calls.push_back(callsign + " release"); }
+	void Handoff(const std::string& callsign, const std::string& controller) override { calls.push_back(callsign + " handoff " + controller); }
+
+	bool Last(const std::string& call) const { return !calls.empty() && calls.back() == call; }
+};
+
+struct Table
+{
+	Recorder euroscope;
+	Desk desk{ euroscope };
+	std::vector<Flight> flights;
+	Clock clock;
+
+	explicit Table(const std::string& airport = "EGCC")
+	{
+		clock.hour = 12;
+		clock.minute = 0;
+		clock.ticks = 1000000;
+		flights.reserve(100);	// the tests keep references
+		if (!airport.empty())
+			desk.SetAirports({ airport });
+		desk.SetRunways({ { "EGCC", "23R", false, true }, { "EGCC", "23L", true, false }, { "EGGP", "27", true, true } });
+	}
+
+	Flight& Add(const std::string& callsign, const std::string& from, const std::string& to)
+	{
+		Flight flight;
+		flight.callsign = callsign;
+		flight.type = "A320";
+		flight.wake = 'M';
+		flight.origin = from;
+		flight.destination = to;
+		flight.radar = true;
+		flight.fromOrigin = 0.4;
+		flight.toDestination = 200.0;
+		flights.push_back(flight);
+		return flights.back();
+	}
+
+	Flight& AddInbound(const std::string& callsign, double distance)
+	{
+		Flight& flight = Add(callsign, "EHAM", "EGCC");
+		flight.fromOrigin = 300.0;
+		flight.toDestination = distance;
+		flight.altitude = static_cast<int>(distance * 300);
+		flight.groundSpeed = 180;
+		flight.verticalSpeed = -800;
+		return flight;
+	}
+
+	Flight& Of(const std::string& callsign)
+	{
+		return *std::find_if(flights.begin(), flights.end(), [&](const Flight& flight) { return flight.callsign == callsign; });
+	}
+
+	void Tick(int seconds = 1)
+	{
+		clock.ticks += seconds * 1000ULL;
+		clock.minute += seconds / 60;
+		desk.Update(flights, clock);
+	}
+
+	BayId Bay(Position position, const std::string& callsign) const
+	{
+		const Strip* const strip = desk.FindStrip(position, callsign);
+		return strip == nullptr ? BayId::Hidden : strip->bay;
+	}
+
+	// EuroScope reports back what the plugin has set.
+	void Echo(const std::string& callsign)
+	{
+		const Flight* const known = desk.Find(callsign);
+		Flight& flight = Of(callsign);
+		flight.ground = known->ground;
+		flight.clearance = known->clearance;
+		flight.cleared = known->cleared;
+	}
+
+	void Do(Position position, const std::string& callsign, Action action)
+	{
+		desk.Perform(position, callsign, action);
+		Echo(callsign);
+		Tick();
+	}
+};
+
+const Position G = Position::Ground, T = Position::Tower, A = Position::Approach, C = Position::Area;
+
+void TestDeparture()
+{
+	Table t;
+	t.Add("EZY12AB", "EGCC", "EGPF").departureTime = "1210";
+	t.Tick();
+	CHECK(t.Bay(G, "EZY12AB") == BayId::Pending);
+	CHECK(t.Bay(T, "EZY12AB") == BayId::Hidden);
+	CHECK(t.desk.KindOf(G, *t.desk.Find("EZY12AB")) == Kind::Departure);
+
+	// The button of the strip leads through the whole departure.
+	const auto next = [&](Position position) { const Action action = t.desk.Next(position, "EZY12AB"); t.Do(position, "EZY12AB", action); return action; };
+	CHECK(next(G) == Action::Clear && t.euroscope.Last("EZY12AB clear") && t.Bay(G, "EZY12AB") == BayId::Cleared);
+	CHECK(next(G) == Action::Start && t.euroscope.Last("EZY12AB ground 1") && t.Bay(G, "EZY12AB") == BayId::StartPush);
+	CHECK(t.Bay(T, "EZY12AB") == BayId::TowerPending);
+	CHECK(next(G) == Action::Push && t.euroscope.Last("EZY12AB ground 2") && t.Bay(G, "EZY12AB") == BayId::StartPush);
+	CHECK(next(G) == Action::Taxi && t.euroscope.Last("EZY12AB ground 3") && t.Bay(G, "EZY12AB") == BayId::TaxiOut);
+	CHECK(t.Bay(T, "EZY12AB") == BayId::TowerTaxi && t.Bay(A, "EZY12AB") == BayId::PendingDepartures);
+	CHECK(next(G) == Action::ToTower && t.Bay(G, "EZY12AB") == BayId::WithTower);
+	CHECK(next(T) == Action::HoldingPoint && t.Bay(T, "EZY12AB") == BayId::Holding);
+	CHECK(next(T) == Action::LineUp && t.Bay(T, "EZY12AB") == BayId::Runway && t.desk.MarksOf("EZY12AB").linedUp);
+	CHECK(t.desk.Now().Text() == "1200");
+	CHECK(next(T) == Action::TakeOff && t.euroscope.Last("EZY12AB ground 4") && t.Bay(T, "EZY12AB") == BayId::Runway);
+	CHECK(t.Bay(G, "EZY12AB") == BayId::WithTower);
+
+	// It rolls and climbs away, which the radar tells.
+	Flight& flight = t.Of("EZY12AB");
+	flight.groundSpeed = 90;
+	t.Tick();
+	CHECK(t.Bay(T, "EZY12AB") == BayId::Runway && t.desk.MarksOf("EZY12AB").airborneAt.empty());
+	flight.groundSpeed = 160;
+	flight.verticalSpeed = 2200;
+	flight.altitude = 900;
+	flight.fromOrigin = 1.5;
+	t.Tick();
+	CHECK(t.Bay(T, "EZY12AB") == BayId::Airborne && t.Bay(G, "EZY12AB") == BayId::Hidden);
+	CHECK(t.desk.MarksOf("EZY12AB").airborneAt == "1200");
+	CHECK(t.desk.LastFrom("23L") != nullptr && t.desk.LastFrom("23L")->callsign == "EZY12AB" && t.desk.LastFrom("23R") == nullptr);
+	CHECK(t.Bay(A, "EZY12AB") == BayId::PendingDepartures);
+
+	// Radar takes it and passes it on.
+	CHECK(next(A) == Action::Assume && t.euroscope.Last("EZY12AB assume"));
+	flight.control = Control::Mine;
+	flight.tracker = "MS";
+	t.Tick();
+	CHECK(t.Bay(A, "EZY12AB") == BayId::ActiveDepartures && t.desk.Next(A, "EZY12AB") == Action::Handoff);
+	flight.control = Control::NotConcerned;
+	flight.fromOrigin = 40.0;
+	t.Tick();
+	CHECK(t.Bay(A, "EZY12AB") == BayId::Hidden && t.Bay(T, "EZY12AB") == BayId::Hidden);
+	CHECK(t.desk.At(A).strips.empty());
+}
+
+void TestArrival()
+{
+	Table t;
+	t.AddInbound("SHT4C", 90.0);
+	t.Tick();
+	CHECK(t.Bay(A, "SHT4C") == BayId::PendingArrivals && t.Bay(T, "SHT4C") == BayId::Hidden);
+	Flight& flight = t.Of("SHT4C");
+	flight.control = Control::Mine;
+	t.Tick();
+	CHECK(t.Bay(A, "SHT4C") == BayId::ActiveArrivals);
+
+	// Into the hold by hand, where it stays while its distance changes.
+	t.Do(A, "SHT4C", Action::Hold);
+	flight.toDestination = 28.0;
+	t.Tick(30);
+	CHECK(t.Bay(A, "SHT4C") == BayId::Stack && t.Bay(T, "SHT4C") == BayId::Inbound);
+	t.Do(A, "SHT4C", t.desk.Next(A, "SHT4C"));
+	CHECK(t.Bay(A, "SHT4C") == BayId::ActiveArrivals);
+	t.Do(A, "SHT4C", t.desk.Next(A, "SHT4C"));
+	CHECK(t.euroscope.Last("SHT4C level 1") && t.Bay(A, "SHT4C") == BayId::FinalApproach);
+	CHECK(t.desk.Next(A, "SHT4C") == Action::Handoff);
+
+	flight.toDestination = 10.0;
+	flight.control = Control::NotConcerned;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Final && t.Bay(G, "SHT4C") == BayId::Arrivals);
+	flight.toDestination = 13.0;	// on a distance limit it does not flicker
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Final && t.Bay(G, "SHT4C") == BayId::Arrivals);
+	flight.toDestination = 3.0;
+	t.Do(T, "SHT4C", t.desk.Next(T, "SHT4C"));
+	CHECK(t.Bay(T, "SHT4C") == BayId::Runway && t.desk.MarksOf("SHT4C").land);
+
+	// It goes around and comes back.
+	t.Do(T, "SHT4C", Action::GoAround);
+	flight.toDestination = 1.0;
+	flight.verticalSpeed = 2000;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Airborne && t.desk.MarksOf("SHT4C").goAround && !t.desk.MarksOf("SHT4C").land);
+	flight.toDestination = 20.0;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Inbound);
+	flight.toDestination = 6.0;
+	flight.verticalSpeed = -700;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Final);
+	t.Do(T, "SHT4C", Action::Land);
+	CHECK(!t.desk.MarksOf("SHT4C").goAround);
+	flight.toDestination = 0.5;
+	flight.groundSpeed = 40;
+	flight.verticalSpeed = 0;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Runway && t.desk.MarksOf("SHT4C").landedAt == "1200");
+	CHECK(t.desk.Next(T, "SHT4C") == Action::Vacated);
+	t.Do(T, "SHT4C", Action::Vacated);
+	CHECK(t.Bay(T, "SHT4C") == BayId::Vacated && t.Bay(G, "SHT4C") == BayId::TaxiIn && t.euroscope.Last("SHT4C ground 6"));
+	t.Do(G, "SHT4C", t.desk.Next(G, "SHT4C"));
+	CHECK(t.euroscope.Last("SHT4C ground 7") && t.Bay(G, "SHT4C") == BayId::Hidden && t.Bay(T, "SHT4C") == BayId::Hidden);
+	CHECK(t.desk.LastFrom("23R") == nullptr);
+}
+
+void TestCircuits()
+{
+	Table t("EGHH");
+	t.desk.SetRunways({ { "EGHH", "26", true, true } });
+	Flight& flight = t.Add("GBZNN", "EGHH", "EGHH");
+	flight.toDestination = 0.4;
+	flight.rules = 'V';
+	flight.ground = GroundState::Taxi;
+	t.Tick();
+	CHECK(t.desk.KindOf(T, flight) == Kind::Local && t.Bay(T, "GBZNN") == BayId::TowerTaxi);
+	t.Do(T, "GBZNN", Action::LineUp);
+	t.Do(T, "GBZNN", Action::TakeOff);
+	t.Of("GBZNN").groundSpeed = 80;
+	t.Of("GBZNN").verticalSpeed = 600;
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Circuit && t.desk.LastFrom("26") != nullptr);
+	for (int round = 0; round < 3; ++round)
+	{
+		CHECK(t.desk.Next(T, "GBZNN") == Action::Land);
+		t.Do(T, "GBZNN", Action::TouchAndGo);
+		CHECK(t.Bay(T, "GBZNN") == BayId::Runway && t.desk.Next(T, "GBZNN") == Action::Airborne);
+		t.Of("GBZNN").verticalSpeed = 0;
+		t.Of("GBZNN").groundSpeed = 55;
+		t.Tick();
+		CHECK(t.Bay(T, "GBZNN") == BayId::Runway);
+		t.Of("GBZNN").verticalSpeed = 600;
+		t.Of("GBZNN").groundSpeed = 80;
+		t.Tick();
+		t.Do(T, "GBZNN", t.desk.Next(T, "GBZNN"));
+		CHECK(t.Bay(T, "GBZNN") == BayId::Circuit && !t.desk.MarksOf("GBZNN").touchAndGo);
+	}
+	t.Do(T, "GBZNN", Action::Land);
+	t.Of("GBZNN").verticalSpeed = 0;
+	t.Of("GBZNN").groundSpeed = 20;
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Runway && t.desk.Next(T, "GBZNN") == Action::Vacated);
+	t.Do(T, "GBZNN", Action::Vacated);
+	CHECK(t.Bay(T, "GBZNN") == BayId::Vacated && t.Bay(G, "GBZNN") == BayId::TaxiIn);
+
+	// And again.
+	t.Of("GBZNN").ground = GroundState::Taxi;
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::TowerTaxi && t.desk.MarksOf("GBZNN").airborneAt.empty());
+}
+
+void TestSector()
+{
+	Table t("");
+	Flight& flight = t.Add("BAW1", "EGLL", "KJFK");
+	flight.fromOrigin = 60.0;
+	flight.altitude = 24000;
+	flight.groundSpeed = 440;
+	flight.control = Control::Notified;
+	flight.entryMinutes = 45;
+	flight.exitFix = "DVR";
+	flight.nextController = "LON_D_CTR";
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Hidden && t.desk.KindOf(C, flight) == Kind::Departure);
+	t.Of("BAW1").entryMinutes = 12;
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::AreaPending);
+	t.Of("BAW1").control = Control::OfferedToMe;
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Offered && t.desk.Next(C, "BAW1") == Action::Assume);
+	const std::vector<Action> offered = t.desk.Actions(C, "BAW1");
+	CHECK(std::count(offered.begin(), offered.end(), Action::Refuse) == 1);
+	t.Of("BAW1").control = Control::Mine;
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Accepted && t.desk.Groups(C, BayId::Accepted) == std::vector<std::string>{ "DVR" });
+	t.Do(C, "BAW1", Action::Hold);
+	CHECK(t.Bay(C, "BAW1") == BayId::AreaHold);
+	t.Do(C, "BAW1", Action::LeaveHold);
+	t.desk.Perform(C, "BAW1", Action::Handoff, "LON_D_CTR");
+	CHECK(t.euroscope.Last("BAW1 handoff LON_D_CTR") && t.Bay(C, "BAW1") == BayId::Accepted);
+	t.Of("BAW1").control = Control::OfferedByMe;
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Transferred);
+	t.Of("BAW1").control = Control::Mine;		// not accepted, and taken back
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Accepted);
+	t.Of("BAW1").control = Control::NotConcerned;
+	t.Tick();
+	CHECK(t.Bay(C, "BAW1") == BayId::Hidden);
+}
+
+void TestByHand()
+{
+	Table t;
+	for (const char* callsign : { "AAA1", "BBB2", "CCC3" })
+		t.Add(callsign, "EGCC", "EGPF").departureTime = "1210";
+	t.Of("CCC3").departureTime = "1205";
+	t.Tick();
+	CHECK((t.desk.At(G).In(BayId::Pending) == std::vector<std::string>{ "CCC3", "AAA1", "BBB2" }));
+
+	// The user's order stays, and moving to a bay sets the state it stands for.
+	t.desk.Move(G, "BBB2", BayId::Pending, "CCC3");
+	t.Tick();
+	CHECK((t.desk.At(G).In(BayId::Pending) == std::vector<std::string>{ "BBB2", "CCC3", "AAA1" }));
+	t.desk.Move(G, "AAA1", BayId::TaxiOut, "");
+	CHECK(t.euroscope.Last("AAA1 ground 3") && t.Bay(T, "AAA1") == BayId::TowerTaxi);
+	t.Echo("AAA1");
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") == BayId::TaxiOut);
+	t.desk.Move(G, "AAA1", BayId::Cleared, "");
+	CHECK(t.Bay(G, "AAA1") == BayId::Cleared && t.desk.Find("AAA1")->clearance && t.desk.Find("AAA1")->ground == GroundState::None);
+	t.Echo("AAA1");
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") == BayId::Cleared && t.Bay(T, "AAA1") == BayId::Hidden);
+
+	// Another controller changes the state in EuroScope, also backwards.
+	t.Of("AAA1").ground = GroundState::Taxi;
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") == BayId::TaxiOut);
+	t.Of("AAA1").ground = GroundState::Push;
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") == BayId::StartPush);
+
+	// A strip that is ahead of its state is not pulled back when the state catches up a little.
+	t.Of("AAA1").ground = GroundState::Taxi;
+	t.Tick();
+	t.Do(T, "AAA1", Action::HoldingPoint);
+	t.Tick();
+	CHECK(t.Bay(T, "AAA1") == BayId::Holding);
+	t.desk.Move(T, "AAA1", BayId::Runway, "", "23R");
+	CHECK(t.desk.MarksOf("AAA1").runway == "23R" && t.desk.GroupOf(T, BayId::Runway, "AAA1") == "23R");
+	CHECK(t.desk.Find("AAA1")->ground == GroundState::Taxi);	// a runway clearance takes more than that
+	t.Do(T, "AAA1", Action::TakeOff);
+	t.Do(T, "AAA1", Action::CancelTakeOff);
+	CHECK(t.Bay(T, "AAA1") == BayId::Runway && !t.desk.MarksOf("AAA1").takeOff && t.euroscope.Last("AAA1 ground 3"));
+
+	// Removed, it only returns when something happens or the user wants it back.
+	t.desk.Perform(G, "BBB2", Action::Remove);
+	t.Tick();
+	CHECK(t.Bay(G, "BBB2") == BayId::Hidden);
+	CHECK(t.desk.Recover(G) && t.Bay(G, "BBB2") == BayId::Pending && !t.desk.Recover(G));
+	t.Tick();
+	CHECK(t.Bay(G, "BBB2") == BayId::Pending);
+	t.desk.Perform(G, "CCC3", Action::Remove);
+	t.Of("CCC3").clearance = true;
+	t.Tick();
+	CHECK(t.Bay(G, "CCC3") == BayId::Cleared);
+
+	// Disconnected and back: the note is still there.
+	t.desk.SetNote("CCC3", "slot 1230");
+	const Flight kept = t.Of("CCC3");
+	t.flights.erase(t.flights.begin() + 2);
+	t.Tick(60);
+	CHECK(t.Bay(G, "CCC3") == BayId::Hidden && t.desk.Find("CCC3") == nullptr);
+	t.flights.push_back(kept);
+	t.Tick(60);
+	CHECK(t.Bay(G, "CCC3") == BayId::Cleared && t.desk.MarksOf("CCC3").note == "slot 1230");
+	t.flights.pop_back();
+	t.Tick(60);
+	t.Tick(1200);
+	CHECK(t.desk.MarksOf("CCC3").note.empty());
+}
+
+void TestWritten()
+{
+	Table t;
+	t.Tick();
+	CHECK(t.desk.Write(T, "gbznn be76 circuits rwy 23r") && t.Bay(T, "GBZNN") == BayId::Circuit);
+	CHECK(t.desk.Find("GBZNN")->type == "BE76" && t.desk.MarksOf("GBZNN").note == "CIRCUITS RWY 23R");
+	CHECK(!t.desk.Write(T, "  ") && !t.desk.Write(T, "#1"));
+	t.Tick(3600);
+	CHECK(t.Bay(T, "GBZNN") == BayId::Circuit && t.desk.MarksOf("GBZNN").note == "CIRCUITS RWY 23R");
+	t.desk.Perform(T, "GBZNN", Action::Land);
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Runway);
+	t.desk.Perform(T, "GBZNN", Action::Vacated);
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Vacated && t.euroscope.calls.empty());	// EuroScope does not know it
+	t.desk.Perform(T, "GBZNN", Action::Remove);
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Hidden);
+
+	// Information strips keep their place and their text.
+	const std::string info = t.desk.AddInfo(T, BayId::Runway, "RUNWAY BLOCKED", InfoColour::Red);
+	CHECK(info == "#1" && t.Bay(T, info) == BayId::Runway && t.desk.GroupOf(T, BayId::Runway, info) == "23R");
+	t.desk.Move(T, info, BayId::Runway, "", "23L");
+	t.Tick(3600);
+	CHECK(t.desk.GroupOf(T, BayId::Runway, info) == "23L");
+	t.desk.SetInfo(T, info, "WORK IN PROGRESS", InfoColour::Yellow);
+	CHECK(t.desk.FindStrip(T, info)->text == "WORK IN PROGRESS");
+	t.desk.Perform(T, info, Action::Remove);
+	CHECK(t.desk.FindStrip(T, info) == nullptr);
+
+	// Another controller sends a strip that would not be here by itself.
+	Flight& flight = t.Add("RRR55", "EGPF", "EGLL");
+	flight.fromOrigin = 100.0;
+	flight.groundSpeed = 300;
+	flight.altitude = 9000;
+	CHECK(!t.desk.Wants("RRR55", "EGPF", "EGLL", Control::NotConcerned));
+	t.desk.Bring(A, "RRR55");
+	CHECK(t.desk.Wants("RRR55", "EGPF", "EGLL", Control::NotConcerned));
+	t.Tick();
+	CHECK(t.Bay(A, "RRR55") == BayId::Transits && t.desk.KindOf(A, flight) == Kind::Transit);
+	t.desk.Perform(A, "RRR55", Action::Remove);
+	t.Tick();
+	CHECK(t.Bay(A, "RRR55") == BayId::Hidden && !t.desk.Wants("RRR55", "EGPF", "EGLL", Control::NotConcerned));
+}
+
+void TestInkAndMarkers()
+{
+	Table t;
+	t.Add("AAA1", "EGCC", "EGPF");
+	t.Tick();
+	CHECK(!t.desk.FindStrip(G, "AAA1")->fresh);		// everything was there when the controller came
+	t.Add("BBB2", "EGCC", "EGPF");
+	t.Tick();
+	CHECK(t.desk.FindStrip(G, "BBB2")->fresh && !t.desk.FindStrip(G, "AAA1")->fresh);
+	t.Tick(40);
+	CHECK(!t.desk.FindStrip(G, "BBB2")->fresh);
+
+	t.desk.AddInk(G, "AAA1", { { 0.1f, 0.1f }, { 0.2f, 0.2f } });
+	t.desk.AddInk(G, "AAA1", { { 0.8f, 0.1f }, { 0.9f, 0.2f } });
+	t.desk.AddInk(G, "AAA1", { { 0.8f, 0.1f } });
+	CHECK(t.desk.FindStrip(G, "AAA1")->ink.size() == 2);
+	CHECK(!t.desk.EraseInk(G, "AAA1", { 0.5f, 0.5f }, 0.05f, 0.1f));
+	CHECK(t.desk.EraseInk(G, "AAA1", { 0.21f, 0.15f }, 0.05f, 0.1f) && t.desk.FindStrip(G, "AAA1")->ink.size() == 1);
+	t.desk.Cock(G, "AAA1");
+	t.desk.Perform(G, "AAA1", Action::Clear);
+	CHECK(t.desk.FindStrip(G, "AAA1")->cocked && t.desk.FindStrip(G, "AAA1")->ink.size() == 1);
+	t.desk.ClearInk(G, "AAA1");
+	CHECK(t.desk.FindStrip(G, "AAA1")->ink.empty());
+}
+
+void TestSeveralAirports()
+{
+	Table t;
+	t.desk.SetAirports({ "EGCC", "EGGP" });
+	CHECK((t.desk.RunwayNames() == std::vector<std::string>{ "EGCC 23R", "EGCC 23L", "EGGP 27" }));
+	Flight& flight = t.Add("EZY1", "EGGP", "EGPF");
+	flight.departureRunway = "27";
+	t.Tick();
+	CHECK(t.desk.RunwayOf(T, flight) == "EGGP 27");
+	t.Add("EZY2", "EGCC", "EGGP");		// from one of them to the other
+	t.Tick();
+	CHECK(t.desk.KindOf(G, *t.desk.Find("EZY2")) == Kind::Departure);
+	t.Of("EZY2").fromOrigin = 20.0;
+	t.Of("EZY2").toDestination = 5.0;
+	t.Of("EZY2").groundSpeed = 160;
+	t.Tick();
+	CHECK(t.desk.KindOf(G, *t.desk.Find("EZY2")) == Kind::Arrival && t.Bay(T, "EZY2") == BayId::Final);
+	t.desk.SetAirports({ "EGCC" });
+	t.Tick();
+	CHECK(t.Bay(T, "EZY2") != BayId::Final);
+	CHECK((t.desk.RunwayNames() == std::vector<std::string>{ "23R", "23L" }));
+}
+
+void TestLevels()
+{
+	const int ta = 6000;
+	CHECK(LevelText(0, ta).empty() && LevelText(1, ta) == "ILS" && LevelText(2, ta) == "VIS");
+	CHECK(LevelText(4000, ta) == "A40" && LevelText(6000, ta) == "A60" && LevelText(7000, ta) == "070" && LevelText(35000, ta) == "350");
+	const auto parse = [&](const char* text) { int feet = -1; return ParseLevel(text, ta, feet) ? feet : -1; };
+	CHECK(parse("80") == 8000 && parse("FL080") == 8000 && parse("fl 80") == 8000 && parse("350") == 35000);
+	CHECK(parse("A40") == 4000 && parse("a4") == 4000 && parse("4000") == 4000 && parse("A2500") == 2500);
+	CHECK(parse("ils") == 1 && parse("VIS") == 2 && parse("0") == 0);
+	CHECK(parse("") == -1 && parse("A") == -1 && parse("FL") == -1 && parse("BIG") == -1 && parse("-80") == -1 && parse("99999") == -1 && parse("123456") == -1);
+}
+
+void TestBoxes()
+{
+	Table t;
+	Flight& flight = t.AddInbound("SHT4C", 9.4);
+	flight.squawk = "4601";
+	flight.squawking = "4601";
+	flight.cleared = 2000;
+	flight.altitude = 3100;
+	flight.star = "MIRSI1B";
+	t.Tick();
+	const auto text = [&](Position position, BoxId box) { return Fill(t.desk, position, *t.desk.Find("SHT4C"), box); };
+	CHECK(text(T, BoxId::Squawk).tick && text(T, BoxId::Squawk).text == "4601");
+	CHECK(text(A, BoxId::Cleared).text == "A20" && text(A, BoxId::Cleared).arrow == -1 && text(A, BoxId::Level).text == "A31");
+	CHECK(text(T, BoxId::Distance).text == "9.4 NM" && text(T, BoxId::Arrival).text == "1203" && text(T, BoxId::Sequence).text == "1");
+	CHECK(text(A, BoxId::Heading).text == "HDG" && text(A, BoxId::Heading).tone == Tone::Label);
+	CHECK(text(T, BoxId::Runway).text == "23R" && text(T, BoxId::Type).text == "A320/M" && text(T, BoxId::Next).text == "LAND");
+	t.Of("SHT4C").squawking = "7000";
+	t.Tick();
+	CHECK(!text(T, BoxId::Squawk).tick && text(T, BoxId::Squawk).tone == Tone::Alert);
+	t.Of("SHT4C").squawking = "7700";
+	t.Tick();
+	CHECK(text(T, BoxId::Squawk).text == "7700" && text(T, BoxId::Squawk).tone == Tone::Alert);
+	t.desk.SetDirect("SHT4C", "MIRSI");
+	CHECK(text(A, BoxId::Heading).text == "MIRSI");
+	t.desk.SetHeading("SHT4C", 45);
+	CHECK(text(A, BoxId::Heading).text == "045");
+	t.desk.SetLevel("SHT4C", kClearedIls);
+	CHECK(text(A, BoxId::Cleared).text == "ILS" && text(A, BoxId::Cleared).tone == Tone::Good && text(A, BoxId::Cleared).arrow == 0);
+
+	for (int position = 0; position < kPositions; ++position)
+	{
+		for (const Kind kind : { Kind::Departure, Kind::Arrival, Kind::Local, Kind::Transit })
+		{
+			const std::vector<Cell>& cells = CellsOf(static_cast<Position>(position), kind);
+			int callsigns = 0, next = 0;
+			for (const Cell& cell : cells)
+			{
+				callsigns += cell.top == BoxId::Callsign && cell.rank == 0;
+				next += cell.top == BoxId::Next && cell.rank == 0;
+			}
+			CHECK(callsigns == 1 && next == 1 && cells.back().top == BoxId::Next);
+		}
+	}
+}
+
+void TestShare()
+{
+	CHECK((Share(100, { 1, 1 }, { 10, 10 }) == std::vector<int>{ 50, 50 }));
+	CHECK((Share(100, { 1, 1 }, { 80, 10 }) == std::vector<int>{ 80, 20 }));		// takes from who has room
+	CHECK((Share(100, { 1, 1 }, { 200, 10 }) == std::vector<int>{ 90, 10 }));
+	CHECK((Share(100, { 3, 1 }, { 200, 200 }) == std::vector<int>{ 75, 25 }));
+	CHECK((Share(100, { 0, 1 }, { 20, 10 }) == std::vector<int>{ 20, 80 }));
+	CHECK((Share(100, { 0, 0 }, { 20, 20 }) == std::vector<int>{ 20, 20 }));
+	const std::vector<int> odd = Share(101, { 1, 1, 1 }, { 0, 0, 0 });
+	CHECK(odd[0] + odd[1] + odd[2] == 101);
+}
+
+void TestScene()
+{
+	Table t;
+	for (int i = 0; i < 12; ++i)
+	{
+		Flight& flight = t.Add("DEP" + std::to_string(i), "EGCC", "EGPF");
+		flight.ground = i < 6 ? GroundState::Taxi : GroundState::Depart;
+	}
+	for (int i = 0; i < 5; ++i)
+		t.AddInbound("ARR" + std::to_string(i), 4.0 + i);
+	t.Tick();
+	t.desk.Cock(T, "DEP1");
+
+	// Whatever the size of the window, nothing overlaps or leaves its bay.
+	for (const Size size : { Size::Small, Size::Medium, Size::Large })
+	{
+		for (const int width : { 200, 430, 700, 1000, 1920, 3440 })
+		{
+			for (const int height : { 120, 400, 700, 1040 })
+			{
+				for (int p = 0; p < kPositions; ++p)
+				{
+					const Position position = static_cast<Position>(p);
+					const RECT area = { 10, 20, 10 + width, 20 + height };
+					const Scene scene = Arrange(t.desk, position, area, size, {}, {});
+					CHECK(scene.bays.size() == BaysOf(position).size());
+					std::vector<long> columns(static_cast<std::size_t>(scene.columns), 0);
+					for (const BayArea& bay : scene.bays)
+					{
+						CHECK(bay.area.left >= area.left && bay.area.right <= area.right && bay.area.top >= area.top && bay.area.bottom <= area.bottom);
+						CHECK(bay.area.bottom >= bay.area.top && bay.body.bottom >= bay.body.top);
+						for (std::size_t i = 0; i < bay.strips.size(); ++i)
+						{
+							const StripArea& strip = bay.strips[i];
+							CHECK(strip.area.left >= bay.body.left && strip.area.right <= bay.body.right);
+							for (std::size_t j = 0; j < i; ++j)
+							{
+								RECT common;
+								CHECK(!IntersectRect(&common, &strip.area, &bay.strips[j].area));
+							}
+							LONG x = 0;
+							for (const BoxArea& box : strip.boxes)
+							{
+								CHECK(box.area.left >= strip.area.left && box.area.right <= strip.area.right && box.area.right > box.area.left);
+								CHECK(box.area.left >= x || box.area.top > strip.area.top + 4);
+								x = box.area.right;
+							}
+							CHECK(!strip.boxes.empty() && strip.boxes.back().id == BoxId::Next);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Everybody fits, so everybody is there to be seen.
+	const RECT area = { 0, 0, 1200, 900 };
+	Scene scene = Arrange(t.desk, T, area, Size::Medium, {}, {});
+	CHECK(scene.columns == 3);
+	for (const BayArea& bay : scene.bays)
+		for (const StripArea& strip : bay.strips)
+			CHECK(strip.area.top >= bay.body.top && strip.area.bottom <= bay.body.bottom);
+	const auto bay = [&](BayId id) -> const BayArea& { return *std::find_if(scene.bays.begin(), scene.bays.end(), [&](const BayArea& area) { return area.bay->id == id; }); };
+
+	// The next to land is right above the runway and the next to go right below it.
+	CHECK(bay(BayId::Final).strips.front().id == "ARR0" && bay(BayId::Final).strips.front().area.top > bay(BayId::Final).strips.back().area.top);
+	CHECK(bay(BayId::Final).area.bottom <= bay(BayId::Runway).area.top && bay(BayId::Runway).area.bottom <= bay(BayId::Holding).area.top);
+	CHECK(bay(BayId::Runway).groups.size() == 2 && bay(BayId::Runway).groups[0].name == "23R" && bay(BayId::Runway).strips.size() == 6);
+	CHECK(bay(BayId::Runway).strips.front().area.top > bay(BayId::Runway).groups[1].area.top);		// all depart from 23L
+
+	const StripArea* const strip = scene.Find("DEP1");
+	const POINT middle = { (strip->area.left + strip->area.right) / 2, (strip->area.top + strip->area.bottom) / 2 };
+	CHECK(scene.StripAt(middle) == strip && scene.Find("nobody") == nullptr);
+	CHECK(strip->area.left > scene.Find("DEP2")->area.left);
+	const POINT callsign = { strip->boxes[2].area.left + 5, strip->boxes[2].area.top + 2 };
+	CHECK(BoxAt(*strip, callsign) != BoxId::None);
+
+	// A note is never left out for want of room.
+	const auto noted = [&](const Scene& where) { const StripArea* const found = where.Find("DEP2"); return std::any_of(found->boxes.begin(), found->boxes.end(), [](const BoxArea& box) { return box.id == BoxId::Note; }); };
+	const RECT slim = { 0, 0, 330, 900 };
+	CHECK(!noted(Arrange(t.desk, T, slim, Size::Medium, {}, {})));
+	t.desk.SetNote("DEP2", "slot");
+	CHECK(noted(Arrange(t.desk, T, slim, Size::Medium, {}, {})));
+	t.desk.SetNote("DEP2", "");
+
+	// Dropping.
+	const RECT first = scene.Find("DEP0")->area;
+	Target target = TargetAt(scene, t.desk, T, { first.left + 20, first.bottom - 2 }, "DEP3");
+	CHECK(target.valid && target.bay == BayId::TowerTaxi && target.before == "DEP0");
+	target = TargetAt(scene, t.desk, T, { first.left + 20, first.top + 2 }, "DEP3");
+	CHECK(target.before == "DEP1");
+	target = TargetAt(scene, t.desk, T, { first.left + 20, bay(BayId::TowerTaxi).body.top + 1 }, "DEP3");
+	CHECK(target.valid && target.before.empty());
+	const RECT designator = bay(BayId::Runway).groups[0].area;
+	target = TargetAt(scene, t.desk, T, { designator.left + 20, designator.bottom - 3 }, "DEP3");
+	CHECK(target.bay == BayId::Runway && target.group == "23R" && target.before.empty());
+	target = TargetAt(scene, t.desk, T, { designator.left + 20, bay(BayId::Runway).strips[0].area.top + 2 }, "DEP3");
+	CHECK(target.group == "23L" && target.before == bay(BayId::Runway).strips[0].id);
+	CHECK(!TargetAt(scene, t.desk, T, { -5, -5 }, "DEP3").valid);
+
+	// Along the bottom of a wide screen every bay has a column.
+	const RECT along = { 0, 0, 3440, 360 };
+	scene = Arrange(t.desk, T, along, Size::Medium, {}, {});
+	CHECK(scene.columns == 9 && std::all_of(scene.bays.begin(), scene.bays.end(), [](const BayArea& each) { return each.area.bottom == 360; }));
+	CHECK(Arrange(t.desk, T, { 0, 0, 1920, 1040 }, Size::Medium, {}, {}).columns == 3);
+
+	// Scrolling stops at the end, and a folded bay leaves its room to the others.
+	const RECT low = { 0, 0, 1200, 220 };
+	scene = Arrange(t.desk, T, low, Size::Medium, { { BayId::TowerTaxi, 100000 } }, { BayId::TowerPending });
+	const BayArea& taxi = bay(BayId::TowerTaxi);
+	CHECK(taxi.scroll > 0 && taxi.scroll < taxi.content && taxi.strips.back().area.top >= taxi.body.top);
+	CHECK(bay(BayId::TowerPending).folded && bay(BayId::TowerPending).strips.empty());
+	CHECK(bay(BayId::TowerPending).area.bottom - bay(BayId::TowerPending).area.top < 30);
+}
+
+void TestPositions()
+{
+	Position position = G;
+	CHECK(PositionFor("EGCC_S_TWR", position) && position == T);
+	CHECK(PositionFor("EGCC_DEL", position) && position == G);
+	CHECK(PositionFor("MAN_WL_CTR", position) && position == C);
+	CHECK(PositionFor("EGCC_N_APP", position) && position == A);
+	CHECK(!PositionFor("EGCC_ATIS", position) && !PositionFor("SOMEBODY", position) && !PositionFor("", position));
+}
+
+// EuroScope only knows of a change when the server has sent it back.
+void TestAnswers()
+{
+	Table t;
+	t.Add("BAW1", "EGCC", "EGLL").clearance = true;
+	t.Tick();
+	t.desk.Perform(G, "BAW1", Action::Push);	// without the answer that Do gives
+	t.Tick();
+	CHECK(t.Bay(G, "BAW1") == BayId::StartPush && t.desk.Next(G, "BAW1") == Action::Taxi);
+	for (int i = 0; i < 3; ++i)
+		t.Tick();
+	CHECK(t.Bay(G, "BAW1") == BayId::StartPush && t.desk.Find("BAW1")->ground == GroundState::Push);
+	t.Of("BAW1").ground = GroundState::Push;
+	t.Tick();
+	t.Of("BAW1").ground = GroundState::Taxi;	// by another controller, right after the answer
+	t.Tick();
+	CHECK(t.Bay(G, "BAW1") == BayId::TaxiOut);
+
+	// It never comes, so the strip has to show how it really is.
+	t.Add("BAW2", "EGCC", "EGLL").clearance = true;
+	t.Tick();
+	t.desk.Perform(G, "BAW2", Action::Start);
+	t.Tick();
+	CHECK(t.Bay(G, "BAW2") == BayId::StartPush);
+	for (int i = 0; i < 8; ++i)
+		t.Tick();
+	CHECK(t.Bay(G, "BAW2") == BayId::Cleared && t.desk.Find("BAW2")->ground == GroundState::None);
+
+	// A handoff that waits for the other controller.
+	Flight& arrival = t.AddInbound("BAW3", 14.0);
+	arrival.control = Control::Mine;
+	t.Tick();
+	CHECK(t.desk.Next(A, "BAW3") != Action::None);
+	arrival.control = Control::OfferedByMe;
+	arrival.nextController = "EGCC_S_TWR";
+	t.Tick();
+	CHECK(t.desk.Next(A, "BAW3") == Action::None && Fill(t.desk, A, *t.desk.Find("BAW3"), BoxId::Next).text == "> EGCC_S");
+	arrival.nextId = "MST";
+	t.Tick();
+	CHECK(Fill(t.desk, A, *t.desk.Find("BAW3"), BoxId::Next).text == "> MST" && Fill(t.desk, A, *t.desk.Find("BAW3"), BoxId::Next).tone == Tone::Caution);
+	arrival.control = Control::Mine;
+	t.Tick();
+	CHECK(t.desk.Next(A, "BAW3") != Action::None);
+}
+
+void TestCodes()
+{
+	for (int i = 0; i <= static_cast<int>(GroundState::Parked); ++i)
+		CHECK(ParseGroundState(GroundCode(static_cast<GroundState>(i))) == static_cast<GroundState>(i));
+	CHECK(ParseGroundState("ST-UP") == GroundState::StartUp && ParseGroundState("TAXIIN") == GroundState::TaxiIn && ParseGroundState("") == GroundState::None);
+	CHECK(std::string(ClearanceCode(true)) == "CLEA" && std::string(ClearanceCode(false)) == "NOTC");
+	CHECK(PressureIn("EGCC 251220Z AUTO 24012KT 9999 FEW020 11/07 Q1013 NOSIG") == "Q1013");
+	CHECK(PressureIn("KJFK 251251Z 31015KT 10SM FEW250 M02/M14 A3042 RMK AO2 SLP301") == "A3042");
+	CHECK(PressureIn("EGCC 251220Z Q//// RMK Q1013").empty() && PressureIn("").empty());
+	CHECK(AirportOf("EGCC_TWR") == "EGCC" && AirportOf("EGCC_S_APP") == "EGCC");
+	CHECK(AirportOf("MAN_E_CTR").empty() && AirportOf("ESSEX_APP").empty() && AirportOf("").empty() && AirportOf("EGCC").empty());
+	CHECK(AirportsIn(" egcc,EGGP egcc  eg ") == (std::vector<std::string>{ "EGCC", "EGGP", "EG" }));
+	CHECK(AirportsIn("").empty() && AirportsIn("E, MANCHESTER").empty());
+}
+
+void TestCommands()
+{
+	typedef Command::What What;
+	Command command;
+	const auto is = [&](const char* line, What what, int number = 0, int window = 0)
+		{ return ParseCommand(line, command) && command.what == what && command.number == number && command.window == window; };
+	CHECK(!ParseCommand("", command) && !ParseCommand("strips", command) && !ParseCommand(".stripes", command) && !ParseCommand("hello .strips", command));
+	CHECK(is(".strips", What::Toggle) && is(".STRIPS  On ", What::Show) && is(".strips 2", What::Toggle, 0, 2) && is(".strips 2 off", What::Hide, 0, 2));
+	CHECK(is(".strips twr", What::Position, 1) && is(".strips 3 area", What::Position, 3, 3) && is(".strips auto", What::Automatic));
+	CHECK(is(".strips paper", What::Paper, 1) && is(".strips electronic", What::Paper, 0) && is(".strips touch", What::Size, 2));
+	CHECK(is(".strips bottom", What::Dock, static_cast<int>(Dock::Bottom)) && is(".strips detach", What::Dock, static_cast<int>(Dock::Apart)));
+	CHECK(is(".strips opacity 80", What::Opacity, 80) && is(".strips opacity", What::Unknown) && is(".strips opacity lots", What::Unknown));
+	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
+	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
+	CHECK(is(".strip", What::StripNext) && is(".strip next", What::StripNext) && is(".strip taxi", What::StripAction, static_cast<int>(Action::Taxi)));
+	CHECK(is(".strip note", What::StripNote) && command.text.empty() && is(".strip NOTE Left turn", What::StripNote) && command.text == "Left turn");
+	CHECK(is(".strip new", What::Unknown) && is(".strip info", What::Unknown) && is(".strip new gabcd pa28", What::StripWrite) && command.text == "gabcd pa28");
+	CHECK(is(".strip taxi now", What::Unknown) && is(".strip 2", What::Unknown));
+}
+
+void TestSettings()
+{
+	WindowSettings settings;
+	const auto same = [](const WindowSettings& a, const WindowSettings& b)
+	{
+		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.paper == b.paper && a.dock == b.dock && a.shown == b.shown
+			&& a.collapsed == b.collapsed && a.maximized == b.maximized && EqualRect(&a.place, &b.place) && EqualRect(&a.apart, &b.apart)
+			&& a.extent == b.extent && a.opacity == b.opacity && a.folded == b.folded;
+	};
+	CHECK(same(FromText(ToText(settings)), settings) && same(FromText(""), settings));
+	settings.position = Position::Area;
+	settings.automatic = false;
+	settings.size = Size::Large;
+	settings.paper = true;
+	settings.dock = Dock::Apart;
+	settings.shown = false;
+	settings.collapsed = true;
+	settings.maximized = true;
+	settings.place = { 5, 6, 700, 800 };
+	settings.apart = { -1900, -20, -100, 1000 };	// a second screen on the left
+	settings.extent = 420;
+	settings.opacity = 70;
+	settings.folded = { BayId::Cleared, BayId::Transferred };
+	const std::string text = ToText(settings);
+	CHECK(same(FromText(text), settings) && text.find(':') == std::string::npos && text.find('\n') == std::string::npos);
+
+	// Whatever is wrong in a file that was changed by hand has no effect.
+	const WindowSettings usual;
+	CHECK(same(FromText("position=9 size=-1 dock=77 opacity=3 extent=-5 place=1,2,3 apart=0,0,0,0 folded=999,-3 nonsense =4 x="), usual));
+	for (std::size_t length = 0; length < text.size(); ++length)
+	{
+		const WindowSettings cut = FromText(text.substr(0, length));
+		CHECK(cut.place.right > cut.place.left && cut.apart.right > cut.apart.left && cut.opacity >= 30 && cut.opacity <= 100 && cut.extent > 0);
+	}
+}
+
+} // namespace
+
+int main()
+{
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	TestDeparture();
+	TestArrival();
+	TestCircuits();
+	TestSector();
+	TestByHand();
+	TestWritten();
+	TestInkAndMarkers();
+	TestSeveralAirports();
+	TestLevels();
+	TestBoxes();
+	TestShare();
+	TestScene();
+	TestPositions();
+	TestAnswers();
+	TestCodes();
+	TestCommands();
+	TestSettings();
+	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
+	return g_Failures == 0 ? 0 : 1;
+}

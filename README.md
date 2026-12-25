@@ -1,0 +1,175 @@
+# ESFlightStripBay
+
+EuroScope plugin with electronic flight strip bays for Ground, Tower, Approach/Radar and Area, made to look and work like those of UK controllers.
+
+It shares one screen with the radar, for mouse and keyboard, or goes on a second touch screen and takes a digital pen.
+
+![Tower](docs/tower.png)
+
+## Start
+
+1. Load the plugin ([Install](#install)) and connect. The strip bays open inside EuroScope's window.
+2. The position follows your login: `_DEL` and `_GND` get Ground, `_TWR` Tower, `_APP` and `_DEP` Approach, `_CTR` and `_FSS` Area.
+3. The airport follows your login too. With a login that is not of one airport, you get those with active runways in EuroScope. **MENU → AIRPORTS** chooses others, such as `EGCC EGGP`.
+
+The tabs **GND TWR APP AREA** change the board at any time, for top-down cover for example. All four are kept up to date, so nothing is lost by changing. **MENU → AS LOGIN** goes back to following the login.
+
+## The strips
+
+The colour is that of the holder on a real board, from CAP 493:
+
+| Colour | Strip |
+|---|---|
+| Blue | Departure |
+| Buff, with an orange edge | Arrival |
+| Pink | Local, such as circuits |
+| Green | Transit |
+| Yellow, orange, red, white | Information strip |
+
+| On the strip | Meaning |
+|---|---|
+| Dark button on the right | The usual next step, such as **PUSH**, **LINE UP** or **LAND** |
+| Yellow **ASSUME** | Another controller is offering you this aircraft |
+| Amber **> MTW** | Your handoff to that controller has not been accepted yet |
+| Tick beside the squawk | The aircraft is squawking the assigned code. Red: another code, or 7500, 7600 or 7700 |
+| ↑ or ↓ beside the level | Still to climb or descend to it. ILS or VIS: cleared approach |
+| **LU**, **T/O**, **L**, **T&G**, **GA** | Lined up, cleared for take-off, cleared to land, cleared touch and go, going around |
+| Red corner and white edge | Came by itself in the last 30 seconds and you have not clicked it |
+| Light blue edge | Selected in EuroScope |
+| White callsign on Approach and Area | You are tracking it |
+
+Most bays fill from the bottom, so the strip at the bottom is next.
+
+## The boards
+
+**Ground** goes from clearance to the holding point, and from the runway to the stand. The stand is the one that UK Controller Plugin has assigned.
+
+![Ground](docs/ground.png)
+
+**Tower** has the runway in the middle, with arrivals coming down to it and departures waiting below, like the real board. The runway strip turns red while anything is on it or cleared to use it. It also shows the last departure, its wake category and the time since.
+
+**Approach** has a bay for the hold, in order of level, and boxes for heading, speed and level.
+
+![Approach](docs/approach.png)
+
+**Area** groups the accepted strips under their exit point, in order of time. A strip that you have transferred is struck out.
+
+![Area](docs/area.png)
+
+## Using them
+
+| Mouse | Finger or pen | Effect |
+|---|---|---|
+| Click the button | Tap | The next step |
+| Click the callsign | Tap | Select the aircraft in EuroScope |
+| Click level, heading, speed, squawk, runway or note | Tap | Change it. Choose a value or type one and press Enter |
+| Drag a strip | Drag it, with a pen by the callsign | Change the order, or move it to another bay |
+| Right click a strip | Hold a finger on it, or the button on the pen | Everything else that can be done with it |
+| Wheel | Drag the empty part of a bay | Scroll |
+| Click the title of a bay | Tap | Fold or unfold it |
+| Right click a bay | | New strip, information strip, fold |
+
+![Menu of a strip](docs/menu.png)
+
+A **pen** writes anywhere on a strip except on the callsign and the button. Its eraser takes away what it touches. **WRITE** in the bottom bar lets the mouse write as well.
+
+**Cock out** in the menu pushes a strip out sideways as a reminder. **UNDO** brings back the last strip you removed.
+
+**+STRIP** writes a strip for an aircraft without a flight plan: `GABCD PA28 circuits`. **+INFO** adds an information strip, such as *RUNWAY BLOCKED* or *WORK IN PROGRESS*. Both can be moved like any other.
+
+**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab.
+
+### What is shared with other controllers
+
+These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
+
+These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes.
+
+A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
+
+## The window
+
+| | |
+|---|---|
+| **MENU → SMALL** | One line for each strip, to share the screen with the radar |
+| **MENU → MEDIUM** | Two lines |
+| **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
+| **MENU → PAPER** | White strips on a black board instead of an electronic display |
+| **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
+| **FLOATING** | Drag its top bar to move it, or an edge to change the size |
+| **2ND SCREEN** | A window of its own that can go on another screen and be maximised |
+| **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
+| **OPACITY** | See the radar through it |
+| **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
+
+![Docked at the bottom](docs/bottom.png)
+
+![Paper](docs/paper.png)
+
+The keyboard stays with EuroScope's command line, except while you type a value in a menu of the strips.
+
+The place, size and look of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `.strips` | Hide the windows, or show them |
+| `.strips on` / `off` | Show or hide them |
+| `.strips gnd` / `twr` / `app` / `area` / `auto` | Choose the board of the first window |
+| `.strips airports EGCC EGGP` | Choose the airports. Without any, as the login |
+| `.strips small` / `medium` / `touch` | Size |
+| `.strips paper` / `electronic` | Look |
+| `.strips left` / `right` / `bottom` / `float` / `detach` | Where the first window is. `detach` is for a second screen |
+| `.strips opacity 80` | 30 to 100 |
+| `.strips write` | Write with the mouse, or stop |
+| `.strips collapse` | Collapse or open |
+| `.strips reset` | Back to the first place and size, if a window is lost |
+| `.strips new`, `.strips list` | Another window, and a list of them |
+| `.strips 2 ...` | Any of these for window 2 only, and `.strips 2 remove` |
+
+`.strip` acts on the aircraft selected in EuroScope, so it can be used in an alias:
+
+| Command | Effect |
+|---|---|
+| `.strip` | The next step, as its button does |
+| `.strip clear`, `start`, `push`, `taxi`, `hp`, `lineup`, `takeoff`, `land`, `touchandgo`, `goaround`, `vacated`, `taxiin`, `park` | That step |
+| `.strip assume`, `refuse`, `handoff`, `release`, `approach`, `hold`, `leave` | For Approach and Area |
+| `.strip note SLOT 1236` | Put a note on it. Without text, take it away |
+| `.strip cock`, `menu`, `remove` | As in the menu |
+| `.strip undo` | Bring back the last strip that was removed |
+| `.strip new GABCD PA28 circuits` | Write a strip |
+| `.strip info WIP TWY J` | Add an information strip |
+
+For tags and lists there are three functions, **Strip - next step**, **Strip - menu** and **Strip - note**, and one item, **Strip note**.
+
+## Things to know
+
+- EuroScope gives plugins no direct way to set a clearance or ground state. The plugin does it by putting EuroScope's own code in the scratch pad and at once putting your text back.
+- If EuroScope does not accept a change, a line in the chat tab says so and the strip goes back after about five seconds. EuroScope only allows changes to aircraft that nobody else is tracking.
+- The strip has the ground states of EuroScope. If you use another plugin that keeps its own, such as a departure list, it only follows those it also sets in EuroScope.
+- The times on an arrival are worked out from its distance and speed at that moment.
+- The strips are made to resemble the real ones from photographs and CAP 493. They are not a copy of EFPS, EXCDS or any other system.
+
+## Install
+
+EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESFlightStripBay.dll`.
+
+Other SET → Plug-ins → Load, and select `ESFlightStripBay.dll`. The window is not part of a radar screen, so there are no display types to allow.
+
+## Build
+
+Requires Visual Studio 2022 or 2026 with the C++ desktop workload. The EuroScope plugin header and import library are already in [ESFlightStripBay/sdk](ESFlightStripBay/sdk).
+
+Open [ESFlightStripBay.sln](ESFlightStripBay.sln), choose **Release** and **Win32**, and build. Do not build x64: EuroScope will not load it.
+
+## Tests
+
+`tests\build.ps1` builds these into `tests\bin`. None of them needs EuroScope.
+
+| Program | Purpose |
+|---|---|
+| `unit_tests` | Checks how strips move, what their boxes show, the layout, commands and settings |
+| `window_tests [folder]` | Uses the windows with a mouse, keyboard, finger and pen, and measures the drawing time |
+| `render <folder>` | Saves pictures of every board, size and look |
+| `adapter\run <dll> [folder]` | Runs the finished plugin in a stand-in for EuroScope |

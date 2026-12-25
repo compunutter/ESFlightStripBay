@@ -1,0 +1,165 @@
+#pragma once
+
+#include "Painter.hpp"
+#include "Picker.hpp"
+
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ESFlightStripBay
+{
+
+// Where the window is. Apart from it is a window of its own, for a second screen.
+enum class Dock { Free, Left, Right, Bottom, Apart };
+
+struct WindowSettings
+{
+	Position position = Position::Tower;
+	bool automatic = true;		// the position follows the login
+	Size size = Size::Medium;
+	bool paper = false;
+	Dock dock = Dock::Free;
+	bool shown = true;
+	bool collapsed = false;
+	bool maximized = false;		// only when it is apart
+	RECT place = { 60, 60, 1160, 660 };		// within EuroScope's window
+	RECT apart = { 100, 100, 1300, 860 };	// on the desktop
+	int extent = 360;			// when docked
+	int opacity = 100;
+	std::set<BayId> folded;
+};
+
+struct OnlineController
+{
+	std::string callsign;
+	std::string id;
+	std::string frequency;
+};
+
+class BayWindow;
+BayId InfoBay(Position position);		// where new information strips go
+
+// What the windows need from the plugin.
+class BayHost
+{
+public:
+	virtual Desk& Strips() = 0;
+	virtual std::string Qnh() = 0;
+	virtual std::string Hint() = 0;			// why there are no strips
+	virtual RECT RadarArea() = 0;			// in client coordinates of the main window
+	virtual std::string Selected() = 0;
+	virtual void Select(const std::string& callsign) = 0;
+	virtual std::vector<OnlineController> Controllers() = 0;
+	virtual void Pass(const std::string& callsign, const std::string& controller) = 0;	// the strip, not the aircraft
+	virtual std::string AirportChoice() = 0;	// empty when they follow the login
+	virtual void ChooseAirports(const std::string& airports) = 0;
+	virtual void StripsChanged() = 0;
+	virtual void SettingsChanged() = 0;
+	virtual void NewWindow(BayWindow& beside) = 0;
+	virtual void RemoveWindow(BayWindow& window) = 0;	// not before the call returns
+	virtual bool IsOnly(const BayWindow& window) = 0;
+
+protected:
+	~BayHost() = default;
+};
+
+class BayWindow
+{
+public:
+	enum class Source { Mouse, Touch, Pen, Eraser };
+
+	BayWindow(int number, HWND owner, const WindowSettings& settings, BayHost& host, Painter& painter);
+	~BayWindow();
+	BayWindow(const BayWindow&) = delete;
+	BayWindow& operator=(const BayWindow&) = delete;
+
+	int Number() const { return m_Number; }
+	HWND Window() const { return m_Window; }
+	const WindowSettings& Settings() const { return m_Settings; }
+	Picker& Popup() { return m_Picker; }
+
+	void Redraw() const;
+	void Show(bool show);
+	void Reset();
+	void SetPosition(Position position, bool automatic);
+	void SetSize(Size size);
+	void SetPaper(bool paper);
+	void SetDock(Dock dock);
+	void SetCollapsed(bool collapsed);
+	void SetOpacity(int percent);
+	void SetWriting(bool writing);
+	bool Writing() const { return m_Writing; }
+	void Fit() { if (m_Settings.dock != Dock::Apart) Place(); }	// EuroScope's own window has changed
+
+	// Does what needs to be asked for first, such as who to hand off to, and then the action.
+	void Do(const std::string& id, Action action);
+	void OpenStripMenu(const std::string& id, POINT screen);
+	void AskForNote(const std::string& id, POINT screen);
+	void AskForStrip();
+
+	// All input comes together here, in client coordinates.
+	void Down(POINT point, Source source, bool menu);
+	void Track(POINT point);
+	void Up(POINT point);
+	void Abort();
+	const View& Layout();
+
+private:
+	enum class Mode { None, Pressed, Drag, Ink, Erase, Scroll };
+
+	static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+	static void CALLBACK OwnerMoved(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
+	LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
+	bool HandlePointer(UINT message, WPARAM wParam, LPARAM lParam);
+	LRESULT HitTest(POINT point);
+	void Create();
+	void Place();
+	void KeepPlace();
+	void Paint(HDC dc);
+	void Hover(POINT point);
+	void Scroll(BayId bay, int pixels);
+	void Erase(POINT point);
+	void AddPoint(POINT point);
+
+	void ClickBar(const BarItem& item, POINT point);
+	void ClickBox(const std::string& id, BoxId box, POINT point);
+	void Ask(POINT screen, const PickerContent& content, const Picker::Chosen& chosen);
+	void AskForLevel(const std::string& id, POINT screen);
+	void AskForHeading(const std::string& id, POINT screen);
+	void AskForSpeed(const std::string& id, POINT screen);
+	void AskForSquawk(const std::string& id, POINT screen);
+	void AskForRunway(const std::string& id, POINT screen);
+	void AskForController(const std::string& title, POINT screen, const Picker::Chosen& chosen, bool release);
+	void AskForInfo(const std::string& id, POINT screen);
+	void OpenWindowMenu(POINT screen);
+	void OpenBayMenu(BayId bay, POINT screen);
+	POINT ToScreen(POINT point) const;
+	POINT Middle() const;
+	void Done();	// something has changed
+
+	BayHost& m_Host;
+	Painter& m_Painter;
+	Picker m_Picker;
+	const int m_Number;
+	const HWND m_Owner;
+	HWND m_Window = nullptr;
+	WindowSettings m_Settings;
+	std::map<BayId, int> m_Scroll;
+	View m_View;
+	bool m_Writing = false;
+	bool m_Placing = false;
+
+	Mode m_Mode = Mode::None;
+	Source m_Source = Source::Mouse;
+	bool m_Menu = false;		// pressed with the right button, or the one on the pen
+	bool m_Mouse = false;		// holds the capture
+	POINT m_Start = { 0, 0 }, m_Last = { 0, 0 };
+	std::string m_Id;			// what was pressed
+	BoxId m_Box = BoxId::None;
+	BayId m_Bay = BayId::Hidden;
+	bool m_Header = false;
+	BarItem m_Item = { BarId::None, 0, std::string(), false, { 0, 0, 0, 0 } };
+};
+
+} // namespace ESFlightStripBay

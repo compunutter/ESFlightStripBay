@@ -1,0 +1,609 @@
+// Tests of the strip bay windows with the mouse, the keyboard, a finger and a pen. The windows
+// are real but hidden, so nothing appears on the screen: window_tests.exe [folder for pictures]
+
+#include "sample.hpp"
+#include "../ESFlightStripBay/BayWindow.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <objidl.h>
+namespace Gdiplus
+{
+using std::max;
+using std::min;
+}
+#include <gdiplus.h>
+
+using namespace ESFlightStripBay;
+
+namespace
+{
+
+int g_Failures = 0;
+int g_Checks = 0;
+
+#define CHECK(condition) \
+	do { ++g_Checks; if (!(condition)) { ++g_Failures; std::printf("%s:%d: %s\n", __FILE__, __LINE__, #condition); } } while (false)
+
+struct Recorder : Controls
+{
+	std::vector<std::string> calls;
+
+	void SetGroundState(const std::string& c, GroundState state) override { calls.push_back(c + " ground " + std::to_string(static_cast<int>(state))); }
+	void SetClearance(const std::string& c, bool cleared) override { calls.push_back(c + (cleared ? " clear" : " unclear")); }
+	void SetLevel(const std::string& c, int feet) override { calls.push_back(c + " level " + std::to_string(feet)); }
+	void SetHeading(const std::string& c, int degrees) override { calls.push_back(c + " heading " + std::to_string(degrees)); }
+	void SetSpeed(const std::string& c, int knots) override { calls.push_back(c + " speed " + std::to_string(knots)); }
+	void SetSquawk(const std::string& c, const std::string& code) override { calls.push_back(c + " squawk " + code); }
+	void SetDirect(const std::string& c, const std::string& fix) override { calls.push_back(c + " direct " + fix); }
+	void Assume(const std::string& c) override { calls.push_back(c + " assume"); }
+	void Refuse(const std::string& c) override { calls.push_back(c + " refuse"); }
+	void Release(const std::string& c) override { calls.push_back(c + " release"); }
+	void Handoff(const std::string& c, const std::string& to) override { calls.push_back(c + " handoff " + to); }
+	bool Last(const std::string& call) const { return !calls.empty() && calls.back() == call; }
+};
+
+struct Host : BayHost
+{
+	Recorder euroscope;
+	Desk desk{ euroscope };
+	std::string selected, passed, airports;
+	std::vector<OnlineController> online = { { "MAN_E_CTR", "MTR", "134.430" }, { "MAN_W_CTR", "MWL", "128.050" }, { "EGCC_ATIS", "ATI", "128.180" } };
+	int saved = 0, created = 0, removed = 0;
+	RECT radar = { 0, 40, 1400, 860 };
+
+	Desk& Strips() override { return desk; }
+	std::string Qnh() override { return "Q1013"; }
+	std::string Hint() override { return "Not connected"; }
+	RECT RadarArea() override { return radar; }
+	std::string Selected() override { return selected; }
+	void Select(const std::string& callsign) override { selected = callsign; }
+	std::vector<OnlineController> Controllers() override { return online; }
+	void Pass(const std::string& callsign, const std::string& controller) override { passed = callsign + ">" + controller; }
+	std::string AirportChoice() override { return airports; }
+	void ChooseAirports(const std::string& text) override { airports = text; }
+	void StripsChanged() override {}
+	void SettingsChanged() override { ++saved; }
+	void NewWindow(BayWindow&) override { ++created; }
+	void RemoveWindow(BayWindow&) override { ++removed; }
+	bool IsOnly(const BayWindow&) override { return false; }
+};
+
+bool SavePng(HBITMAP bitmap, const std::string& path)
+{
+	const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
+	Gdiplus::Bitmap image(bitmap, nullptr);
+	return image.Save(std::wstring(path.begin(), path.end()).c_str(), &png, nullptr) == Gdiplus::Ok;
+}
+
+std::string g_Folder;
+
+void Picture(HWND window, const char* name)
+{
+	RECT client;
+	GetClientRect(window, &client);
+	const HDC screen = GetDC(nullptr);
+	const HDC dc = CreateCompatibleDC(screen);
+	const HBITMAP bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
+	const HGDIOBJ old = SelectObject(dc, bitmap);
+	SendMessageA(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+	SelectObject(dc, old);
+	if (!g_Folder.empty() && name != nullptr)
+		CHECK(SavePng(bitmap, g_Folder + "\\" + name));
+	DeleteObject(bitmap);
+	DeleteDC(dc);
+	ReleaseDC(nullptr, screen);
+}
+
+struct Stage
+{
+	Host host;
+	Painter painter;
+	HWND owner;
+	std::unique_ptr<BayWindow> window;
+
+	explicit Stage(Position position, Size size = Size::Medium)
+	{
+		owner = CreateWindowExA(0, "STATIC", "EuroScope stand-in", WS_POPUP, 0, 0, 1400, 900, nullptr, nullptr, nullptr, nullptr);
+		if (position == Position::Area)
+			Sample::FillSector(host.desk);
+		else
+			Sample::Fill(host.desk);
+		WindowSettings settings;
+		settings.position = position;
+		settings.size = size;
+		settings.shown = false;
+		settings.place = size == Size::Large ? RECT{ 10, 10, 1390, 890 } : RECT{ 20, 60, 1220, 700 };
+		window = std::make_unique<BayWindow>(1, owner, settings, host, painter);
+		host.saved = 0;
+	}
+
+	~Stage()
+	{
+		window.reset();
+		if (IsWindow(owner))
+			DestroyWindow(owner);
+	}
+
+	Position At() const { return window->Settings().position; }
+	const Strip* Get(const std::string& id) const { return host.desk.FindStrip(At(), id); }
+	BayId Bay(const std::string& id) const { return Get(id) == nullptr ? BayId::Hidden : Get(id)->bay; }
+
+	POINT Box(const std::string& id, BoxId box)
+	{
+		const StripArea* const strip = window->Layout().scene.Find(id);
+		if (strip != nullptr)
+			for (const BoxArea& area : strip->boxes)
+				if (area.id == box)
+					return { (area.area.left + area.area.right) / 2, (area.area.top + area.area.bottom) / 2 };
+		std::printf("no such box on %s\n", id.c_str());
+		++g_Failures;
+		return { -1, -1 };
+	}
+
+	void Mouse(UINT message, POINT point) { SendMessageA(window->Window(), message, 0, MAKELPARAM(point.x, point.y)); }
+	void Click(POINT point) { Mouse(WM_LBUTTONDOWN, point); Mouse(WM_LBUTTONUP, point); }
+	void Menu(POINT point) { Mouse(WM_RBUTTONDOWN, point); Mouse(WM_RBUTTONUP, point); }
+	void Drag(POINT from, POINT to)
+	{
+		Mouse(WM_LBUTTONDOWN, from);
+		for (int i = 1; i <= 5; ++i)
+			Mouse(WM_MOUSEMOVE, { from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5 });
+		Mouse(WM_LBUTTONUP, to);
+	}
+
+	void Bar(BarId id, int value = 0)
+	{
+		for (const BarItem& item : std::vector<BarItem>(window->Layout().frame.items))
+		{
+			if (item.id == id && item.value == value)
+			{
+				Click({ (item.area.left + item.area.right) / 2, (item.area.top + item.area.bottom) / 2 });
+				return;
+			}
+		}
+		std::printf("no such button %d\n", static_cast<int>(id));
+		++g_Failures;
+	}
+
+	bool Pick(const std::string& value)
+	{
+		Picker& picker = window->Popup();
+		RECT area;
+		if (!picker.IsOpen() || !picker.Find(value, area))
+			return false;
+		SendMessageA(picker.Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+		return true;
+	}
+
+	// Through a message loop like EuroScope's, which would send letters to its command line.
+	int stolen = 0;
+	void Type(const std::string& text)
+	{
+		for (const char c : text)
+		{
+			const SHORT key = VkKeyScanA(c);
+			PostMessageA(window->Popup().Window(), WM_KEYDOWN, c == '\r' ? VK_RETURN : c == '\b' ? VK_BACK : LOBYTE(key), 1);
+			MSG message;
+			while (PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE))
+			{
+				if (message.message == WM_KEYDOWN || message.message == WM_CHAR)
+				{
+					++stolen;
+					continue;
+				}
+				TranslateMessage(&message);
+				DispatchMessageA(&message);
+			}
+		}
+	}
+};
+
+void TestMouse()
+{
+	Stage s(Position::Ground);
+	s.Click(s.Box("EZY73KM", BoxId::Next));
+	CHECK(s.host.euroscope.Last("EZY73KM clear") && s.Bay("EZY73KM") == BayId::Cleared);
+	s.Click(s.Box("EZY39PB", BoxId::Callsign));
+	CHECK(s.host.selected == "EZY39PB" && !s.window->Popup().IsOpen());
+
+	// A strip goes where it is dropped. A drag that ends outside changes nothing.
+	const POINT target = s.Box("LOG5WF", BoxId::Callsign);
+	s.Drag(s.Box("RYR6EK", BoxId::Callsign), { target.x, target.y + 15 });
+	CHECK(s.Bay("RYR6EK") == BayId::TaxiOut && s.host.desk.At(Position::Ground).In(BayId::TaxiOut).front() == "RYR6EK");
+	CHECK(s.host.euroscope.Last("RYR6EK ground 3"));
+	const std::size_t calls = s.host.euroscope.calls.size();
+	s.Drag(s.Box("RYR6EK", BoxId::Callsign), { 200, -80 });
+	CHECK(s.Bay("RYR6EK") == BayId::TaxiOut && s.host.euroscope.calls.size() == calls);
+	s.Mouse(WM_LBUTTONDOWN, s.Box("RYR6EK", BoxId::Callsign));
+	s.Mouse(WM_MOUSEMOVE, { 300, 100 });
+	SendMessageA(s.window->Window(), WM_CAPTURECHANGED, 0, 0);
+	s.Mouse(WM_LBUTTONUP, { 300, 100 });
+	CHECK(s.Bay("RYR6EK") == BayId::TaxiOut);
+
+	// The menu.
+	s.Menu(s.Box("EXS41G", BoxId::Callsign));
+	CHECK(s.window->Popup().IsOpen() && s.window->Popup().Content().title.compare(0, 6, "EXS41G") == 0);
+	Picture(s.window->Popup().Window(), "menu-strip.png");
+	CHECK(s.Pick("cock") && s.Get("EXS41G")->cocked && !s.window->Popup().IsOpen());
+	s.Menu(s.Box("EXS41G", BoxId::Callsign));
+	CHECK(s.Pick("bay:" + std::to_string(static_cast<int>(BayId::TaxiOut))) && s.Bay("EXS41G") == BayId::TaxiOut);
+	s.Menu(s.Box("EXS41G", BoxId::Callsign));
+	CHECK(s.Pick("do:" + std::to_string(static_cast<int>(Action::Remove))) && s.Bay("EXS41G") == BayId::Hidden);
+	s.Bar(BarId::Recover);
+	CHECK(s.Bay("EXS41G") == BayId::TaxiOut || s.Bay("EXS41G") == BayId::Cleared);
+
+	// Pass a strip on, with a name that is typed.
+	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
+	CHECK(s.Pick("pass") && s.window->Popup().IsOpen());
+	s.Type("man-w\r");
+	CHECK(s.host.passed == "EZY39PB>MAN_W_CTR" && s.stolen == 0 && !s.window->Popup().IsOpen());
+
+	// A click elsewhere closes a menu and does no more than that click.
+	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
+	s.Click(s.Box("LOG5WF", BoxId::Callsign));
+	CHECK(!s.window->Popup().IsOpen() && s.host.selected == "LOG5WF");
+}
+
+void TestValues()
+{
+	Stage s(Position::Approach);
+	s.Click(s.Box("QTR27", BoxId::Cleared));
+	Picture(s.window->Popup().Window(), "picker-level.png");
+	CHECK(s.Pick("A40") && s.host.euroscope.Last("QTR27 level 4000"));
+	s.Click(s.Box("QTR27", BoxId::Cleared));
+	s.Type("fl75\r");
+	CHECK(s.host.euroscope.Last("QTR27 level 7500") && s.stolen == 0);
+	s.Click(s.Box("QTR27", BoxId::Cleared));
+	s.Type("xyz\r");
+	CHECK(s.host.euroscope.Last("QTR27 level 7500") && !s.window->Popup().IsOpen());
+	s.Click(s.Box("QTR27", BoxId::Heading));
+	Picture(s.window->Popup().Window(), "picker-heading.png");
+	s.Type("2455\b\r");
+	CHECK(s.host.euroscope.Last("QTR27 heading 245"));
+	s.Click(s.Box("QTR27", BoxId::Heading));
+	s.Type("mirsi\r");
+	CHECK(s.host.euroscope.Last("QTR27 direct MIRSI"));
+	s.Click(s.Box("QTR27", BoxId::Heading));
+	s.Type("400\r");
+	CHECK(s.host.euroscope.Last("QTR27 direct MIRSI"));
+	s.Click(s.Box("QTR27", BoxId::Speed));
+	CHECK(s.Pick("210") && s.host.euroscope.Last("QTR27 speed 210"));
+	s.Menu(s.Box("QTR27", BoxId::Callsign));
+	CHECK(s.Pick("squawk"));
+	s.Type("4688\r");
+	CHECK(s.host.euroscope.Last("QTR27 speed 210"));
+	s.Menu(s.Box("QTR27", BoxId::Callsign));
+	CHECK(s.Pick("squawk"));
+	s.Type("4677\r");
+	CHECK(s.host.euroscope.Last("QTR27 squawk 4677"));
+	s.Click(s.Box("QTR27", BoxId::Runway));
+	CHECK(s.Pick("23L") && s.host.desk.MarksOf("QTR27").runway == "23L");
+	s.Click(s.Box("QTR27", BoxId::Runway));
+	CHECK(s.Pick("-") && s.host.desk.MarksOf("QTR27").runway.empty());
+	s.Menu(s.Box("QTR27", BoxId::Callsign));
+	CHECK(s.Pick("note"));
+	s.Type("speed 160 to 4\r");
+	CHECK(s.host.desk.MarksOf("QTR27").note == "speed 160 to 4");
+
+	// Escape changes nothing.
+	s.Click(s.Box("QTR27", BoxId::Cleared));
+	const std::size_t calls = s.host.euroscope.calls.size();
+	SendMessageA(s.window->Popup().Window(), WM_KEYDOWN, VK_ESCAPE, 1);
+	CHECK(!s.window->Popup().IsOpen() && s.host.euroscope.calls.size() == calls);
+}
+
+void TestHandoff()
+{
+	Stage s(Position::Approach);
+	s.Click(s.Box("WUK4PD", BoxId::Next));		// EuroScope knows who is next, and they are there
+	CHECK(s.host.euroscope.Last("WUK4PD handoff MAN_E_CTR") && !s.window->Popup().IsOpen());
+	s.host.online.erase(s.host.online.begin());
+	s.Click(s.Box("WUK4PD", BoxId::Next));
+	CHECK(s.window->Popup().IsOpen());
+	Picture(s.window->Popup().Window(), "picker-handoff.png");
+	CHECK(s.Pick("MAN_W_CTR") && s.host.euroscope.Last("WUK4PD handoff MAN_W_CTR"));
+	s.Click(s.Box("WUK4PD", BoxId::Next));
+	CHECK(s.Pick("release") && s.host.euroscope.Last("WUK4PD release"));
+	s.Click(s.Box("WUK4PD", BoxId::Next));
+	s.Type("nobody\r");
+	CHECK(s.host.euroscope.Last("WUK4PD release"));		// only to somebody who is there
+	s.Click(s.Box("EIN2AH", BoxId::Next));
+	CHECK(s.host.euroscope.Last("EIN2AH assume"));
+
+	Stage area(Position::Area);
+	area.Click(area.Box("RYR40XC", BoxId::NextSector));
+	CHECK(area.Pick("MAN_W_CTR") && area.host.euroscope.Last("RYR40XC handoff MAN_W_CTR"));
+	area.Click(area.Box("VIR3N", BoxId::Next));
+	CHECK(area.host.euroscope.Last("VIR3N assume"));
+}
+
+void TestPen()
+{
+	Stage s(Position::Tower, Size::Large);
+	const POINT middle = s.Box("RYR9ZT", BoxId::Distance);
+
+	// Writing leaves the strip where it is.
+	s.window->Down(middle, BayWindow::Source::Pen, false);
+	for (int i = 1; i < 12; ++i)
+		s.window->Track({ middle.x + i * 4, middle.y + (i % 2) * 6 });
+	s.window->Up({ middle.x + 48, middle.y });
+	CHECK(s.Get("RYR9ZT")->ink.size() == 1 && s.Bay("RYR9ZT") == BayId::Final && !s.window->Popup().IsOpen());
+	const Stroke& stroke = s.Get("RYR9ZT")->ink.front();
+	CHECK(stroke.size() >= 12 && std::all_of(stroke.begin(), stroke.end(), [](const InkPoint& point) { return point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1; }));
+
+	// A tap works like a click, and by its callsign the pen moves the strip.
+	const POINT runway = s.Box("RYR9ZT", BoxId::Runway);
+	s.window->Down(runway, BayWindow::Source::Pen, false);
+	s.window->Up(runway);
+	CHECK(s.window->Popup().IsOpen() && s.Get("RYR9ZT")->ink.size() == 1);
+	s.window->Popup().Close();
+	const POINT callsign = s.Box("KLM60N", BoxId::Callsign), designator = s.Box("DAL65", BoxId::Callsign);
+	s.window->Down(callsign, BayWindow::Source::Pen, false);
+	s.window->Track({ callsign.x, callsign.y - 40 });
+	s.window->Track({ designator.x, designator.y + 20 });
+	s.window->Up({ designator.x, designator.y + 20 });
+	CHECK(s.Bay("KLM60N") == BayId::Runway && s.Get("KLM60N")->ink.empty());
+	const POINT next = s.Box("DAL65", BoxId::Next);
+	s.window->Down(next, BayWindow::Source::Pen, false);
+	s.window->Up({ next.x + 2, next.y + 1 });
+	CHECK(s.host.desk.MarksOf("DAL65").takeOff);
+
+	// The other end erases, and the button on the pen opens the menu.
+	const POINT again = s.Box("RYR9ZT", BoxId::Distance);
+	s.window->Down({ again.x + 200, again.y }, BayWindow::Source::Eraser, false);
+	s.window->Up({ again.x + 200, again.y });
+	CHECK(s.Get("RYR9ZT")->ink.size() == 1);
+	s.window->Down({ again.x + 60, again.y }, BayWindow::Source::Eraser, false);
+	s.window->Track({ again.x + 20, again.y + 3 });
+	s.window->Up({ again.x, again.y });
+	CHECK(s.Get("RYR9ZT")->ink.empty());
+	s.window->Down(again, BayWindow::Source::Pen, true);
+	s.window->Up(again);
+	CHECK(s.window->Popup().IsOpen() && s.window->Popup().Content().title.compare(0, 6, "RYR9ZT") == 0);
+	s.window->Popup().Close();
+
+	// With WRITE on, the mouse does the same.
+	s.Bar(BarId::Write);
+	s.Drag(again, { again.x + 70, again.y + 4 });
+	CHECK(s.Get("RYR9ZT")->ink.size() == 1 && s.Bay("RYR9ZT") == BayId::Final);
+	s.Menu(s.Box("RYR9ZT", BoxId::Callsign));
+	CHECK(s.Pick("erase") && s.Get("RYR9ZT")->ink.empty());
+	s.Bar(BarId::Write);
+	s.Drag(again, { again.x + 70, again.y + 4 });
+	CHECK(s.Get("RYR9ZT")->ink.empty());
+}
+
+void TestTouch()
+{
+	Stage s(Position::Tower, Size::Large);
+	const POINT strip = s.Box("RYR9ZT", BoxId::Distance);
+	s.window->Down(strip, BayWindow::Source::Touch, false);
+	s.window->Track({ strip.x + 6, strip.y - 5 });		// a finger is never quite still
+	SendMessageA(s.window->Window(), WM_TIMER, 1, 0);
+	CHECK(s.window->Popup().IsOpen());
+	s.window->Up(strip);
+	CHECK(s.window->Popup().IsOpen() && s.Bay("RYR9ZT") == BayId::Final);
+	s.window->Popup().Close();
+	s.window->Down(strip, BayWindow::Source::Touch, false);
+	s.window->Track({ strip.x, strip.y + 60 });
+	SendMessageA(s.window->Window(), WM_TIMER, 1, 0);	// too late, it is being moved
+	CHECK(!s.window->Popup().IsOpen());
+	const POINT hold = s.Box("EIN20P", BoxId::Callsign);
+	s.window->Up(hold);
+	CHECK(s.Bay("RYR9ZT") == BayId::Holding);
+
+	// Text without a keyboard.
+	s.Bar(BarId::NewStrip);
+	Picture(s.window->Popup().Window(), "picker-new-strip.png");
+	for (const char* key : { "G", "A", "B", "C", "D", " ", "P", "A", "2", "9", "\b", "8" })
+		CHECK(s.Pick(std::string("key:") + key));
+	CHECK(s.window->Popup().Typed() == "GABCD PA28");
+	CHECK(s.Pick("key:\r") && s.Bay("GABCD") == BayId::Circuit && s.host.desk.Find("GABCD")->type == "PA28");
+}
+
+void TestInformation()
+{
+	Stage s(Position::Tower);
+	s.Bar(BarId::Info);
+	Picture(s.window->Popup().Window(), "picker-information.png");
+	CHECK(s.Pick("preset:0"));
+	const std::vector<std::string> runway = s.host.desk.At(Position::Tower).In(BayId::Runway);
+	const Strip* const strip = s.Get(runway.back());
+	CHECK(strip->info && strip->text == "RUNWAY BLOCKED" && strip->colour == InfoColour::Red);
+	const RECT area = s.window->Layout().scene.Find(strip->id)->area;
+	s.Click({ area.left + 30, area.top + 10 });
+	s.Type("birds\r");
+	CHECK(s.Get(runway.back())->text == "birds" && s.Get(runway.back())->colour == InfoColour::Red);
+	s.Click({ area.left + 30, area.top + 10 });
+	CHECK(s.Pick("colour:1") && s.Get(runway.back())->text == "birds" && s.Get(runway.back())->colour == InfoColour::Orange);
+	s.Click({ area.left + 30, area.top + 10 });
+	CHECK(s.Pick("remove") && s.Get(runway.back()) == nullptr);
+}
+
+void TestWindow()
+{
+	Stage s(Position::Tower);
+	const HWND window = s.window->Window();
+	const auto area = [&] { RECT r; GetWindowRect(s.window->Window(), &r); MapWindowPoints(nullptr, s.owner, reinterpret_cast<POINT*>(&r), 2); return r; };
+	const auto is = [&](LONG left, LONG top, LONG right, LONG bottom) { const RECT r = area(); return r.left == left && r.top == top && r.right == right && r.bottom == bottom; };
+	CHECK(is(20, 60, 1220, 700) && GetWindow(window, GW_OWNER) == s.owner && !IsWindowVisible(window));
+
+	s.Bar(BarId::Tab, static_cast<int>(Position::Ground));
+	CHECK(s.At() == Position::Ground && !s.window->Settings().automatic && s.host.saved > 0);
+	s.Bar(BarId::Collapse);
+	CHECK(s.window->Settings().collapsed && area().bottom - area().top == BarHeight(Size::Medium) && s.window->Layout().scene.bays.empty());
+	s.Bar(BarId::Tab, static_cast<int>(Position::Ground));
+	CHECK(!s.window->Settings().collapsed && is(20, 60, 1220, 700));
+
+	// Docked, it keeps to the radar and leaves the tool bar and the command line alone.
+	s.window->SetDock(Dock::Left);
+	CHECK(is(0, 40, 360, 860));
+	s.window->SetDock(Dock::Right);
+	CHECK(is(1040, 40, 1400, 860));
+	s.window->SetDock(Dock::Bottom);
+	CHECK(is(0, 500, 1400, 860));
+	s.window->SetCollapsed(true);
+	CHECK(is(0, 860 - BarHeight(Size::Medium), 1400, 860));
+	s.window->SetCollapsed(false);
+	SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
+	MoveWindow(window, 0, 600, 1400, 260, FALSE);		// pulled at its edge
+	SendMessageA(window, WM_EXITSIZEMOVE, 0, 0);
+	CHECK(s.window->Settings().dock == Dock::Bottom && s.window->Settings().extent == 260 && is(0, 600, 1400, 860));
+	MoveWindow(window, 100, 300, 900, 260, FALSE);		// pulled away from the edge
+	SendMessageA(window, WM_EXITSIZEMOVE, 0, 0);
+	CHECK(s.window->Settings().dock == Dock::Free && is(100, 300, 1000, 560));
+
+	// EuroScope's window gets smaller and larger again.
+	s.host.radar = { 0, 40, 700, 460 };
+	MoveWindow(s.owner, 0, 0, 700, 500, FALSE);
+	s.window->SetSize(Size::Medium);
+	CHECK(area().right <= 700 && area().bottom <= 500);
+	s.host.radar = { 0, 40, 1400, 860 };
+	MoveWindow(s.owner, 0, 0, 1400, 900, FALSE);
+	s.window->SetSize(Size::Medium);
+	CHECK(is(100, 300, 1000, 560));
+
+	// What is grabbed where.
+	const auto hit = [&](LONG x, LONG y) { POINT p = { x, y }; ClientToScreen(s.window->Window(), &p); return SendMessageA(s.window->Window(), WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)); };
+	CHECK(hit(1, 1) == HTTOPLEFT && hit(898, 100) == HTRIGHT && hit(400, 258) == HTBOTTOM && hit(400, 12) == HTCAPTION && hit(400, 120) == HTCLIENT && hit(20, 12) == HTCLIENT);
+
+	// Folding and scrolling.
+	s.window->Reset();
+	s.window->Show(false);
+	const auto bay = [&](BayId id) { for (const BayArea& each : s.window->Layout().scene.bays) if (each.bay->id == id) return each; return BayArea(); };
+	s.window->SetPosition(Position::Tower, false);
+	RECT header = bay(BayId::Final).header;
+	s.Click({ header.left + 60, header.top + 5 });
+	CHECK(bay(BayId::Final).folded && s.window->Settings().folded.count(BayId::Final) == 1);
+	header = bay(BayId::Final).header;
+	s.Click({ header.left + 60, header.top + 5 });
+	CHECK(!bay(BayId::Final).folded);
+
+	// Of its own, for a second screen.
+	s.window->SetDock(Dock::Apart);
+	CHECK(s.window->Window() != nullptr && GetWindow(s.window->Window(), GW_OWNER) == nullptr && !IsWindowVisible(s.window->Window()));
+	CHECK((GetWindowLongA(s.window->Window(), GWL_STYLE) & WS_CAPTION) == WS_CAPTION);
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-window.png");
+	CHECK(s.Pick("size:2") && s.window->Settings().size == Size::Large);
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("paper") && s.window->Settings().paper);
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("airports"));
+	s.window->Popup().Close();
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("new") && s.host.created == 1);
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("remove") && s.host.removed == 1);
+	s.window->SetDock(Dock::Free);
+	CHECK(GetWindow(s.window->Window(), GW_OWNER) == s.owner);
+}
+
+void TestScroll()
+{
+	Stage s(Position::Tower);
+	s.window->SetDock(Dock::Bottom);
+	SendMessageA(s.window->Window(), WM_EXITSIZEMOVE, 0, 0);
+	std::vector<Flight> many;
+	for (int i = 0; i < 20; ++i)
+		many.push_back(Sample::Out(("EZY" + std::to_string(100 + i)).c_str(), "A320", 'M', "LFPG", "LISTO2S", "8", "7634", "1220", 33000, GroundState::Taxi, true));
+	s.host.desk.Update(many, Sample::At(12, 31, 0));
+	const auto bay = [&] { for (const BayArea& each : s.window->Layout().scene.bays) if (each.bay->id == BayId::TowerTaxi) return each; return BayArea(); };
+	const BayArea before = bay();
+	CHECK(before.content > before.body.bottom - before.body.top && before.scroll == 0);
+	Picture(s.window->Window(), "tower-docked.png");
+	POINT inside = { before.body.left + 50, (before.body.top + before.body.bottom) / 2 };
+	ClientToScreen(s.window->Window(), &inside);
+	const auto wheel = [&](int notches) { SendMessageA(s.window->Window(), WM_MOUSEWHEEL, MAKEWPARAM(0, notches * WHEEL_DELTA), MAKELPARAM(inside.x, inside.y)); };
+	wheel(-1);
+	CHECK(bay().scroll == 0);		// the first is at the bottom, and there is nothing below it
+	wheel(2);
+	CHECK(bay().scroll > 0);
+	wheel(100);
+	const int most = bay().scroll;
+	CHECK(bay().strips.back().area.top >= bay().body.top && most < bay().content);
+	wheel(-100);
+	CHECK(bay().scroll == 0);
+
+	// Held at the edge while it is dragged, the bay scrolls by itself.
+	const POINT first = s.Box("EZY100", BoxId::Callsign);
+	s.Mouse(WM_LBUTTONDOWN, first);
+	s.Mouse(WM_MOUSEMOVE, { first.x, first.y - 30 });
+	s.Mouse(WM_MOUSEMOVE, { first.x, before.body.top + 5 });
+	for (int i = 0; i < 400; ++i)
+		SendMessageA(s.window->Window(), WM_TIMER, 2, 0);
+	CHECK(bay().scroll == most);
+	s.Mouse(WM_LBUTTONUP, { first.x, before.body.top + 5 });
+	const std::vector<std::string>& order = s.host.desk.At(Position::Tower).In(BayId::TowerTaxi);
+	CHECK(order.size() == 20 && (order[18] == "EZY100" || order[19] == "EZY100"));
+}
+
+void TestEnd()
+{
+	// EuroScope's window goes first, with everything in it.
+	Stage s(Position::Tower);
+	s.Menu(s.Box("RYR9ZT", BoxId::Callsign));
+	CHECK(s.window->Popup().IsOpen());
+	DestroyWindow(s.owner);
+	CHECK(s.window->Window() == nullptr && !s.window->Popup().IsOpen());
+	s.window->Redraw();
+	s.window->Show(true);
+	s.window->SetSize(Size::Large);
+	s.window.reset();
+	WNDCLASSEXA info = { sizeof(info) };
+	CHECK(!GetClassInfoExA(GetModuleHandleA(nullptr), "ESFlightStripBayWindow", &info) && !GetClassInfoExA(GetModuleHandleA(nullptr), "ESFlightStripBayPicker", &info));
+}
+
+void TestLeaks()
+{
+	Stage s(Position::Tower);
+	const auto time = [&](const char* what, const std::function<void()>& work)
+	{
+		LARGE_INTEGER from, to, frequency;
+		QueryPerformanceFrequency(&frequency);
+		QueryPerformanceCounter(&from);
+		for (int i = 0; i < 100; ++i)
+			work();
+		QueryPerformanceCounter(&to);
+		std::printf("%-22s %6.2f ms\n", what, static_cast<double>(to.QuadPart - from.QuadPart) * 10.0 / frequency.QuadPart);
+	};
+	time("arrange", [&] { s.window->Layout(); });
+	time("draw", [&] { Picture(s.window->Window(), nullptr); });
+	time("open and close a menu", [&] { s.window->OpenStripMenu("RYR9ZT", { 100, 100 }); s.window->Popup().Close(); });
+	const auto round = [&]
+	{
+		Picture(s.window->Window(), nullptr);
+		s.Menu(s.Box("RYR9ZT", BoxId::Callsign));
+		Picture(s.window->Popup().Window(), nullptr);
+		s.window->Popup().Close();
+	};
+	round();
+	const DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), user = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+	for (int i = 0; i < 200; ++i)
+		round();
+	CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= gdi + 2 && GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) <= user + 2);
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	if (argc > 1)
+		g_Folder = argv[1];
+	TestMouse();
+	TestValues();
+	TestHandoff();
+	TestPen();
+	TestTouch();
+	TestInformation();
+	TestWindow();
+	TestScroll();
+	TestEnd();
+	TestLeaks();
+	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
+	return g_Failures == 0 ? 0 : 1;
+}

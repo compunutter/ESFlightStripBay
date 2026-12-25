@@ -1,0 +1,106 @@
+#include "Bays.hpp"
+
+namespace ESFlightStripBay
+{
+namespace
+{
+
+const std::vector<Bay> kGround =
+{
+	{ BayId::Pending, "PENDING DEPARTURES", "PEND", 0, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Cleared, "CLEARED", "CLRD", 0, 4, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::StartPush, "START / PUSH", "PUSH", 1, 4, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::TaxiOut, "TAXI OUT", "TAXI", 1, 5, true, Order::Queue, Grouping::None, 4 },
+	{ BayId::Arrivals, "ARRIVALS", "ARR", 2, 3, true, Order::Time, Grouping::None, 1 },
+	{ BayId::TaxiIn, "TAXI IN", "IN", 2, 3, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::WithTower, "WITH TOWER", "TWR", 2, 3, true, Order::Queue, Grouping::None, 5 },
+};
+
+// Arrivals come down onto the runway and departures wait below it, so the middle column reads
+// like the real board: whatever touches the runway designator is next.
+const std::vector<Bay> kTower =
+{
+	{ BayId::TowerPending, "START / PUSH", "PUSH", 0, 3, true, Order::Queue, Grouping::None, 1 },
+	{ BayId::TowerTaxi, "TAXI OUT", "TAXI", 0, 5, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::Final, "FINAL", "FINAL", 1, 4, true, Order::Time, Grouping::None, 2 },
+	{ BayId::Runway, "RUNWAY", "RWY", 1, 3, false, Order::Queue, Grouping::Runway, 4 },
+	{ BayId::Holding, "HOLDING POINT", "HOLD", 1, 4, false, Order::Queue, Grouping::None, 3 },
+	{ BayId::Inbound, "INBOUND", "INB", 2, 3, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Circuit, "CIRCUIT / VFR", "CCT", 2, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::Airborne, "AIRBORNE", "AIR", 2, 2, true, Order::Queue, Grouping::None, 5 },
+	{ BayId::Vacated, "VACATED", "VAC", 2, 2, true, Order::Queue, Grouping::None, 5 },
+};
+
+const std::vector<Bay> kApproach =
+{
+	{ BayId::PendingArrivals, "PENDING ARRIVALS", "PEND", 0, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Stack, "HOLD", "HOLD", 0, 4, true, Order::Level, Grouping::None, 2 },
+	{ BayId::ActiveArrivals, "ACTIVE ARRIVALS", "ARR", 1, 5, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::FinalApproach, "FINAL", "FINAL", 1, 4, true, Order::Time, Grouping::None, 3 },
+	{ BayId::PendingDepartures, "PENDING DEPARTURES", "DEP", 2, 3, true, Order::Queue, Grouping::None, 1 },
+	{ BayId::ActiveDepartures, "ACTIVE DEPARTURES", "ACT", 2, 3, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::Transits, "TRANSIT / VFR", "VFR", 2, 3, true, Order::Queue, Grouping::None, 1 },
+};
+
+const std::vector<Bay> kArea =
+{
+	{ BayId::Offered, "OFFERED", "OFFR", 0, 2, false, Order::Queue, Grouping::None, 1 },
+	{ BayId::AreaPending, "PENDING", "PEND", 0, 6, false, Order::Time, Grouping::None, 1 },
+	{ BayId::Accepted, "ACCEPTED", "ACC", 1, 1, false, Order::Time, Grouping::ExitFix, 2 },
+	{ BayId::AreaHold, "HOLD", "HOLD", 2, 4, true, Order::Level, Grouping::None, 2 },
+	{ BayId::Transferred, "TRANSFERRED", "XFER", 2, 4, false, Order::Queue, Grouping::None, 3 },
+};
+
+} // namespace
+
+const std::vector<Bay>& BaysOf(Position position)
+{
+	switch (position)
+	{
+	case Position::Ground: return kGround;
+	case Position::Tower: return kTower;
+	case Position::Approach: return kApproach;
+	default: return kArea;
+	}
+}
+
+const Bay* FindBay(Position position, BayId id)
+{
+	for (const Bay& bay : BaysOf(position))
+		if (bay.id == id)
+			return &bay;
+	return nullptr;
+}
+
+const char* NameOf(Position position)
+{
+	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA" };
+	return names[static_cast<int>(position)];
+}
+
+const char* TabOf(Position position)
+{
+	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA" };
+	return names[static_cast<int>(position)];
+}
+
+bool PositionFor(const std::string& login, Position& position)
+{
+	const std::size_t last = login.rfind('_');
+	if (last == std::string::npos)
+		return false;
+	const std::string suffix = login.substr(last + 1);
+	if (suffix == "DEL" || suffix == "GND")
+		position = Position::Ground;
+	else if (suffix == "TWR")
+		position = Position::Tower;
+	else if (suffix == "APP" || suffix == "DEP")
+		position = Position::Approach;
+	else if (suffix == "CTR" || suffix == "FSS")
+		position = Position::Area;
+	else
+		return false;
+	return true;
+}
+
+} // namespace ESFlightStripBay

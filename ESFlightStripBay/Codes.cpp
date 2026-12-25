@@ -1,0 +1,90 @@
+#include "Codes.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+
+namespace ESFlightStripBay
+{
+
+GroundState ParseGroundState(const std::string& text)
+{
+	if (text == "STUP" || text == "ST-UP")
+		return GroundState::StartUp;
+	if (text == "PUSH")
+		return GroundState::Push;
+	if (text == "TAXI")
+		return GroundState::Taxi;
+	if (text == "DEPA")
+		return GroundState::Depart;
+	if (text == "ARR")
+		return GroundState::Arrived;
+	if (text == "TAXIIN" || text == "TXIN")
+		return GroundState::TaxiIn;
+	if (text == "PARK")
+		return GroundState::Parked;
+	return GroundState::None;
+}
+
+const char* GroundCode(GroundState state)
+{
+	switch (state)
+	{
+	case GroundState::StartUp: return "STUP";
+	case GroundState::Push: return "PUSH";
+	case GroundState::Taxi: return "TAXI";
+	case GroundState::Depart: return "DEPA";
+	case GroundState::Arrived: return "ARR";
+	case GroundState::TaxiIn: return "TXIN";
+	case GroundState::Parked: return "PARK";
+	default: return "NSTS";
+	}
+}
+
+const char* ClearanceCode(bool cleared)
+{
+	return cleared ? "CLEA" : "NOTC";
+}
+
+std::string PressureIn(const std::string& metar)
+{
+	std::istringstream words(metar);
+	std::string word;
+	while (words >> word)
+	{
+		if (word == "RMK")
+			break;
+		if (word.size() == 5 && (word[0] == 'Q' || word[0] == 'A')
+			&& std::all_of(word.begin() + 1, word.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+			return word;
+	}
+	return std::string();
+}
+
+std::string AirportOf(const std::string& login)
+{
+	const std::size_t end = login.find('_');
+	if (end != 4 || !std::all_of(login.begin(), login.begin() + 4, [](unsigned char c) { return c >= 'A' && c <= 'Z'; }))
+		return std::string();
+	return login.substr(0, 4);
+}
+
+std::vector<std::string> AirportsIn(const std::string& text)
+{
+	std::vector<std::string> airports;
+	std::string word;
+	for (const char c : text + " ")
+	{
+		if (std::isalnum(static_cast<unsigned char>(c)))
+			word += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+		else if (!word.empty())
+		{
+			if (word.size() >= 2 && word.size() <= 4 && std::find(airports.begin(), airports.end(), word) == airports.end())
+				airports.push_back(word);
+			word.clear();
+		}
+	}
+	return airports;
+}
+
+} // namespace ESFlightStripBay

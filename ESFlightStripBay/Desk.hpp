@@ -1,0 +1,187 @@
+#pragma once
+
+#include "Bays.hpp"
+#include "Flight.hpp"
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ESFlightStripBay
+{
+
+// Everything a controller can do with a strip. Which of them apply is up to Desk::Actions.
+enum class Action
+{
+	None,
+	Clear, CancelClearance, Start, Push, Taxi, ToTower, TaxiIn, Park,
+	HoldingPoint, LineUp, TakeOff, CancelTakeOff, Land, TouchAndGo, CancelLanding, GoAround, Vacated, Airborne, ToRadar,
+	Assume, Refuse, ClearedApproach, CancelApproach, Hold, LeaveHold, Handoff, Release,
+	Remove
+};
+
+const char* ButtonText(Action action);	// a few letters
+const char* MenuText(Action action);
+
+// Handwriting, in fractions of the strip so that it fits any size.
+struct InkPoint
+{
+	float x, y;
+};
+typedef std::vector<InkPoint> Stroke;
+
+enum class InfoColour { Yellow, Orange, Red, White };
+
+// What a controller has written on a strip in effect, whichever board it is on.
+struct Marks
+{
+	bool linedUp = false;
+	bool takeOff = false;
+	bool land = false;
+	bool touchAndGo = false;
+	bool goAround = false;
+	bool grounded = false;			// has been seen on the ground before its departure
+	bool flown = false;				// has been seen in the air
+	std::string runway;				// chosen here instead of EuroScope's
+	std::string airborneAt, landedAt;
+	std::string note;
+	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
+};
+
+struct Strip
+{
+	std::string id;					// the callsign, or "#1" for an information strip
+	bool info = false;
+	std::string text;				// of an information strip
+	InfoColour colour = InfoColour::Yellow;
+
+	BayId bay = BayId::Hidden;
+	BayId automatic = BayId::Hidden;	// where the aircraft's state would put it
+	bool removed = false;			// by hand, until its state changes
+	bool cocked = false;			// pushed out sideways as a reminder
+	bool fresh = false;				// arrived by itself and not looked at yet
+	unsigned long long since = 0;	// when it was put where it is
+	std::vector<Stroke> ink;
+};
+
+struct Board
+{
+	std::map<std::string, Strip> strips;
+	std::map<BayId, std::vector<std::string>> bays;	// from the next to act to the last
+	std::set<BayId> sortedByHand;
+	std::vector<std::string> bin;	// removed by hand, the latest at the end
+
+	const std::vector<std::string>& In(BayId bay) const;
+};
+
+struct LastDeparture
+{
+	std::string callsign;
+	char wake = ' ';
+	unsigned long long ticks = 0;
+};
+
+// All strips of all positions. There is a board for each position and they are all kept up to
+// date, so changing between them or showing several, as in top-down cover, loses nothing.
+class Desk
+{
+public:
+	explicit Desk(Controls& controls);
+
+	// Airports are ICAO codes, or the start of one for a whole region.
+	void SetAirports(const std::vector<std::string>& airports);
+	const std::vector<std::string>& Airports() const { return m_Airports; }
+	void SetTransition(int feet) { m_Transition = feet; }
+	int Transition() const { return m_Transition; }
+	void SetRunways(const std::vector<ActiveRunway>& runways);
+	std::vector<std::string> RunwayNames() const;
+
+	bool Wants(const std::string& callsign, const std::string& origin, const std::string& destination, Control control) const;
+	void Update(const std::vector<Flight>& flights, const Clock& now);
+
+	const Board& At(Position position) const { return m_Boards[static_cast<int>(position)]; }
+	const Flight* Find(const std::string& callsign) const;
+	const Marks& MarksOf(const std::string& callsign) const;
+	const Strip* FindStrip(Position position, const std::string& id) const;
+	const Clock& Now() const { return m_Now; }
+	Kind KindOf(Position position, const Flight& flight) const;
+	std::string RunwayOf(Position position, const Flight& flight) const;
+	std::string GroupOf(Position position, BayId bay, const std::string& id) const;
+	std::vector<std::string> Groups(Position position, BayId bay) const;
+	const LastDeparture* LastFrom(const std::string& runway) const;
+
+	Action Next(Position position, const std::string& callsign) const;
+	std::vector<Action> Actions(Position position, const std::string& callsign) const;	// without the next one
+	void Perform(Position position, const std::string& callsign, Action action, const std::string& controller = std::string());
+
+	// Puts a strip before another one of the bay, or behind all of them. Moving it to a bay
+	// that stands for a ground state gives the aircraft that state.
+	void Move(Position position, const std::string& id, BayId bay, const std::string& before, const std::string& group = std::string());
+
+	void SetLevel(const std::string& callsign, int feet);
+	void SetHeading(const std::string& callsign, int degrees);
+	void SetSpeed(const std::string& callsign, int knots);
+	void SetSquawk(const std::string& callsign, const std::string& code);
+	void SetDirect(const std::string& callsign, const std::string& fix);
+	void SetRunway(const std::string& callsign, const std::string& runway);
+	void SetNote(const std::string& callsign, const std::string& note);
+
+	void Look(Position position, const std::string& id);
+	void Cock(Position position, const std::string& id);
+	void AddInk(Position position, const std::string& id, const Stroke& stroke);
+	bool EraseInk(Position position, const std::string& id, InkPoint at, float reachX, float reachY);
+	void ClearInk(Position position, const std::string& id);
+
+	// "GBZNN BE76 circuits" makes a strip for an aircraft without a flight plan. If EuroScope
+	// does know the callsign, its strip is brought onto this board instead.
+	bool Write(Position position, const std::string& text);
+	std::string AddInfo(Position position, BayId bay, const std::string& text, InfoColour colour);
+	void SetInfo(Position position, const std::string& id, const std::string& text, InfoColour colour);
+	void Bring(Position position, const std::string& callsign);	// sent by another controller
+	bool Recover(Position position);
+
+private:
+	// What EuroScope has been told but may not know yet, as it comes back from the server.
+	struct Asked
+	{
+		bool ground = false, clearance = false, level = false;
+		GroundState state = GroundState::None;
+		bool cleared = false;
+		int feet = 0;
+		unsigned long long until = 0;
+	};
+
+	Board& BoardOf(Position position) { return m_Boards[static_cast<int>(position)]; }
+	Strip* Get(Position position, const std::string& id);
+	bool IsHome(const std::string& airport) const;
+	BayId Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const;
+	void Place(Position position, const Flight& flight);
+	void PlaceAll(const Flight& flight);
+	void Settle(Position position, Strip& strip, const Flight& flight);
+	void Put(Position position, Strip& strip, BayId bay, const std::string& before);
+	void Take(Position position, const std::string& id);
+	void Sort(Position position);
+	double SortKey(Position position, const Bay& bay, const std::string& id) const;
+	void Drop(const std::string& callsign);
+	Asked& Ask(const std::string& callsign);
+	void Honour(Flight& flight);
+	void SetGround(Flight& flight, GroundState state);
+	void SetClearance(Flight& flight, bool cleared);
+	void TookOff(const Flight& flight, Marks& marks);
+
+	Controls& m_Controls;
+	Board m_Boards[kPositions];
+	std::map<std::string, Flight> m_Flights;
+	std::map<std::string, Marks> m_Marks;
+	std::map<std::string, Asked> m_Asked;
+	std::set<std::string> m_Pinned[kPositions];	// on the board whatever their state is
+	std::vector<std::string> m_Airports;
+	std::vector<ActiveRunway> m_Runways;
+	std::map<std::string, LastDeparture> m_LastDepartures;
+	Clock m_Now;
+	int m_Transition = 6000;
+	int m_NextInfo = 1;
+};
+
+} // namespace ESFlightStripBay

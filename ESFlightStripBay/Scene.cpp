@@ -1,0 +1,365 @@
+#include "Scene.hpp"
+
+#include <algorithm>
+
+namespace ESFlightStripBay
+{
+namespace
+{
+
+const int kMargin = 4;		// between a bay and its strips
+const int kDivider = 2;		// between bays
+const int kCocked = 14;		// how far a cocked strip sticks out
+
+const Metrics kMetrics[] =
+{
+	//strip hold gap head group col  %   two    call text small
+	{ 24, 2, 2, 18, 20, 270, 88, false, 14, 12, 10 },
+	{ 42, 3, 2, 20, 26, 320, 100, true, 17, 13, 11 },
+	{ 62, 4, 3, 28, 36, 430, 140, true, 24, 18, 15 },
+};
+
+std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note)
+{
+	const int width = area.right - area.left;
+	std::vector<Cell> fitting = cells;
+	for (Cell& cell : fitting)
+	{
+		// What somebody has written has to be seen.
+		if (cell.top != BoxId::Note || note == 0)
+			continue;
+		cell.rank = 1;
+		cell.width = std::max(cell.width, std::min(92, static_cast<int>(note) * 6 + 8));
+	}
+	const auto wide = [&](const Cell& cell) { return cell.width * metrics.percent / 100; };
+	const auto total = [&]
+	{
+		int sum = 0;
+		for (const Cell& cell : fitting)
+			sum += wide(cell);
+		return sum;
+	};
+	while (total() > width)
+	{
+		const auto worst = std::max_element(fitting.begin(), fitting.end(),
+			[](const Cell& left, const Cell& right) { return left.rank < right.rank; });
+		if (worst == fitting.end() || worst->rank == 0)
+			break;
+		fitting.erase(worst);
+	}
+
+	int stretch = 0;
+	for (const Cell& cell : fitting)
+		stretch += cell.stretch;
+	int spare = width - total();
+	std::vector<BoxArea> boxes;
+	int x = area.left;
+	for (std::size_t i = 0; i < fitting.size(); ++i)
+	{
+		const Cell& cell = fitting[i];
+		int right = x + wide(cell);
+		if (stretch > 0 && cell.stretch > 0)
+		{
+			const int more = spare * cell.stretch / stretch;
+			right += more;
+			spare -= more;
+			stretch -= cell.stretch;
+		}
+		if (i + 1 == fitting.size())
+			right = area.right;		// also when even the least does not fit
+		right = std::min<int>(right, area.right);
+		if (cell.bottom == BoxId::None || !metrics.twoLines)
+			boxes.push_back({ cell.top, { x, area.top, right, area.bottom } });
+		else
+		{
+			// The callsign is what is read from a distance.
+			const int height = area.bottom - area.top;
+			const int middle = area.top + (cell.top == BoxId::Callsign ? height * 58 / 100 : height / 2);
+			boxes.push_back({ cell.top, { x, area.top, right, middle } });
+			boxes.push_back({ cell.bottom, { x, middle, right, area.bottom } });
+		}
+		x = right;
+	}
+	return boxes;
+}
+
+} // namespace
+
+const Metrics& MetricsOf(Size size)
+{
+	return kMetrics[static_cast<int>(size)];
+}
+
+const BayArea* Scene::BayAt(POINT point) const
+{
+	for (const BayArea& bay : bays)
+		if (PtInRect(&bay.area, point))
+			return &bay;
+	return nullptr;
+}
+
+const StripArea* Scene::StripAt(POINT point) const
+{
+	const BayArea* const bay = BayAt(point);
+	if (bay == nullptr || !PtInRect(&bay->body, point))
+		return nullptr;
+	for (const StripArea& strip : bay->strips)
+		if (PtInRect(&strip.area, point))
+			return &strip;
+	return nullptr;
+}
+
+const StripArea* Scene::Find(const std::string& id) const
+{
+	for (const BayArea& bay : bays)
+		for (const StripArea& strip : bay.strips)
+			if (strip.id == id)
+				return &strip;
+	return nullptr;
+}
+
+BoxId BoxAt(const StripArea& strip, POINT point)
+{
+	for (const BoxArea& box : strip.boxes)
+		if (PtInRect(&box.area, point))
+			return box.id;
+	return BoxId::None;
+}
+
+std::vector<int> Share(int total, const std::vector<int>& weights, const std::vector<int>& needs)
+{
+	const std::size_t count = weights.size();
+	std::vector<int> sizes(count, 0);
+	std::vector<bool> fixed(count, false);
+	int wanted = 0;
+	for (const int need : needs)
+		wanted += need;
+	const bool enough = wanted <= total;
+
+	// With enough room those that need more than their share are served first, and otherwise
+	// those that need less. What remains is shared again, until it comes out even.
+	int left = total;
+	for (bool again = true; again;)
+	{
+		again = false;
+		int weight = 0;
+		for (std::size_t i = 0; i < count; ++i)
+			if (!fixed[i])
+				weight += weights[i];
+		const int pool = left;
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			if (fixed[i])
+				continue;
+			sizes[i] = weight > 0 ? static_cast<int>(static_cast<long long>(pool) * weights[i] / weight) : 0;
+			if (enough ? needs[i] > sizes[i] : needs[i] < sizes[i])
+			{
+				sizes[i] = needs[i];
+				fixed[i] = true;
+				left -= needs[i];
+				again = true;
+			}
+		}
+	}
+
+	// Rounding leaves a few pixels, which go to the last that can use them.
+	int used = 0;
+	for (const int size : sizes)
+		used += size;
+	for (std::size_t i = count; i-- > 0;)
+	{
+		if (weights[i] > 0)
+		{
+			sizes[i] += total - used;
+			break;
+		}
+	}
+	return sizes;
+}
+
+// Which bays go into which column, from the top. A low and wide window, such as one along the
+// bottom of the radar, has room beside each other for what is above each other otherwise.
+static std::vector<std::vector<const Bay*>> Columns(Position position, int width, int height, int least)
+{
+	const int room = std::max(1, width / least);
+	std::vector<std::vector<const Bay*>> columns(std::min(3, room));
+	for (const Bay& bay : BaysOf(position))
+	{
+		// With two columns the middle one, where most happens, keeps a side to itself.
+		const int home = columns.size() == 3 ? bay.column : columns.size() == 2 ? (bay.column == 1 ? 1 : 0) : 0;
+		columns[home].push_back(&bay);
+	}
+	while (height * 3 < width && static_cast<int>(columns.size()) < room)
+	{
+		const auto most = std::max_element(columns.begin(), columns.end(), [](const auto& left, const auto& right) { return left.size() < right.size(); });
+		if (most->size() < 2)
+			break;
+		const std::size_t half = (most->size() + 1) / 2;
+		const std::vector<const Bay*> rest(most->begin() + half, most->end());
+		most->resize(half);
+		columns.insert(most + 1, rest);
+	}
+	return columns;
+}
+
+Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded)
+{
+	Scene scene;
+	const Metrics& metrics = MetricsOf(size);
+	const int width = area.right - area.left;
+	const int height = area.bottom - area.top;
+	if (width <= 0 || height <= 0)
+		return scene;
+	const std::vector<std::vector<const Bay*>> columns = Columns(position, width, height, metrics.column);
+	scene.columns = static_cast<int>(columns.size());
+	const int pitch = metrics.strip + metrics.gap;
+
+	for (int column = 0; column < scene.columns; ++column)
+	{
+		std::vector<BayArea> bays;
+		std::vector<int> weights, needs;
+		for (const Bay* const home : columns[column])
+		{
+			const Bay& bay = *home;
+			BayArea entry;
+			entry.bay = &bay;
+			entry.folded = folded.count(bay.id) != 0;
+			entry.content = static_cast<int>(desk.At(position).In(bay.id).size()) * pitch
+				+ static_cast<int>(desk.Groups(position, bay.id).size()) * (metrics.group + metrics.gap);
+			const int least = scene.columns == 1 ? 0 : metrics.strip / 2;
+			needs.push_back(metrics.header + kDivider + (entry.folded ? 0 : std::max(least, entry.content + (entry.content > 0 ? 2 * kMargin : 0))));
+			weights.push_back(entry.folded ? 0 : bay.weight);
+			bays.push_back(entry);
+		}
+
+		// The strips of a sector have the most on them.
+		const auto edge = [&](int at)
+		{
+			const bool wide = position == Position::Area && scene.columns == 3 && at > 0 && at < 3;
+			return area.left + (wide ? width * (at == 1 ? 28 : 71) / 100 : width * at / scene.columns);
+		};
+		const int left = edge(column);
+		const int right = edge(column + 1) - (column + 1 < scene.columns ? kDivider : 0);
+		const std::vector<int> heights = Share(height, weights, needs);
+		int y = area.top;
+		for (std::size_t i = 0; i < bays.size(); ++i)
+		{
+			BayArea& entry = bays[i];
+			const Bay& bay = *entry.bay;
+			entry.area = { left, y, right, y + heights[i] };
+			entry.header = { left, y, right, std::min<LONG>(y + metrics.header, entry.area.bottom) };
+			entry.body = { left, entry.header.bottom, right, std::max<LONG>(entry.header.bottom, entry.area.bottom - kDivider) };
+			y += heights[i];
+			if (entry.folded)
+			{
+				scene.bays.push_back(entry);
+				continue;
+			}
+
+			const int room = entry.body.bottom - entry.body.top - 2 * kMargin;
+			const auto wanted = scroll.find(bay.id);
+			entry.scroll = wanted == scroll.end() ? 0 : std::max(0, std::min(wanted->second, entry.content - room));
+
+			// Works from the front to the back, whichever end the front is at.
+			int along = kMargin - entry.scroll;
+			const auto next = [&](int tall)
+			{
+				RECT box = { left + kMargin, 0, right - kMargin, 0 };
+				if (bay.fromBottom)
+				{
+					box.bottom = entry.body.bottom - along;
+					box.top = box.bottom - tall;
+				}
+				else
+				{
+					box.top = entry.body.top + along;
+					box.bottom = box.top + tall;
+				}
+				along += tall + metrics.gap;
+				return box;
+			};
+			const auto add = [&](const std::string& id)
+			{
+				const Strip& strip = *desk.FindStrip(position, id);
+				StripArea placed;
+				placed.id = id;
+				placed.area = next(metrics.strip);
+				if (strip.cocked)
+					placed.area.left += kCocked;
+				const Flight* const flight = desk.Find(id);
+				if (!strip.info && flight != nullptr)
+				{
+					RECT inner = placed.area;
+					InflateRect(&inner, -metrics.holder, -metrics.holder);
+					placed.boxes = BoxesIn(inner, CellsOf(position, desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
+				}
+				entry.strips.push_back(placed);
+			};
+
+			const std::vector<std::string>& strips = desk.At(position).In(bay.id);
+			if (bay.grouping == Grouping::None)
+				for (const std::string& id : strips)
+					add(id);
+			else
+			{
+				for (const std::string& group : desk.Groups(position, bay.id))
+				{
+					entry.groups.push_back({ group, next(metrics.group) });
+					for (const std::string& id : strips)
+						if (desk.GroupOf(position, bay.id, id) == group)
+							add(id);
+				}
+			}
+			scene.bays.push_back(entry);
+		}
+	}
+	return scene;
+}
+
+Target TargetAt(const Scene& scene, const Desk& desk, Position position, POINT point, const std::string& dragged)
+{
+	Target target;
+	const BayArea* const bay = scene.BayAt(point);
+	if (bay == nullptr)
+		return target;
+	target.valid = true;
+	target.bay = bay->bay->id;
+	if (bay->folded)
+	{
+		target.mark = bay->header;
+		return target;
+	}
+
+	RECT edge = { bay->body.left + kMargin, bay->body.top + kMargin, bay->body.right - kMargin, bay->body.top + kMargin };
+	if (bay->bay->fromBottom)
+		edge.top = edge.bottom = bay->body.bottom - kMargin;
+	for (const GroupArea& group : bay->groups)
+	{
+		if (&group != &bay->groups.front() && group.area.top > point.y)
+			break;
+		target.group = group.name;
+		edge.top = edge.bottom = group.area.bottom + 1;
+	}
+
+	for (const StripArea& strip : bay->strips)
+	{
+		if (strip.id == dragged || (!bay->groups.empty() && desk.GroupOf(position, target.bay, strip.id) != target.group))
+			continue;
+		const int middle = (strip.area.top + strip.area.bottom) / 2;
+		if (bay->bay->fromBottom ? point.y > middle : point.y < middle)
+		{
+			target.before = strip.id;
+			edge.top = edge.bottom = bay->bay->fromBottom ? strip.area.bottom + 1 : strip.area.top - 1;
+			break;
+		}
+		edge.top = edge.bottom = bay->bay->fromBottom ? strip.area.top - 1 : strip.area.bottom + 1;
+	}
+	target.mark = edge;
+	InflateRect(&target.mark, 0, 2);
+	target.mark.top = std::max(target.mark.top, bay->body.top);
+	target.mark.bottom = std::min(target.mark.bottom, bay->body.bottom);
+	return target;
+}
+
+} // namespace ESFlightStripBay
