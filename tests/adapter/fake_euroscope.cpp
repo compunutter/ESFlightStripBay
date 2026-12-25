@@ -532,6 +532,19 @@ void TestLogin()
 			CHECK(In(window)->Layout().desk->Airports() == (std::vector<std::string>{ "EGCC", "EGGP" }));
 	}
 
+	// Everything on one board. How much of it there is depends on whether the login has radar.
+	Say(".strips all");
+	Tick();
+	CHECK(In(window)->Settings().position == Sample::Position::All);
+	const auto bays = [&] { return In(window)->Layout().desk->Shown(Sample::Position::All).size(); };
+	const std::size_t few = bays();
+	g_World.controllers[0].callsign = g_World.myself = "EGCC_S_APP";
+	Tick();
+	CHECK(In(window)->Settings().position == Sample::Position::All && bays() == 15 && few < 15 && Strip(window, "VIR75B") != nullptr);
+	g_World.controllers[0].callsign = g_World.myself = "EGCC_TWR";
+	Tick();
+	CHECK(bays() == few);
+
 	// Chosen by hand, it stays where it is.
 	Say(".strips area");
 	Tick();

@@ -51,6 +51,27 @@ const std::vector<Bay> kArea =
 	{ BayId::Transferred, "TRANSFERRED", "XFER", 2, 4, false, Order::Queue, Grouping::None, 3 },
 };
 
+// One strip for the whole flight. From the left: the ground, the runway, who comes in, and who
+// goes out or passes.
+const std::vector<Bay> kAll =
+{
+	{ BayId::Pending, "PENDING DEPARTURES", "PEND", 0, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Cleared, "CLEARED", "CLRD", 0, 3, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::StartPush, "START / PUSH", "PUSH", 0, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::TaxiOut, "TAXI OUT", "TAXI", 0, 4, true, Order::Queue, Grouping::None, 4 },
+	{ BayId::Final, "FINAL", "FINAL", 1, 4, true, Order::Time, Grouping::None, 4 },
+	{ BayId::Runway, "RUNWAY", "RWY", 1, 3, false, Order::Queue, Grouping::Runway, 6 },
+	{ BayId::Holding, "HOLDING POINT", "HP", 1, 4, false, Order::Queue, Grouping::None, 5 },
+	{ BayId::TaxiIn, "TAXI IN", "IN", 1, 2, true, Order::Queue, Grouping::None, 7 },
+	{ BayId::PendingArrivals, "INBOUND", "INB", 2, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Stack, "HOLD", "HOLD", 2, 3, true, Order::Level, Grouping::None, 2, true },
+	{ BayId::ActiveArrivals, "ACTIVE ARRIVALS", "ARR", 2, 5, true, Order::Queue, Grouping::None, 2, true },
+	{ BayId::ActiveDepartures, "ACTIVE DEPARTURES", "DEP", 3, 4, true, Order::Queue, Grouping::None, 7 },
+	{ BayId::Circuit, "CIRCUIT / VFR", "CCT", 3, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::AreaPending, "PENDING TRANSITS", "NEXT", 3, 3, true, Order::Time, Grouping::None, 1, true },
+	{ BayId::Accepted, "ACTIVE TRANSITS", "TRN", 3, 3, true, Order::Time, Grouping::None, 2, true },
+};
+
 } // namespace
 
 const std::vector<Bay>& BaysOf(Position position)
@@ -60,7 +81,8 @@ const std::vector<Bay>& BaysOf(Position position)
 	case Position::Ground: return kGround;
 	case Position::Tower: return kTower;
 	case Position::Approach: return kApproach;
-	default: return kArea;
+	case Position::Area: return kArea;
+	default: return kAll;
 	}
 }
 
@@ -74,13 +96,13 @@ const Bay* FindBay(Position position, BayId id)
 
 const char* NameOf(Position position)
 {
-	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA" };
+	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS" };
 	return names[static_cast<int>(position)];
 }
 
 const char* TabOf(Position position)
 {
-	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA" };
+	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL" };
 	return names[static_cast<int>(position)];
 }
 

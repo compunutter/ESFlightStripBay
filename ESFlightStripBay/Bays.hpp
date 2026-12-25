@@ -8,8 +8,9 @@
 namespace ESFlightStripBay
 {
 
-enum class Position { Ground, Tower, Approach, Area };
-const int kPositions = 4;
+// All is every position on one board, for a controller who covers those below as well.
+enum class Position { Ground, Tower, Approach, Area, All };
+const int kPositions = 5;
 
 // The colours of CAP 493 Appendix D: departures blue, arrivals buff, local flights pink and
 // transits green.
@@ -32,12 +33,13 @@ struct Bay
 	BayId id;
 	const char* title;
 	const char* brief;		// for the collapsed window
-	int column;				// of three, when the window is wide enough
+	int column;				// of three, or four with all positions, when the window is wide enough
 	int weight;				// share of the height of its column
 	bool fromBottom;		// the next to act is at the bottom, as on a real strip board
 	Order order;
 	Grouping grouping;
 	int stage;				// how far along the flight is. See Desk::Place
+	bool radar = false;		// of no use without radar control. See Desk::Shown
 };
 
 const std::vector<Bay>& BaysOf(Position position);

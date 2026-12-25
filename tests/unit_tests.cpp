@@ -124,7 +124,301 @@ struct Table
 	}
 };
 
-const Position G = Position::Ground, T = Position::Tower, A = Position::Approach, C = Position::Area;
+const Position G = Position::Ground, T = Position::Tower, A = Position::Approach, C = Position::Area, E = Position::All;
+
+bool Has(const std::vector<Action>& actions, Action action)
+{
+	return std::find(actions.begin(), actions.end(), action) != actions.end();
+}
+
+// On how many bays of the board with all positions a strip is.
+int Places(const Table& t, const std::string& callsign)
+{
+	int places = 0;
+	for (const auto& bay : t.desk.At(E).bays)
+		places += static_cast<int>(std::count(bay.second.begin(), bay.second.end(), callsign));
+	return places;
+}
+
+// One controller for everything: the button alone takes a departure from the stand to the next
+// sector.
+void TestAllDeparture()
+{
+	Table t;
+	Flight& flight = t.Add("EZY12AB", "EGCC", "EGPF");
+	t.Tick();
+	const auto next = [&] { const Action action = t.desk.Next(E, "EZY12AB"); t.Do(E, "EZY12AB", action); return action; };
+	const auto at = [&](BayId bay) { return t.Bay(E, "EZY12AB") == bay && Places(t, "EZY12AB") == 1; };
+	CHECK(at(BayId::Pending) && t.desk.RoleFor(E, "EZY12AB") == G);
+	CHECK(next() == Action::Clear && t.euroscope.Last("EZY12AB clear") && at(BayId::Cleared));
+	CHECK(next() == Action::Start && at(BayId::StartPush));
+	CHECK(next() == Action::Push && t.euroscope.Last("EZY12AB ground 2") && at(BayId::StartPush));
+	CHECK(next() == Action::Taxi && t.euroscope.Last("EZY12AB ground 3") && at(BayId::TaxiOut));
+	CHECK(next() == Action::HoldingPoint && at(BayId::Holding) && t.desk.RoleFor(E, "EZY12AB") == T);	// not to a tower
+	t.Tick(60);
+	CHECK(at(BayId::Holding));
+	CHECK(next() == Action::LineUp && at(BayId::Runway) && t.desk.MarksOf("EZY12AB").linedUp);
+	const std::vector<Action> lined = t.desk.Actions(E, "EZY12AB");
+	CHECK(Has(lined, Action::HoldingPoint) && !Has(lined, Action::Land) && !Has(lined, Action::ToTower) && !Has(lined, Action::Hold));
+	CHECK(next() == Action::TakeOff && t.euroscope.Last("EZY12AB ground 4") && at(BayId::Runway));
+
+	flight.groundSpeed = 160;
+	flight.verticalSpeed = 2200;
+	flight.altitude = 900;
+	flight.fromOrigin = 1.5;
+	t.Tick();
+	CHECK(at(BayId::ActiveDepartures) && t.desk.RoleFor(E, "EZY12AB") == A && t.desk.MarksOf("EZY12AB").airborneAt == "1201");
+	CHECK(next() == Action::Assume && t.euroscope.Last("EZY12AB assume"));
+	flight.control = Control::Mine;
+	flight.tracker = "MS";
+	flight.fromOrigin = 60.0;
+	t.Tick();
+	CHECK(at(BayId::ActiveDepartures) && t.desk.Next(E, "EZY12AB") == Action::Handoff);
+	const std::vector<Action> climbing = t.desk.Actions(E, "EZY12AB");
+	CHECK(Has(climbing, Action::Hold) && !Has(climbing, Action::TakeOff) && !Has(climbing, Action::Vacated));
+	flight.control = Control::OfferedByMe;
+	t.Tick();
+	CHECK(at(BayId::ActiveDepartures) && t.desk.IsWaiting(E, "EZY12AB") && t.desk.Next(E, "EZY12AB") == Action::None);
+	flight.control = Control::NotConcerned;
+	flight.tracker = "LC";
+	t.Tick();
+	CHECK(t.Bay(E, "EZY12AB") == BayId::Hidden && Places(t, "EZY12AB") == 0);
+
+	// Take-off cancelled, and a departure offered to the next controller before it rolls.
+	Flight& early = t.Add("BAW1", "EGCC", "EGLL");
+	early.ground = GroundState::Taxi;
+	t.Tick();
+	t.Do(E, "BAW1", Action::TakeOff);
+	CHECK(t.Bay(E, "BAW1") == BayId::Runway && early.ground == GroundState::Depart);
+	t.Do(E, "BAW1", Action::CancelTakeOff);
+	CHECK(t.Bay(E, "BAW1") == BayId::Runway && early.ground == GroundState::Taxi && !t.desk.MarksOf("BAW1").takeOff);
+	early.control = Control::OfferedByMe;
+	t.Tick();
+	CHECK(!t.desk.IsWaiting(E, "BAW1") && t.desk.Next(E, "BAW1") == Action::TakeOff);
+}
+
+void TestAllArrival()
+{
+	Table t;
+	Flight& flight = t.AddInbound("SHT4C", 90.0);
+	flight.control = Control::OfferedToMe;
+	flight.tracker = "LC";
+	t.Tick();
+	const auto at = [&](BayId bay) { return t.Bay(E, "SHT4C") == bay && Places(t, "SHT4C") == 1; };
+	CHECK(at(BayId::PendingArrivals) && t.desk.Next(E, "SHT4C") == Action::Assume);
+	flight.control = Control::Mine;
+	flight.toDestination = 30.0;
+	t.Tick();
+	CHECK(at(BayId::ActiveArrivals) && t.desk.Next(E, "SHT4C") == Action::ClearedApproach);
+
+	// The hold and back, then past the airport on radar vectors.
+	t.Do(E, "SHT4C", Action::Hold);
+	CHECK(at(BayId::Stack) && t.desk.Next(E, "SHT4C") == Action::LeaveHold);
+	t.Tick(60);
+	CHECK(at(BayId::Stack));
+	t.Do(E, "SHT4C", Action::LeaveHold);
+	CHECK(at(BayId::ActiveArrivals));
+	flight.toDestination = 7.0;
+	t.Tick();
+	CHECK(at(BayId::ActiveArrivals));
+	flight.toDestination = 14.0;
+	t.Do(E, "SHT4C", Action::ClearedApproach);
+	CHECK(t.euroscope.Last("SHT4C level 1") && at(BayId::Final) && t.desk.RoleFor(E, "SHT4C") == A);
+	CHECK(t.desk.Next(E, "SHT4C") == Action::Land);
+	t.Do(E, "SHT4C", Action::Land);
+	CHECK(at(BayId::Runway) && t.desk.MarksOf("SHT4C").land);
+
+	// Around again with the old clearance still in EuroScope.
+	flight.toDestination = 1.0;
+	t.Do(E, "SHT4C", Action::GoAround);
+	CHECK(at(BayId::ActiveArrivals) && t.desk.MarksOf("SHT4C").goAround);
+	flight.toDestination = 12.0;
+	t.Tick();
+	CHECK(at(BayId::ActiveArrivals) && t.desk.Next(E, "SHT4C") == Action::ClearedApproach);
+	t.Do(E, "SHT4C", Action::ClearedApproach);
+	CHECK(at(BayId::Final));
+	t.Do(E, "SHT4C", Action::Land);
+
+	flight.toDestination = 0.3;
+	flight.groundSpeed = 40;
+	flight.verticalSpeed = 0;
+	flight.altitude = 250;
+	t.Tick();
+	CHECK(at(BayId::Runway) && t.desk.Next(E, "SHT4C") == Action::Vacated);
+	t.Do(E, "SHT4C", Action::Vacated);
+	CHECK(at(BayId::TaxiIn) && t.euroscope.Last("SHT4C ground 6") && t.desk.RoleFor(E, "SHT4C") == G);
+	CHECK(t.desk.Next(E, "SHT4C") == Action::Park);
+	t.Do(E, "SHT4C", Action::Park);
+	CHECK(t.euroscope.Last("SHT4C ground 7") && t.Bay(E, "SHT4C") == BayId::Hidden);
+
+	// The approach clearance cancelled.
+	Flight& other = t.AddInbound("EXS1", 14.0);
+	other.control = Control::Mine;
+	other.cleared = kClearedVisual;
+	t.Tick();
+	CHECK(t.Bay(E, "EXS1") == BayId::Final && Has(t.desk.Actions(E, "EXS1"), Action::CancelApproach));
+	t.Do(E, "EXS1", Action::CancelApproach);
+	CHECK(t.Bay(E, "EXS1") == BayId::ActiveArrivals);
+
+	// On the ground when this controller comes: one taxis and one is parked.
+	Flight& taxis = t.Add("TOM1", "LEPA", "EGCC");
+	Flight& parked = t.Add("TOM2", "LEPA", "EGCC");
+	taxis.toDestination = parked.toDestination = 0.5;
+	taxis.fromOrigin = parked.fromOrigin = 900.0;
+	taxis.groundSpeed = 12;
+	t.Tick();
+	CHECK(t.Bay(E, "TOM1") == BayId::TaxiIn && t.Bay(E, "TOM2") == BayId::Hidden);
+	taxis.groundSpeed = 0;
+	t.Tick();
+	CHECK(t.Bay(E, "TOM1") == BayId::TaxiIn);
+}
+
+void TestAllOthers()
+{
+	// From one of the controller's airports to another.
+	Table t;
+	t.desk.SetAirports({ "EGCC", "EGGP" });
+	Flight& hop = t.Add("LOG1", "EGCC", "EGGP");
+	hop.control = Control::Mine;
+	hop.groundSpeed = 200;
+	hop.verticalSpeed = 1500;
+	hop.fromOrigin = 4.0;
+	hop.toDestination = 20.0;
+	t.Tick();
+	CHECK(t.Bay(E, "LOG1") == BayId::ActiveDepartures);
+	hop.fromOrigin = 14.0;
+	hop.toDestination = 10.0;
+	t.Tick();
+	CHECK(t.Bay(E, "LOG1") == BayId::ActiveArrivals && Places(t, "LOG1") == 1);
+
+	// Through the sector.
+	Flight& transit = t.Add("RYR40XC", "EGPF", "LEMD");
+	transit.groundSpeed = 430;
+	transit.altitude = 35000;
+	transit.fromOrigin = transit.toDestination = 300.0;
+	transit.control = Control::Notified;
+	transit.entryMinutes = 45;
+	t.Tick();
+	CHECK(t.Bay(E, "RYR40XC") == BayId::Hidden);
+	transit.entryMinutes = 20;
+	t.Tick();
+	CHECK(t.Bay(E, "RYR40XC") == BayId::AreaPending && t.desk.Next(E, "RYR40XC") == Action::Assume && t.desk.RoleFor(E, "RYR40XC") == C);
+	transit.control = Control::Mine;
+	t.Tick();
+	CHECK(t.Bay(E, "RYR40XC") == BayId::Accepted && t.desk.Next(E, "RYR40XC") == Action::Handoff);
+	CHECK(!Has(t.desk.Actions(E, "RYR40XC"), Action::Land));
+	t.Do(E, "RYR40XC", Action::Hold);
+	CHECK(t.Bay(E, "RYR40XC") == BayId::Stack);
+	t.Do(E, "RYR40XC", Action::LeaveHold);
+	CHECK(t.Bay(E, "RYR40XC") == BayId::Accepted);
+	transit.control = Control::Redundant;
+	t.Tick();
+	CHECK(t.Bay(E, "RYR40XC") == BayId::Hidden);
+
+	// Circuits, for a strip without a flight plan and for one with.
+	CHECK(t.desk.Write(E, "GABCD PA28 circuits") && t.Bay(E, "GABCD") == BayId::Circuit && t.desk.Next(E, "GABCD") == Action::Land);
+	Flight& local = t.Add("GBZNN", "EGCC", "EGCC");
+	local.toDestination = 0.4;
+	local.ground = GroundState::Taxi;
+	t.Tick();
+	CHECK(t.Bay(E, "GBZNN") == BayId::TaxiOut);
+	t.Do(E, "GBZNN", Action::TakeOff);
+	local.groundSpeed = 80;
+	local.verticalSpeed = 700;
+	t.Tick();
+	CHECK(t.Bay(E, "GBZNN") == BayId::Circuit);
+	t.Do(E, "GBZNN", Action::TouchAndGo);
+	CHECK(t.Bay(E, "GBZNN") == BayId::Runway && t.desk.Next(E, "GBZNN") == Action::Airborne);
+	t.Do(E, "GBZNN", Action::Airborne);
+	CHECK(t.Bay(E, "GBZNN") == BayId::Circuit);
+
+	// Moving a strip by hand does the same as on the other boards.
+	Flight& moved = t.Add("BAW9", "EGCC", "EGLL");
+	t.Tick();
+	t.desk.Move(E, "BAW9", BayId::TaxiOut, std::string());
+	CHECK(t.euroscope.Last("BAW9 ground 3") && t.Bay(E, "BAW9") == BayId::TaxiOut);
+	t.Echo("BAW9");
+	t.Tick();
+	CHECK(t.Bay(E, "BAW9") == BayId::TaxiOut && moved.ground == GroundState::Taxi && t.Bay(G, "BAW9") == BayId::TaxiOut);
+	t.Do(E, "BAW9", Action::Remove);
+	CHECK(t.Bay(E, "BAW9") == BayId::Hidden && t.Bay(G, "BAW9") == BayId::TaxiOut);
+	CHECK(t.desk.Recover(E) && t.Bay(E, "BAW9") == BayId::TaxiOut);
+}
+
+// A tower that covers ground and delivery, with radar controllers above it.
+void TestAllTower()
+{
+	Table t;
+	Flight& inbound = t.AddInbound("SHT4C", 60.0);
+	inbound.tracker = "MS";
+	Flight& departure = t.Add("EZY12AB", "EGCC", "EGPF");
+	departure.ground = GroundState::Depart;
+	t.Tick();
+	CHECK(t.Bay(E, "SHT4C") == BayId::PendingArrivals);
+	CHECK(t.desk.Shown(E).size() == BaysOf(E).size());
+	t.desk.SetRadar(false);
+	t.Tick();
+	CHECK(t.Bay(E, "SHT4C") == BayId::Hidden);		// still far away
+	inbound.toDestination = 25.0;
+	t.Tick();
+	CHECK(t.Bay(E, "SHT4C") == BayId::PendingArrivals && t.desk.Next(E, "SHT4C") == Action::None && t.desk.RoleFor(E, "SHT4C") == T);
+	inbound.toDestination = 11.0;
+	t.Tick();
+	CHECK(t.Bay(E, "SHT4C") == BayId::Final && t.desk.Next(E, "SHT4C") == Action::Land && t.desk.RoleFor(E, "SHT4C") == T);
+
+	// A departure goes to radar, also when they already have it.
+	departure.groundSpeed = 160;
+	departure.verticalSpeed = 2200;
+	departure.fromOrigin = 2.0;
+	departure.tracker = "MS";
+	t.Tick();
+	CHECK(t.Bay(E, "EZY12AB") == BayId::ActiveDepartures && t.desk.Next(E, "EZY12AB") == Action::ToRadar);
+	t.Do(E, "EZY12AB", Action::ToRadar);
+	CHECK(t.Bay(E, "EZY12AB") == BayId::Hidden);
+
+	// The bays for radar are gone, except while there is a strip in one.
+	std::vector<const Bay*> shown = t.desk.Shown(E);
+	const auto has = [&](BayId id) { return std::any_of(shown.begin(), shown.end(), [&](const Bay* bay) { return bay->id == id; }); };
+	CHECK(shown.size() == 11 && !has(BayId::Stack) && !has(BayId::ActiveArrivals) && !has(BayId::Accepted) && has(BayId::PendingArrivals));
+	const RECT area = { 0, 0, 1600, 900 };
+	CHECK(Arrange(t.desk, E, area, Size::Medium, {}, {}).columns == 3);
+	inbound.control = Control::Mine;
+	inbound.toDestination = 20.0;
+	t.Tick();
+	shown = t.desk.Shown(E);
+	CHECK(t.Bay(E, "SHT4C") == BayId::ActiveArrivals && shown.size() == 12 && has(BayId::ActiveArrivals));
+	const Scene scene = Arrange(t.desk, E, area, Size::Medium, {}, {});
+	CHECK(scene.Find("SHT4C") != nullptr && scene.bays.size() == 12);
+	t.desk.SetRadar(true);
+	CHECK(Arrange(t.desk, E, area, Size::Medium, {}, {}).columns == 4);
+	CHECK(Arrange(t.desk, E, { 0, 0, 1000, 900 }, Size::Medium, {}, {}).columns == 3);
+	CHECK(BaysOf(T).size() == t.desk.Shown(T).size());
+
+	// In a small window full of strips others have to be scrolled, but not the runways.
+	Table busy;
+	for (int i = 0; i < 40; ++i)
+		busy.Add("DEP" + std::to_string(i), "EGCC", "EGPF").ground = i < 2 ? GroundState::Depart : i < 20 ? GroundState::Taxi : GroundState::Push;
+	busy.Tick();
+	for (const Position position : { E, T })
+	{
+		const Scene full = Arrange(busy.desk, position, { 0, 0, 340, 800 }, Size::Small, {}, {});
+		for (const BayArea& bay : full.bays)
+		{
+			if (bay.bay->id == BayId::Runway)
+				CHECK(bay.strips.size() == 2 && bay.groups.size() == 2 && bay.strips.back().area.bottom <= bay.body.bottom && bay.groups.back().area.bottom <= bay.body.bottom);
+			if (bay.bay->id == BayId::TaxiOut || bay.bay->id == BayId::TowerTaxi)
+				CHECK(bay.content > bay.body.bottom - bay.body.top && bay.body.bottom - bay.body.top > 60);
+		}
+	}
+
+	// Every bay has its place, and what the strips show goes with it.
+	for (const Bay& bay : BaysOf(E))
+		CHECK(bay.column >= 0 && bay.column < 4 && t.desk.RoleIn(E, bay.id) != E && t.desk.RoleIn(A, bay.id) == A);
+	const Scene two = Arrange(t.desk, E, { 0, 0, 700, 1200 }, Size::Medium, {}, {});
+	CHECK(two.columns == 2);
+	for (const BayArea& bay : two.bays)
+		CHECK((bay.area.left < 300) == (bay.bay->column < 2));		// the airport on the left, the air on the right
+}
 
 void TestDeparture()
 {
@@ -680,6 +974,7 @@ void TestPositions()
 	CHECK(PositionFor("EGCC_DEL", position) && position == G);
 	CHECK(PositionFor("MAN_WL_CTR", position) && position == C);
 	CHECK(PositionFor("EGCC_N_APP", position) && position == A);
+	CHECK(std::string(TabOf(E)) == "ALL");
 	CHECK(!PositionFor("EGCC_ATIS", position) && !PositionFor("SOMEBODY", position) && !PositionFor("", position));
 }
 
@@ -805,6 +1100,10 @@ int main()
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	TestDeparture();
+	TestAllDeparture();
+	TestAllArrival();
+	TestAllOthers();
+	TestAllTower();
 	TestArrival();
 	TestCircuits();
 	TestSector();

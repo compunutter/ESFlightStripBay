@@ -317,7 +317,8 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	if (box.id == BoxId::Callsign)
 	{
 		// White when this controller has the aircraft, for those who track them.
-		const bool radar = view.position == Position::Approach || view.position == Position::Area;
+		const Position role = view.desk->RoleFor(view.position, flight.callsign);
+		const bool radar = role == Position::Approach || role == Position::Area;
 		if (!radar || flight.manual || flight.control == Control::Mine || flight.control == Control::OfferedByMe)
 			ESFlightStripBay::Fill(dc, area, palette.callsign);
 	}

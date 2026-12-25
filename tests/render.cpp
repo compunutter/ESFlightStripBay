@@ -72,7 +72,7 @@ int main(int argc, char** argv)
 	Desk desk(controls), sector(controls);
 	Sample::Fill(desk);
 	Sample::FillSector(sector);
-	const char* const names[] = { "ground", "tower", "approach", "area" };
+	const char* const names[] = { "ground", "tower", "approach", "area", "all" };
 	for (int i = 0; i < kPositions; ++i)
 	{
 		const Position position = static_cast<Position>(i);
@@ -85,6 +85,11 @@ int main(int argc, char** argv)
 		Picture(painter, used, name + "-touch.png", 1920, 1040, position, Size::Large, false, selected);
 		Picture(painter, used, name + "-collapsed.png", 560, 0, position, Size::Medium, false, selected, true);
 	}
+	Picture(painter, desk, folder + "\\all-wide.png", 1600, 900, Position::All, Size::Medium, false, "SHT4C");
+	Picture(painter, desk, folder + "\\all-docked-bottom.png", 1920, 360, Position::All, Size::Medium, false);
+	desk.SetRadar(false);
+	Picture(painter, desk, folder + "\\all-for-tower.png", 1200, 700, Position::All, Size::Medium, false);
+	desk.SetRadar(true);
 	Picture(painter, desk, folder + "\\tower-bottom.png", 2400, 260, Position::Tower, Size::Medium, false);
 	Picture(painter, desk, folder + "\\tower-docked-bottom.png", 1600, 360, Position::Tower, Size::Medium, false);
 	Picture(painter, desk, folder + "\\tower-dragging.png", 1200, 640, Position::Tower, Size::Medium, false, "", false, "KLM60N", { 460, 330 });

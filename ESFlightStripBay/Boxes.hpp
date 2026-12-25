@@ -26,7 +26,7 @@ struct Cell
 	int rank;		// the highest go first when the strip is too narrow, 0 always stays
 };
 
-const std::vector<Cell>& CellsOf(Position position, Kind kind);
+const std::vector<Cell>& CellsOf(Position role, Kind kind);	// see Desk::RoleIn
 
 enum class Tone { Plain, Label, Good, Caution, Alert };
 

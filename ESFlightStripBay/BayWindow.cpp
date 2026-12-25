@@ -886,13 +886,15 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
+	const Position role = m_Host.Strips().RoleFor(m_Settings.position, id);
+	const int most = m_Settings.position == Position::All ? 40000 : 28000;	// all the way up
 	const int transition = m_Host.Strips().Transition();
 	PickerContent content;
 	content.title = "LEVEL " + id;
 	content.typed = true;
 	content.label = "80, A40, ILS";
 	content.columns = 6;
-	if (m_Settings.position != Position::Area)
+	if (role != Position::Area)
 	{
 		AddHeading(content, "APPROACH");
 		Add(content, "ILS", "ILS", flight->cleared == kClearedIls);
@@ -902,7 +904,7 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 		AddHeading(content, "");
 	Add(content, "NONE", "0", flight->cleared == 0);
 	const auto add = [&](int feet) { Add(content, LevelText(feet, transition), LevelText(feet, transition), flight->cleared == feet); };
-	if (m_Settings.position != Position::Area)
+	if (role != Position::Area)
 	{
 		AddHeading(content, "ALTITUDE");
 		for (int feet = 1500; feet <= transition; feet += feet < 4000 ? 500 : 1000)
@@ -910,7 +912,7 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 		AddHeading(content, "FLIGHT LEVEL");
 		for (int feet = (transition / 1000 + 1) * 1000; feet <= 20000; feet += 1000)
 			add(feet);
-		for (int feet = 22000; feet <= 28000; feet += 2000)
+		for (int feet = 22000; feet <= most; feet += 2000)
 			add(feet);
 	}
 	else
@@ -983,7 +985,8 @@ void BayWindow::AskForSpeed(const std::string& id, POINT screen)
 	content.typed = true;
 	content.label = "220";
 	content.columns = 6;
-	const int from = m_Settings.position == Position::Area ? 220 : 150, to = m_Settings.position == Position::Area ? 350 : 300;
+	const bool area = m_Host.Strips().RoleFor(m_Settings.position, id) == Position::Area;
+	const int from = area ? 220 : 150, to = area || m_Settings.position == Position::All ? 350 : 300;
 	for (int knots = from; knots <= to; knots += 10)
 		Add(content, std::to_string(knots), std::to_string(knots), flight->speed == knots);
 	Add(content, "NONE", "0", flight->speed == 0);

@@ -96,22 +96,26 @@ Frame Surround(const Desk& desk, const RECT& client, const FrameState& state)
 	{
 		above.push_back({ { BarId::Tab, static_cast<int>(state.position), TabOf(state.position), true, none }, 0, false });
 		int rank = 2;
-		for (const Bay& bay : BaysOf(state.position))
+		for (const Bay* const bay : desk.Shown(state.position))
 		{
-			const std::size_t count = desk.At(state.position).In(bay.id).size();
-			above.push_back({ { BarId::BayCount, static_cast<int>(bay.id), std::string(bay.brief) + " " + std::to_string(count), count > 0, none },
+			const std::size_t count = desk.At(state.position).In(bay->id).size();
+			above.push_back({ { BarId::BayCount, static_cast<int>(bay->id), std::string(bay->brief) + " " + std::to_string(count), count > 0, none },
 				rank++ + (count == 0 ? 50 : 0), false });
 		}
 	}
 	else
 	{
+		// In a very narrow window the menu still has the other positions.
 		for (int position = 0; position < kPositions; ++position)
-			above.push_back({ { BarId::Tab, position, TabOf(static_cast<Position>(position)), position == static_cast<int>(state.position), none }, 0, false });
+		{
+			const bool chosen = position == static_cast<int>(state.position);
+			above.push_back({ { BarId::Tab, position, TabOf(static_cast<Position>(position)), chosen, none }, chosen ? 0 : 1, false });
+		}
 		std::string airports;
 		for (const std::string& airport : desk.Airports())
 			airports += (airports.empty() ? "" : " ") + airport;
 		if (!airports.empty())
-			above.push_back({ { BarId::Title, 0, airports, false, none }, 1, false });
+			above.push_back({ { BarId::Title, 0, airports, false, none }, 2, false });
 	}
 	if (state.floating)
 	{

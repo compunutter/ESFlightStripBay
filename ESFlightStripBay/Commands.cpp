@@ -29,6 +29,7 @@ const Word kWindowWords[] =
 	{ "app", Command::What::Position, static_cast<int>(Position::Approach) }, { "approach", Command::What::Position, static_cast<int>(Position::Approach) },
 	{ "radar", Command::What::Position, static_cast<int>(Position::Approach) },
 	{ "area", Command::What::Position, static_cast<int>(Position::Area) }, { "ctr", Command::What::Position, static_cast<int>(Position::Area) },
+	{ "all", Command::What::Position, static_cast<int>(Position::All) }, { "topdown", Command::What::Position, static_cast<int>(Position::All) },
 	{ "auto", Command::What::Automatic, 0 },
 	{ "small", Command::What::Size, static_cast<int>(Size::Small) }, { "medium", Command::What::Size, static_cast<int>(Size::Medium) },
 	{ "touch", Command::What::Size, static_cast<int>(Size::Large) }, { "large", Command::What::Size, static_cast<int>(Size::Large) },
@@ -149,7 +150,7 @@ bool ParseCommand(const std::string& line, Command& command)
 
 const char* WindowUsage()
 {
-	return "Usage: .strips, or with on, off, gnd, twr, app, area, auto, airports EGCC, small, medium, touch, paper, electronic, "
+	return "Usage: .strips, or with on, off, gnd, twr, app, area, all, auto, airports EGCC, small, medium, touch, paper, electronic, "
 		"left, right, bottom, float, detach, opacity 80, write, collapse, reset, new, list. For one window .strips 2, or with any of these or remove";
 }
 

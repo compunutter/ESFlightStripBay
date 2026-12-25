@@ -162,16 +162,16 @@ std::string Digits(int value, int width)
 
 } // namespace
 
-const std::vector<Cell>& CellsOf(Position position, Kind kind)
+const std::vector<Cell>& CellsOf(Position role, Kind kind)
 {
-	if (position == Position::Area)
+	if (role == Position::Area)
 		return kSector;
 	if (kind == Kind::Transit)
 		return kTransit;
-	if (kind == Kind::Local && position != Position::Ground)
+	if (kind == Kind::Local && role != Position::Ground)
 		return kLocal;
 	const bool in = kind == Kind::Arrival;
-	switch (position)
+	switch (role)
 	{
 	case Position::Ground: return in ? kGroundIn : kGroundOut;
 	case Position::Tower: return in ? kTowerIn : kTowerOut;
@@ -323,7 +323,7 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 	case BoxId::NextSector: return OrLabel(NextName(flight), "NEXT");
 	case BoxId::Note: return Plain(marks.note);
 	case BoxId::Next:
-		if (position == Position::Approach && flight.control == Control::OfferedByMe)
+		if (desk.IsWaiting(position, flight.callsign))
 		{
 			BoxText to = Plain("> " + NextName(flight));	// not a button until there is an answer
 			to.tone = Tone::Caution;

@@ -179,15 +179,20 @@ std::vector<int> Share(int total, const std::vector<int>& weights, const std::ve
 
 // Which bays go into which column, from the top. A low and wide window, such as one along the
 // bottom of the radar, has room beside each other for what is above each other otherwise.
-static std::vector<std::vector<const Bay*>> Columns(Position position, int width, int height, int least)
+static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position position, int width, int height, int least)
 {
 	const int room = std::max(1, width / least);
-	std::vector<std::vector<const Bay*>> columns(std::min(3, room));
-	for (const Bay& bay : BaysOf(position))
+	const std::vector<const Bay*> bays = desk.Shown(position);
+	const bool all = position == Position::All;
+	const bool four = all && bays.size() == BaysOf(position).size();	// without the bays for radar three are enough
+	std::vector<std::vector<const Bay*>> columns(std::min(four ? 4 : 3, room));
+	const int count = static_cast<int>(columns.size());
+	for (const Bay* const bay : bays)
 	{
-		// With two columns the middle one, where most happens, keeps a side to itself.
-		const int home = columns.size() == 3 ? bay.column : columns.size() == 2 ? (bay.column == 1 ? 1 : 0) : 0;
-		columns[home].push_back(&bay);
+		// With two columns the middle one, where most happens, keeps a side to itself. With all
+		// positions one is for the airport and the other for the air.
+		const int home = count == 1 ? 0 : count > 2 ? std::min(bay->column, count - 1) : all ? bay->column / 2 : bay->column == 1 ? 1 : 0;
+		columns[home].push_back(bay);
 	}
 	while (height * 3 < width && static_cast<int>(columns.size()) < room)
 	{
@@ -211,7 +216,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 	const int height = area.bottom - area.top;
 	if (width <= 0 || height <= 0)
 		return scene;
-	const std::vector<std::vector<const Bay*>> columns = Columns(position, width, height, metrics.column);
+	const std::vector<std::vector<const Bay*>> columns = Columns(desk, position, width, height, metrics.column);
 	scene.columns = static_cast<int>(columns.size());
 	const int pitch = metrics.strip + metrics.gap;
 
@@ -232,6 +237,14 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			weights.push_back(entry.folded ? 0 : bay.weight);
 			bays.push_back(entry);
 		}
+
+		// Whatever is short of room, the runways are not.
+		int need = 0;
+		for (const int each : needs)
+			need += each;
+		for (std::size_t i = 0; i < bays.size(); ++i)
+			if (need > height && bays[i].bay->grouping == Grouping::Runway)
+				weights[i] *= 10;
 
 		// The strips of a sector have the most on them.
 		const auto edge = [&](int at)
@@ -292,7 +305,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				{
 					RECT inner = placed.area;
 					InflateRect(&inner, -metrics.holder, -metrics.holder);
-					placed.boxes = BoxesIn(inner, CellsOf(position, desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
+					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, bay.id), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
 				}
 				entry.strips.push_back(placed);
 			};

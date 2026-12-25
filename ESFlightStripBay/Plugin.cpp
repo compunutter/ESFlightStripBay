@@ -239,10 +239,12 @@ void CESFlightStripBayPlugin::FollowLogin()
 	m_LoginKnown = true;
 
 	Position position;
-	if (PositionFor(login, position))
+	const bool known = PositionFor(login, position);
+	if (known)
 		for (const auto& window : m_Windows)
 			if (window->Settings().automatic)
 				window->SetPosition(position, true);
+	m_Desk.SetRadar(!known || position == Position::Approach || position == Position::Area);
 
 	if (!changed && !m_RunwaysChanged)
 		return;

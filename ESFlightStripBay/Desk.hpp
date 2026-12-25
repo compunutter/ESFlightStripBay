@@ -97,6 +97,13 @@ public:
 	void SetRunways(const std::vector<ActiveRunway>& runways);
 	std::vector<std::string> RunwayNames() const;
 
+	// Whether this controller works with radar. A tower that covers ground and delivery does
+	// not, and the board with all positions leaves that to the controllers above.
+	void SetRadar(bool radar);
+	std::vector<const Bay*> Shown(Position position) const;
+	Position RoleIn(Position position, BayId bay) const;	// whose work a bay is
+	Position RoleFor(Position position, const std::string& id) const;	// the same for the bay of a strip
+
 	bool Wants(const std::string& callsign, const std::string& origin, const std::string& destination, Control control) const;
 	void Update(const std::vector<Flight>& flights, const Clock& now);
 
@@ -111,6 +118,7 @@ public:
 	std::vector<std::string> Groups(Position position, BayId bay) const;
 	const LastDeparture* LastFrom(const std::string& runway) const;
 
+	bool IsWaiting(Position position, const std::string& callsign) const;	// for an answer to a handoff
 	Action Next(Position position, const std::string& callsign) const;
 	std::vector<Action> Actions(Position position, const std::string& callsign) const;	// without the next one
 	void Perform(Position position, const std::string& callsign, Action action, const std::string& controller = std::string());
@@ -156,13 +164,14 @@ private:
 	Strip* Get(Position position, const std::string& id);
 	bool IsHome(const std::string& airport) const;
 	BayId Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const;
+	BayId AutomaticInAll(const Flight& flight, const Marks& marks, BayId before) const;
 	void Place(Position position, const Flight& flight);
 	void PlaceAll(const Flight& flight);
 	void Settle(Position position, Strip& strip, const Flight& flight);
 	void Put(Position position, Strip& strip, BayId bay, const std::string& before);
 	void Take(Position position, const std::string& id);
 	void Sort(Position position);
-	double SortKey(Position position, const Bay& bay, const std::string& id) const;
+	double SortKey(const Bay& bay, const std::string& id) const;
 	void Drop(const std::string& callsign);
 	Asked& Ask(const std::string& callsign);
 	void Honour(Flight& flight);
@@ -181,6 +190,7 @@ private:
 	std::map<std::string, LastDeparture> m_LastDepartures;
 	Clock m_Now;
 	int m_Transition = 6000;
+	bool m_Radar = true;
 	int m_NextInfo = 1;
 };
 
