@@ -96,7 +96,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		kName,
-		"1.3.0",
+		"1.3.1",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Desk(*this)

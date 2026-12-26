@@ -166,13 +166,20 @@ void BayWindow::Place()
 	if (m_Settings.dock == Dock::Apart)
 	{
 		RECT area = m_Settings.apart;
-		if (MonitorFromRect(&area, MONITOR_DEFAULTTONULL) == nullptr)
+		const bool there = MonitorFromRect(&area, MONITOR_DEFAULTTONULL) != nullptr;
+		if (!there)
 		{
 			// The second screen is not there today.
 			const int width = area.right - area.left, height = area.bottom - area.top;
 			area = { 80, 80, 80 + width, 80 + height };
 		}
-		SetWindowPos(m_Window, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE | SWP_NOZORDER);
+
+		// One that fills its screen has its size from Windows.
+		if (!there || !m_Settings.maximized || !IsZoomed(m_Window))
+		{
+			area = AboveTaskBar(area, false);
+			SetWindowPos(m_Window, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE | SWP_NOZORDER);
+		}
 		if (!m_Settings.shown)
 			ShowWindow(m_Window, SW_HIDE);
 		else if (!IsWindowVisible(m_Window) || (m_Settings.maximized != (IsZoomed(m_Window) != FALSE)))
@@ -230,6 +237,51 @@ void BayWindow::Place()
 	m_Placing = false;
 }
 
+// The buttons are at the bottom of the window, and Windows lets that go behind the task bar. This
+// moves a window that is apart up, or cuts it off when its lower edge was pulled down. It may be
+// partly off the screen at the sides, or lie on two screens.
+RECT BayWindow::AboveTaskBar(RECT area, bool cut) const
+{
+	if (IsIconic(m_Window))
+		return area;
+
+	// Around what is seen of the window there is a frame that may be off the screen.
+	RECT outer, client;
+	GetWindowRect(m_Window, &outer);
+	GetClientRect(m_Window, &client);
+	POINT corner = { client.right, client.bottom };
+	ClientToScreen(m_Window, &corner);
+	const LONG frame = outer.bottom - corner.y;
+
+	// How much of the bar with the buttons can be seen on all screens together.
+	struct Search { RECT bar; LONG seen; } search = { { area.left, area.bottom - frame - BarHeight(m_Settings.size), area.right, area.bottom - frame }, 0 };
+	EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, RECT*, LPARAM parameter) -> BOOL
+	{
+		Search& search = *reinterpret_cast<Search*>(parameter);
+		MONITORINFO info = {};
+		info.cbSize = sizeof(info);
+		RECT part;
+		if (GetMonitorInfoA(monitor, &info) && IntersectRect(&part, &info.rcWork, &search.bar))
+			search.seen += (part.right - part.left) * (part.bottom - part.top);
+		return TRUE;
+	}, reinterpret_cast<LPARAM>(&search));
+	if (search.seen >= (search.bar.right - search.bar.left) * (search.bar.bottom - search.bar.top))
+		return area;
+
+	MONITORINFO info = {};
+	info.cbSize = sizeof(info);
+	if (!GetMonitorInfoA(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &info))
+		return area;
+	const LONG over = area.bottom - frame - info.rcWork.bottom;
+	if (over <= 0)
+		return area;
+	area.bottom -= over;
+	if (!cut)
+		area.top = std::max(std::min(area.top, info.rcWork.top), area.top - over);
+	area.top = std::min(area.top, area.bottom - kMinHeight);
+	return area;
+}
+
 // After the user has moved or resized the window.
 void BayWindow::KeepPlace()
 {
@@ -239,7 +291,14 @@ void BayWindow::KeepPlace()
 	{
 		m_Settings.maximized = IsZoomed(m_Window) != FALSE;
 		if (!m_Settings.maximized)
-			GetWindowRect(m_Window, &m_Settings.apart);
+		{
+			const RECT before = m_Settings.apart;
+			RECT area;
+			GetWindowRect(m_Window, &area);
+			m_Settings.apart = AboveTaskBar(area, area.top == before.top && area.bottom != before.bottom);
+			if (!EqualRect(&m_Settings.apart, &area))
+				Place();
+		}
 		m_Host.SettingsChanged();
 		return;
 	}
@@ -626,8 +685,8 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 	m_Box = BoxAt(*strip, point);
 	m_Host.Strips().Look(m_Settings.position, m_Id);
 
-	// The pen writes, except where it takes hold of the strip or presses the button.
-	const bool writes = source == Source::Pen || (source == Source::Mouse && m_Writing);
+	// With WRITE on, the pen and the mouse write, except where they take hold of the strip or press the button.
+	const bool writes = m_Writing && (source == Source::Pen || source == Source::Mouse);
 	if (writes && !menu && m_Box != BoxId::Callsign && m_Box != BoxId::Next)
 	{
 		m_Mode = Mode::Ink;
@@ -1523,6 +1582,10 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_EXITSIZEMOVE:
 		KeepPlace();
 		return 0;
+	case WM_SETTINGCHANGE:
+		if (wParam == SPI_SETWORKAREA && m_Settings.dock == Dock::Apart && !IsIconic(window))
+			Place();	// the task bar has changed
+		break;
 	case WM_GETMINMAXINFO:
 	{
 		MINMAXINFO* const info = reinterpret_cast<MINMAXINFO*>(lParam);

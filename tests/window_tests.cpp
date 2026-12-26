@@ -343,9 +343,27 @@ void TestHandoff()
 void TestPen()
 {
 	Stage s(Position::Tower, Size::Large);
-	const POINT middle = s.Box("RYR9ZT", BoxId::Distance);
+	POINT middle = s.Box("RYR9ZT", BoxId::Distance);
+
+	// The pen takes hold of a strip anywhere, as the mouse does, until WRITE is on.
+	const POINT above = s.Box("EIN20P", BoxId::Callsign);
+	s.window->Down(middle, BayWindow::Source::Pen, false);
+	s.window->Track({ middle.x + 10, middle.y + 20 });
+	CHECK(s.window->Layout().dragged == "RYR9ZT" && s.window->Layout().stroke.empty());
+	s.window->Track(above);
+	s.window->Up(above);
+	CHECK(s.Bay("RYR9ZT") == BayId::Holding && s.Get("RYR9ZT")->ink.empty());
+	s.host.desk.Move(Position::Tower, "RYR9ZT", BayId::Final, std::string());
+	const POINT box = s.Box("RYR9ZT", BoxId::Runway);
+	s.window->Down(box, BayWindow::Source::Pen, false);
+	s.window->Up({ box.x + 3, box.y - 2 });
+	CHECK(s.window->Popup().IsOpen() && s.Get("RYR9ZT")->ink.empty());
+	s.window->Popup().Close();
 
 	// Writing leaves the strip where it is.
+	s.Bar(BarId::Write);
+	CHECK(s.window->Writing());
+	middle = s.Box("RYR9ZT", BoxId::Distance);
 	s.window->Down(middle, BayWindow::Source::Pen, false);
 	for (int i = 1; i < 12; ++i)
 		s.window->Track({ middle.x + i * 4, middle.y + (i % 2) * 6 });
@@ -385,12 +403,15 @@ void TestPen()
 	CHECK(s.window->Popup().IsOpen() && s.window->Popup().Content().title.compare(0, 6, "RYR9ZT") == 0);
 	s.window->Popup().Close();
 
-	// With WRITE on, the mouse does the same.
-	s.Bar(BarId::Write);
+	// The mouse does the same, and a finger still moves the strip.
 	s.Drag(again, { again.x + 70, again.y + 4 });
 	CHECK(s.Get("RYR9ZT")->ink.size() == 1 && s.Bay("RYR9ZT") == BayId::Final);
 	s.Menu(s.Box("RYR9ZT", BoxId::Callsign));
 	CHECK(s.Pick("erase") && s.Get("RYR9ZT")->ink.empty());
+	s.window->Down(again, BayWindow::Source::Touch, false);
+	s.window->Track({ again.x + 30, again.y + 4 });
+	CHECK(s.window->Layout().dragged == "RYR9ZT");
+	s.window->Abort();
 	s.Bar(BarId::Write);
 	s.Drag(again, { again.x + 70, again.y + 4 });
 	CHECK(s.Get("RYR9ZT")->ink.empty());
@@ -552,6 +573,36 @@ void TestWindow()
 	CHECK(s.window->Settings().maximized == (GetSystemMetrics(SM_CMONITORS) > 1));
 	s.window->SetOutside();
 	CHECK(s.window->Settings().dock == Dock::Apart && !s.window->Settings().maximized);
+
+	// Its buttons are never behind the task bar: dropped too low it goes up, and pulled down or
+	// too large for the screen it is cut off. At the sides it may be off the screen.
+	const auto frame = [&] { RECT c; GetClientRect(s.window->Window(), &c); POINT p = { 0, c.bottom }; ClientToScreen(s.window->Window(), &p); return screen().bottom - p.y; };
+	const auto put = [&](LONG left, LONG top, LONG right, LONG bottom)
+	{
+		MoveWindow(s.window->Window(), left, top, right - left, bottom - top, FALSE);
+		SendMessageA(s.window->Window(), WM_EXITSIZEMOVE, 0, 0);
+	};
+	const auto at = [&](LONG left, LONG top, LONG right, LONG bottom) { const RECT r = screen(); return r.left == left && r.top == top && r.right == right && r.bottom == bottom; };
+	const LONG lowest = work.bottom + frame();
+	put(work.left + 50, work.bottom - 200, work.left + 650, work.bottom + 200);
+	CHECK(at(work.left + 50, lowest - 400, work.left + 650, lowest) && s.window->Settings().apart.bottom == lowest);
+	put(work.left + 50, lowest - 400, work.left + 650, lowest + 30);
+	CHECK(at(work.left + 50, lowest - 400, work.left + 650, lowest));
+	put(work.left + 50, work.top + 20, work.left + 650, lowest);
+	CHECK(at(work.left + 50, work.top + 20, work.left + 650, lowest));
+	put(work.left + 50, work.top + 40, work.left + 650, work.bottom + 60);
+	CHECK(screen().top >= work.top && screen().bottom == lowest);
+	put(work.left - 100, work.top + 40, work.left + 500, work.top + 440);
+	CHECK(at(work.left - 100, work.top + 40, work.left + 500, work.top + 440));
+	{
+		// Also when it was left there by an earlier version, or on a larger screen.
+		WindowSettings low = s.window->Settings();
+		low.apart = { work.left + 50, work.top + 100, work.left + 650, work.bottom + 90 };
+		BayWindow another(2, s.owner, low, s.host, s.painter);
+		RECT r;
+		GetWindowRect(another.Window(), &r);
+		CHECK(r.bottom == lowest && r.top >= work.top && r.left == work.left + 50 && EqualRect(&another.Settings().apart, &low.apart));
+	}
 	s.window->SetDock(Dock::Free);
 	CHECK(GetWindow(s.window->Window(), GW_OWNER) == s.owner && EqualRect(&s.window->Settings().place, &inside));
 

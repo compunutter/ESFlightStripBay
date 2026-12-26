@@ -122,6 +122,7 @@ private:
 	void Create();
 	void Place();
 	void KeepPlace();
+	RECT AboveTaskBar(RECT area, bool cut) const;
 	void Paint(HDC dc);
 	void Hover(POINT point);
 	void Scroll(BayId bay, int pixels);

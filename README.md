@@ -113,7 +113,7 @@ The button of a strip still leads through every step, and the strip moves up or 
 | Click the button | Tap | The next step |
 | Click the callsign | Tap | Select the aircraft in EuroScope |
 | Click level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
-| Drag a strip | Drag it, with a pen by the callsign | Change the order, or move it to another bay |
+| Drag a strip | Drag it | Change the order, or move it to another bay |
 | Right click a strip | Hold a finger on it, or the button on the pen | Everything else that can be done with it |
 | Wheel | Drag the empty part of a bay | Scroll |
 | Click the title of a bay | Tap | Fold or unfold it |
@@ -127,7 +127,7 @@ Choosing a level, a service, and the menu of a strip:
 
 ![Choosing a level](docs/level.png) ![Choosing a service](docs/fis.png) ![Menu of a strip](docs/menu.png)
 
-A **pen** writes anywhere on a strip except on the callsign and the button. Its eraser takes away what it touches. **WRITE** in the bottom bar lets the mouse write as well.
+Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mouse, and again to stop. While it is on, drag a strip by its callsign to move it. The eraser of a pen takes away what it touches, also without **WRITE**.
 
 **Cock out** in the menu pushes a strip out sideways as a reminder. **UNDO** brings back the last strip you removed.
 
@@ -167,7 +167,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
-| **OUTSIDE** | A window of its own, outside EuroScope's. It can go anywhere, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope |
+| **OUTSIDE** | A window of its own, outside EuroScope's. It can go on any screen, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope. Its lower edge stays above the task bar, so that the buttons there can be reached |
 | **2ND SCREEN** | The same, filling your other screen |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
 | **OPACITY** | See the radar through it |
@@ -214,7 +214,7 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strips paper` / `electronic` | Look |
 | `.strips left` / `right` / `bottom` / `float` / `outside` / `detach` | Where the first window is. `outside` is a window of its own, and `detach` puts that on a second screen |
 | `.strips opacity 80` | 30 to 100 |
-| `.strips write` | Write with the mouse, or stop |
+| `.strips write` | Write with the pen or the mouse, or stop |
 | `.strips collapse` | Collapse or open |
 | `.strips reset` | Back to the first place and size, if a window is lost |
 | `.strips new`, `.strips list` | Another window, and a list of them |
