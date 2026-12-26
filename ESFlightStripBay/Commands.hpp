@@ -15,7 +15,7 @@ struct Command
 	{
 		Unknown, Toggle, Show, Hide, New, Remove, List, Reset, Collapse,
 		Position, Automatic, Airports, Size, Columns, Paper, Dock, Outside, Opacity, Write,
-		StripNext, StripAction, StripNote, StripCock, StripMenu, StripRecover, StripWrite, StripInfo
+		StripNext, StripAction, StripNote, StripService, StripCock, StripMenu, StripRecover, StripWrite, StripInfo
 	};
 
 	What what = What::Unknown;

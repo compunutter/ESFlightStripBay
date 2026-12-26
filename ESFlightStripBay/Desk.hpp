@@ -34,6 +34,15 @@ typedef std::vector<InkPoint> Stroke;
 enum class InfoColour { Yellow, Orange, Red, White };
 
 // What a controller has written on a strip in effect, whichever board it is on.
+// The UK Flight Information Services of CAP 774.
+struct Service
+{
+	const char* code;
+	const char* name;
+};
+
+inline constexpr Service kServices[] = { { "BS", "Basic" }, { "TS", "Traffic" }, { "DS", "Deconfliction" }, { "PS", "Procedural" } };
+
 struct Marks
 {
 	bool linedUp = false;
@@ -46,6 +55,7 @@ struct Marks
 	std::string runway;				// chosen here instead of EuroScope's
 	std::string airborneAt, landedAt;
 	std::string note;
+	std::string service;			// one of kServices, or none
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
 };
 
@@ -137,6 +147,12 @@ public:
 	void SetDirect(const std::string& callsign, const std::string& fix);
 	void SetRunway(const std::string& callsign, const std::string& runway);
 	void SetNote(const std::string& callsign, const std::string& note);
+
+	// Also for aircraft that have no strip, as those in EuroScope's own lists may have none. Whoever
+	// knows that they are still there has to say so, or they are forgotten. False for an unknown service.
+	bool SetService(const std::string& callsign, const std::string& code);
+	std::vector<std::string> Served() const;
+	void StillHere(const std::string& callsign);
 
 	void Look(Position position, const std::string& id);
 	void Cock(Position position, const std::string& id);

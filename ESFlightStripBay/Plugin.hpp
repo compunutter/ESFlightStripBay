@@ -31,6 +31,8 @@ public:
 	void SetRadarArea(const RECT& area);	// within the radar view
 
 private:
+	void OpenServiceMenu(const std::string& callsign, const RECT& area);
+
 	// Controls
 	void SetGroundState(const std::string& callsign, ESFlightStripBay::GroundState state) override;
 	void SetClearance(const std::string& callsign, bool cleared) override;
@@ -82,6 +84,7 @@ private:
 	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Removed;	// until nothing is running in them
 	std::string m_Airports;		// chosen by hand
 	std::string m_Login;
+	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
 	std::map<std::string, std::string> m_Pressures;		// by station
 	RECT m_RadarArea = { 0, 0, 0, 0 };

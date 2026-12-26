@@ -101,6 +101,7 @@ public:
 	void Do(const std::string& id, Action action);
 	void OpenStripMenu(const std::string& id, POINT screen);
 	void AskForNote(const std::string& id, POINT screen);
+	void AskForService(const std::string& id, POINT screen);
 	void AskForStrip();
 
 	// All input comes together here, in client coordinates.

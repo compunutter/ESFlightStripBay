@@ -295,6 +295,26 @@ void TestValues()
 	CHECK(!s.window->Popup().IsOpen() && s.host.euroscope.calls.size() == calls);
 }
 
+void TestService()
+{
+	Stage s(Position::Tower);
+	const auto service = [&](const char* callsign) { return s.host.desk.MarksOf(callsign).service; };
+	CHECK(service("GBZNN") == "BS");
+	s.Click(s.Box("GBZNN", BoxId::Service));
+	Picture(s.window->Popup().Window(), "picker-service.png");
+	CHECK(s.host.selected == "GBZNN" && s.Pick("DS") && service("GBZNN") == "DS");
+	s.Click(s.Box("GBZNN", BoxId::Service));
+	CHECK(s.Pick("") && service("GBZNN").empty());
+
+	// From the menu of the strip, where the strip has the box.
+	s.Menu(s.Box("GBZNN", BoxId::Callsign));
+	CHECK(s.Pick("service") && s.Pick("TS") && service("GBZNN") == "TS");
+	RECT area;
+	s.Menu(s.Box("RYR9ZT", BoxId::Callsign));
+	CHECK(s.window->Popup().IsOpen() && !s.window->Popup().Find("service", area) && s.window->Popup().Find("note", area));
+	s.window->Popup().Close();
+}
+
 void TestHandoff()
 {
 	Stage s(Position::Approach);
@@ -669,6 +689,7 @@ int main(int argc, char** argv)
 	TestMouse();
 	TestValues();
 	TestHandoff();
+	TestService();
 	TestPen();
 	TestTouch();
 	TestInformation();

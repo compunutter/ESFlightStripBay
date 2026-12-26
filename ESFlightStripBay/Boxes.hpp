@@ -13,7 +13,7 @@ enum class BoxId
 	None,
 	Callsign, Type, Squawk, Rules, Stand, Departure, Arrival, Origin, Destination, Route,
 	Runway, Sid, Star, Cleared, Level, Cruise, Heading, Speed, Sequence, Distance, State, StateTime,
-	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next
+	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service
 };
 
 // Two boxes above each other, or one of the full height. A strip is a row of these.
@@ -27,6 +27,7 @@ struct Cell
 };
 
 const std::vector<Cell>& CellsOf(Position role, Kind kind);	// see Desk::RoleIn
+bool HasBox(const std::vector<Cell>& cells, BoxId box);
 
 enum class Tone { Plain, Label, Good, Caution, Alert };
 

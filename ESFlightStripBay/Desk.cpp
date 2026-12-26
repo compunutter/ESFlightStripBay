@@ -1227,6 +1227,33 @@ void Desk::SetNote(const std::string& id, const std::string& note)
 	m_Marks[id].seen = m_Now.ticks;
 }
 
+bool Desk::SetService(const std::string& callsign, const std::string& code)
+{
+	const bool known = std::any_of(std::begin(kServices), std::end(kServices), [&](const Service& service) { return code == service.code; });
+	if (callsign.empty() || (!known && !code.empty()))
+		return false;
+	Marks& marks = m_Marks[callsign];
+	marks.service = code;
+	marks.seen = m_Now.ticks;
+	return true;
+}
+
+std::vector<std::string> Desk::Served() const
+{
+	std::vector<std::string> callsigns;
+	for (const auto& entry : m_Marks)
+		if (!entry.second.service.empty())
+			callsigns.push_back(entry.first);
+	return callsigns;
+}
+
+void Desk::StillHere(const std::string& callsign)
+{
+	const auto found = m_Marks.find(callsign);
+	if (found != m_Marks.end())
+		found->second.seen = m_Now.ticks;
+}
+
 // ---- what is done to the strip itself ----------------------------------------------------
 
 void Desk::Look(Position position, const std::string& id)

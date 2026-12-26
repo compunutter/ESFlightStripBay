@@ -112,7 +112,7 @@ The button of a strip still leads through every step, and the strip moves up or 
 |---|---|---|
 | Click the button | Tap | The next step |
 | Click the callsign | Tap | Select the aircraft in EuroScope |
-| Click level, heading, speed, squawk, runway or note | Tap | Change it. Choose a value or type one and press Enter |
+| Click level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
 | Drag a strip | Drag it, with a pen by the callsign | Change the order, or move it to another bay |
 | Right click a strip | Hold a finger on it, or the button on the pen | Everything else that can be done with it |
 | Wheel | Drag the empty part of a bay | Scroll |
@@ -123,9 +123,9 @@ Dragging a strip onto the runway. The yellow line shows where it will go:
 
 ![Dragging a strip](docs/drag.png)
 
-Choosing a level, and the menu of a strip:
+Choosing a level, a service, and the menu of a strip:
 
-![Choosing a level](docs/level.png) ![Menu of a strip](docs/menu.png)
+![Choosing a level](docs/level.png) ![Choosing a service](docs/fis.png) ![Menu of a strip](docs/menu.png)
 
 A **pen** writes anywhere on a strip except on the callsign and the button. Its eraser takes away what it touches. **WRITE** in the bottom bar lets the mouse write as well.
 
@@ -135,11 +135,24 @@ A **pen** writes anywhere on a strip except on the callsign and the button. Its 
 
 **Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab.
 
+### Flight Information Service
+
+The **FIS** box at the right-hand end of a strip says which service the aircraft is receiving: **BS** (Basic), **TS** (Traffic), **DS** (Deconfliction) or **PS** (Procedural). Click it to choose one. The strips of Approach and Area have it, and those of VFR and transit aircraft at Tower. Where a strip is too narrow for all of its boxes, it only appears once there is a service. **FIS** in the menu of the strip works at any width.
+
+The same service can be seen and changed in your aircraft lists and tags, also for aircraft without a strip. In the settings of the list, choose for its FIS column:
+
+| | |
+|---|---|
+| TAG item type | **ESFlightStripBay / Strip FIS or blank**. **Strip FIS** says *FIS* when there is no service, so that there is something to click in a tag |
+| Left button | **ESFlightStripBay / Strip - FIS menu** |
+
+The UK Controller Plugin has a service of its own, which other plugins can not read or change. If your lists show that one, what you choose there does not appear on the strips, nor the other way round, so use one or the other.
+
 ### What is shared with other controllers
 
 These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
 
-These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes.
+These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
 
 A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
 
@@ -150,7 +163,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → SMALL** | One line for each strip, to share the screen with the radar |
 | **MENU → MEDIUM** | Two lines |
 | **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
-| **MENU → PAPER** | Paper strips in plastic holders on a black board, instead of an electronic display. The flight plan is printed on them, and levels, headings, speeds and notes are written in pen |
+| **MENU → PAPER** | Paper strips in plastic holders on a black board, instead of an electronic display. The flight plan is printed on them, and levels, headings, speeds, services and notes are written in pen |
 | **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
@@ -215,12 +228,13 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strip clear`, `start`, `push`, `taxi`, `hp`, `lineup`, `takeoff`, `land`, `touchandgo`, `goaround`, `vacated`, `taxiin`, `park` | That step |
 | `.strip assume`, `refuse`, `handoff`, `release`, `approach`, `hold`, `leave` | For Approach and Area |
 | `.strip note SLOT 1236` | Put a note on it. Without text, take it away |
+| `.strip fis bs` / `ts` / `ds` / `ps` | The service it receives. Without one, take it away |
 | `.strip cock`, `menu`, `remove` | As in the menu |
 | `.strip undo` | Bring back the last strip that was removed |
 | `.strip new GABCD PA28 circuits` | Write a strip |
 | `.strip info WIP TWY J` | Add an information strip |
 
-For tags and lists there are three functions, **Strip - next step**, **Strip - menu** and **Strip - note**, and one item, **Strip note**.
+For tags and lists there are four functions, **Strip - next step**, **Strip - menu**, **Strip - note** and **Strip - FIS menu**, and three items, **Strip note**, **Strip FIS** and **Strip FIS or blank**.
 
 ## Things to know
 

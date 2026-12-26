@@ -90,6 +90,7 @@ bool IsWritten(BoxId box)
 	case BoxId::State:
 	case BoxId::StateTime:
 	case BoxId::Note:
+	case BoxId::Service:
 		return true;
 	default:
 		return false;

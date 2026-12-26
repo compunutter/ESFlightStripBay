@@ -117,6 +117,16 @@ bool ParseCommand(const std::string& line, Command& command)
 			command.what = word == "note" ? Command::What::StripNote : command.text.empty() ? Command::What::Unknown
 				: word == "new" ? Command::What::StripWrite : Command::What::StripInfo;
 		}
+		else if (word == "fis")
+		{
+			// Without a service, take it away.
+			const std::string code = Lower(Rest(words));
+			for (const Service& service : kServices)
+				if (code == Lower(service.code) || code == Lower(service.name))
+					command.text = service.code;
+			if (!command.text.empty() || code.empty() || code == "none")
+				command.what = Command::What::StripService;
+		}
 		else if (!Find(kStripWords, word, command) || !Rest(words).empty())
 			command = Command();
 		return true;
@@ -170,7 +180,7 @@ const char* WindowUsage()
 const char* StripUsage()
 {
 	return "Usage: .strip for the next step of the selected aircraft, or with clear, start, push, taxi, hp, lineup, takeoff, land, touchandgo, goaround, "
-		"vacated, taxiin, park, assume, refuse, handoff, release, approach, hold, leave, cock, menu, remove, note TEXT. Also .strip new GABCD PA28 circuits, .strip info TEXT, .strip undo";
+		"vacated, taxiin, park, assume, refuse, handoff, release, approach, hold, leave, cock, menu, remove, note TEXT, fis BS/TS/DS/PS. Also .strip new GABCD PA28 circuits, .strip info TEXT, .strip undo";
 }
 
 std::string ToText(const WindowSettings& settings)

@@ -199,6 +199,8 @@ inline void Fill(Desk& desk)
 	desk.SetNote("EXS7MR", "EAT 1244");
 	desk.SetNote("GBZNN", "circuits, right hand");
 	desk.SetNote("UAE20", "J1");
+	desk.SetService("GBZNN", "BS");
+	desk.SetService("GMPS15", "TS");
 	desk.SetNote("BAW37Z", "req start 1305");
 	desk.Cock(tower, "EIN20P");
 	desk.Cock(ground, "UAE20");
@@ -272,6 +274,7 @@ inline void FillSector(Desk& desk)
 	desk.Update(flights, At(12, 30, 0));
 	desk.Perform(Position::Area, "SHT18H", Action::Hold);
 	desk.SetNote("RYR40XC", "ride rpts FL370");
+	desk.SetService("GEOFF", "DS");
 	desk.Update(flights, At(12, 30, 25));
 }
 

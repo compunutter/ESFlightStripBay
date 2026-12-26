@@ -66,6 +66,7 @@ struct World
 	std::map<std::string, std::string> settings;
 	std::vector<std::string> messages, log, functions, items;
 	std::vector<Sent> sent;
+	std::vector<std::string> popup;		// "DS Deconfliction 5", with a * when it is the current one
 	std::string asel;
 	std::string myself = "EGCC_TWR";
 	int connection = EuroScopePlugIn::CONNECTION_TYPE_DIRECT;
@@ -280,6 +281,11 @@ void CPlugIn::SaveDataToSettings(const char* sVariableName, const char* sVariabl
 void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); }
 void CPlugIn::RegisterTagItemFunction(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.functions.push_back(sDisplayName); }
 void CPlugIn::RegisterTagItemType(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.items.push_back(sDisplayName); }
+void CPlugIn::OpenPopupList(RECT, const char* sTitle, int ColumnNumber) { CHECK(sTitle != nullptr && (ColumnNumber == 1 || ColumnNumber == 2)); g_World.popup.clear(); }
+void CPlugIn::AddPopupListElement(const char* sString1, const char* sString2, int FunctionId, bool Selected, int, bool, bool)
+{
+	g_World.popup.push_back(std::string(sString1) + " " + sString2 + " " + std::to_string(FunctionId) + (Selected ? "*" : ""));
+}
 int CPlugIn::GetConnectionType(void) const { return g_World.connection; }
 int CPlugIn::GetTransitionAltitude(void) { return 5000; }
 
@@ -472,7 +478,7 @@ void Traffic()
 
 void TestStart(HWND main, HWND view)
 {
-	CHECK(g_World.functions.size() == 3 && g_World.items.size() == 1);
+	CHECK(g_World.functions.size() == 4 && g_World.items.size() == 3);
 
 	// EuroScope loads plugins before its window is there.
 	ShowWindow(main, SW_HIDE);
@@ -673,6 +679,37 @@ void TestCommands()
 	g_World.asel = "AFR12";
 	g_Plugin->OnFunctionCall(1, "", {}, {});
 	CHECK(Told("no strip for AFR12"));
+
+	// The service of an aircraft, from a list and also without a strip.
+	const auto tag = [&](const char* callsign, int code)
+	{
+		char text[16] = "";
+		g_Plugin->OnGetTagItem(g_Plugin->FlightPlanSelect(callsign), EuroScopePlugIn::CRadarTarget(), code, 0, text, &colour, &rgb, &size);
+		return std::string(text);
+	};
+	CHECK(Strip(window, "AFR12") == nullptr && tag("AFR12", 2) == "FIS" && tag("AFR12", 3).empty());
+	g_Plugin->OnFunctionCall(4, "", { 300, 200 }, {});
+	CHECK((g_World.popup == std::vector<std::string>{ "BS Basic 5", "TS Traffic 5", "DS Deconfliction 5", "PS Procedural 5", "-- None 5*" }));
+	g_World.asel = "EZY73KM";		// meanwhile
+	g_Plugin->OnFunctionCall(5, "DS", {}, {});
+	Tick();
+	CHECK(tag("AFR12", 2) == "DS" && tag("AFR12", 3) == "DS" && tag("EZY73KM", 2) == "FIS");
+	g_World.asel = "AFR12";
+	g_Plugin->OnFunctionCall(4, "", { 300, 200 }, {});
+	CHECK(g_World.popup.size() == 5 && g_World.popup[2] == "DS Deconfliction 5*");
+	g_Plugin->OnFunctionCall(5, "nonsense", {}, {});
+	CHECK(tag("AFR12", 2) == "DS");
+	g_Plugin->OnFunctionCall(5, "TS", {}, {});
+	CHECK(tag("AFR12", 2) == "DS");		// that list was used up
+	g_Plugin->OnFunctionCall(4, "", { 300, 200 }, {});
+	g_Plugin->OnFunctionCall(5, "--", {}, {});
+	CHECK(tag("AFR12", 2) == "FIS" && tag("AFR12", 3).empty());
+	CHECK(Say(".strip fis ts") && tag("AFR12", 3) == "TS" && Say(".strip fis") && tag("AFR12", 3).empty());
+	g_World.asel.clear();
+	g_World.popup.clear();
+	g_Plugin->OnFunctionCall(4, "", { 300, 200 }, {});
+	CHECK(g_World.popup.empty());
+	g_World.asel = "AFR12";
 
 	// Another controller passes a strip.
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "MAN_E_CTR", "EGCC_TWR");

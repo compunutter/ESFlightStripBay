@@ -16,8 +16,11 @@ namespace
 const char kName[] = "ESFlightStripBay";
 const std::size_t kMostWindows = 12;
 
-enum TagFunction { kFunctionNext = 1, kFunctionMenu, kFunctionNote };
-enum TagItem { kItemNote = 1 };
+// The settings of tags and lists have these numbers in them, so they never change.
+enum TagFunction { kFunctionNext = 1, kFunctionMenu, kFunctionNote, kFunctionService, kFunctionServiceChosen };
+enum TagItem { kItemNote = 1, kItemService, kItemServiceOrBlank };
+
+const char kNoService[] = "--";
 
 struct Search
 {
@@ -93,7 +96,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		kName,
-		"1.2.0",
+		"1.3.0",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Desk(*this)
@@ -102,7 +105,10 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	RegisterTagItemFunction("Strip - next step", kFunctionNext);
 	RegisterTagItemFunction("Strip - menu", kFunctionMenu);
 	RegisterTagItemFunction("Strip - note", kFunctionNote);
+	RegisterTagItemFunction("Strip - FIS menu", kFunctionService);
 	RegisterTagItemType("Strip note", kItemNote);
+	RegisterTagItemType("Strip FIS", kItemService);
+	RegisterTagItemType("Strip FIS or blank", kItemServiceOrBlank);
 }
 
 CESFlightStripBayPlugin::~CESFlightStripBayPlugin()
@@ -275,6 +281,9 @@ void CESFlightStripBayPlugin::Refresh()
 	now.second = time.wSecond;
 	now.ticks = GetTickCount64();
 	m_Desk.SetTransition(GetTransitionAltitude());
+	for (const std::string& callsign : m_Desk.Served())
+		if (FlightPlanSelect(callsign.c_str()).IsValid())
+			m_Desk.StillHere(callsign);
 	m_Desk.Update(CollectFlights(*this, m_Desk), now);
 	StripsChanged();
 }
@@ -496,8 +505,23 @@ void CESFlightStripBayPlugin::OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFl
 
 void CESFlightStripBayPlugin::OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area)
 {
-	(void)sItemString, (void)Pt, (void)Area;
+	(void)Area;
 	const std::string callsign = Selected();
+
+	// These are also for aircraft without a strip.
+	if (FunctionId == kFunctionService)
+	{
+		OpenServiceMenu(callsign, { Pt.x, Pt.y, Pt.x + 150, Pt.y + 120 });
+		return;
+	}
+	if (FunctionId == kFunctionServiceChosen)
+	{
+		const std::string code = sItemString == nullptr ? "" : sItemString;
+		if (m_Desk.SetService(m_ServiceFor, code == kNoService ? "" : code))
+			StripsChanged();
+		m_ServiceFor.clear();
+		return;
+	}
 	BayWindow* const window = WindowWith(callsign);
 	if (window == nullptr)
 	{
@@ -515,14 +539,35 @@ void CESFlightStripBayPlugin::OnFunctionCall(int FunctionId, const char* sItemSt
 		window->AskForNote(callsign, cursor);
 }
 
+// At the tag, as those of EuroScope and other plugins. The list may be used after another aircraft
+// has been selected, so it is kept whom it is about.
+void CESFlightStripBayPlugin::OpenServiceMenu(const std::string& callsign, const RECT& area)
+{
+	m_ServiceFor = callsign;
+	if (callsign.empty())
+		return;
+	const std::string& current = m_Desk.MarksOf(callsign).service;
+	OpenPopupList(area, "FIS", 2);
+	for (const Service& service : kServices)
+		AddPopupListElement(service.code, service.name, kFunctionServiceChosen, current == service.code);
+	AddPopupListElement(kNoService, "None", kFunctionServiceChosen, current.empty());
+}
+
 void CESFlightStripBayPlugin::OnGetTagItem(EuroScopePlugIn::CFlightPlan FlightPlan, EuroScopePlugIn::CRadarTarget RadarTarget, int ItemCode, int TagData,
 	char sItemString[16], int* pColorCode, COLORREF* pRGB, double* pFontSize)
 {
 	(void)RadarTarget, (void)TagData, (void)pColorCode, (void)pRGB, (void)pFontSize;
-	if (ItemCode != kItemNote || !FlightPlan.IsValid())
+	if (!FlightPlan.IsValid())
 		return;
-	const std::string note = m_Desk.MarksOf(FlightPlan.GetCallsign()).note.substr(0, 15);
-	std::memcpy(sItemString, note.c_str(), note.size() + 1);
+	const Marks& marks = m_Desk.MarksOf(FlightPlan.GetCallsign());
+	std::string text;
+	if (ItemCode == kItemNote)
+		text = marks.note.substr(0, 15);
+	else if (ItemCode == kItemService || ItemCode == kItemServiceOrBlank)
+		text = marks.service.empty() && ItemCode == kItemService ? "FIS" : marks.service;	// an empty item can not be clicked in a tag
+	else
+		return;
+	std::memcpy(sItemString, text.c_str(), text.size() + 1);
 }
 
 // ---- commands ----------------------------------------------------------------------------
@@ -669,6 +714,8 @@ void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
 		}
 		if (command.what == Command::What::StripNote)
 			m_Desk.SetNote(callsign, command.text);
+		else if (command.what == Command::What::StripService)
+			m_Desk.SetService(callsign, command.text);
 		else if (BayWindow* const window = WindowWith(callsign))
 		{
 			const Position position = window->Settings().position;

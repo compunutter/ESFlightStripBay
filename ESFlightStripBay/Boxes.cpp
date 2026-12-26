@@ -13,7 +13,8 @@ namespace
 
 // The order of the boxes is that of CAP 493 Appendix D and of the strips in use at Bristol and
 // Manchester: time, then level, then callsign for departures and arrivals, and the callsign
-// first for those who only pass.
+// first for those who only pass. CAP 493 has no box for the type of service, but one for local use
+// at the end.
 const std::vector<Cell> kGroundOut =
 {
 	{ BoxId::Stand, BoxId::Departure, 42, 0, 3 },
@@ -72,6 +73,7 @@ const std::vector<Cell> kRadarOut =
 	{ BoxId::Sid, BoxId::Destination, 62, 1, 1 },
 	{ BoxId::Runway, BoxId::Cruise, 38, 0, 6 },
 	{ BoxId::Note, BoxId::None, 46, 4, 7 },
+	{ BoxId::Service, BoxId::None, 32, 0, 8 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -85,6 +87,7 @@ const std::vector<Cell> kRadarIn =
 	{ BoxId::Star, BoxId::Origin, 62, 1, 3 },
 	{ BoxId::Runway, BoxId::Distance, 46, 0, 1 },
 	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Service, BoxId::None, 32, 0, 7 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -94,7 +97,8 @@ const std::vector<Cell> kLocal =
 	{ BoxId::Squawk, BoxId::Rules, 42, 0, 3 },
 	{ BoxId::Runway, BoxId::Cleared, 42, 0, 2 },
 	{ BoxId::State, BoxId::StateTime, 38, 0, 1 },
-	{ BoxId::Note, BoxId::None, 70, 6, 4 },
+	{ BoxId::Note, BoxId::None, 70, 6, 5 },
+	{ BoxId::Service, BoxId::None, 32, 0, 4 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -105,7 +109,8 @@ const std::vector<Cell> kTransit =
 	{ BoxId::Cleared, BoxId::Level, 48, 0, 0 },
 	{ BoxId::Heading, BoxId::Speed, 40, 0, 2 },
 	{ BoxId::Squawk, BoxId::Rules, 42, 0, 1 },
-	{ BoxId::Note, BoxId::None, 70, 6, 4 },
+	{ BoxId::Note, BoxId::None, 70, 6, 5 },
+	{ BoxId::Service, BoxId::None, 32, 0, 4 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -121,6 +126,7 @@ const std::vector<Cell> kSector =
 	{ BoxId::Squawk, BoxId::Cruise, 42, 0, 7 },
 	{ BoxId::Route, BoxId::None, 80, 6, 8 },
 	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Service, BoxId::None, 32, 0, 9 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -179,10 +185,16 @@ const std::vector<Cell>& CellsOf(Position role, Kind kind)
 	}
 }
 
+bool HasBox(const std::vector<Cell>& cells, BoxId box)
+{
+	return std::any_of(cells.begin(), cells.end(), [&](const Cell& cell) { return cell.top == box || cell.bottom == box; });
+}
+
 bool IsEditable(BoxId box)
 {
 	switch (box)
 	{
+	case BoxId::Service:
 	case BoxId::Squawk:
 	case BoxId::Runway:
 	case BoxId::Cleared:
@@ -322,6 +334,7 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 	case BoxId::ExitLevel: return Plain(LevelText(flight.exitLevel, transition));
 	case BoxId::NextSector: return OrLabel(NextName(flight), "NEXT");
 	case BoxId::Note: return Plain(marks.note);
+	case BoxId::Service: return OrLabel(marks.service, "FIS");
 	case BoxId::Next:
 		if (desk.IsWaiting(position, flight.callsign))
 		{

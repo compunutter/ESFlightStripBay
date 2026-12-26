@@ -19,13 +19,15 @@ const Metrics kMetrics[] =
 	{ 62, 4, 3, 28, 36, 430, 140, true, 24, 18, 15 },
 };
 
-std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note)
+std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool service)
 {
 	const int width = area.right - area.left;
 	std::vector<Cell> fitting = cells;
 	for (Cell& cell : fitting)
 	{
 		// What somebody has written has to be seen.
+		if (cell.top == BoxId::Service && service)
+			cell.rank = 1;
 		if (cell.top != BoxId::Note || note == 0)
 			continue;
 		cell.rank = 1;
@@ -349,7 +351,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				{
 					RECT inner = placed.area;
 					InflateRect(&inner, -metrics.holder, -metrics.holder);
-					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, strip.bay), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
+					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, strip.bay), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size(), !desk.MarksOf(id).service.empty());
 				}
 				entry.strips.push_back(placed);
 			};

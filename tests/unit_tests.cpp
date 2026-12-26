@@ -1233,6 +1233,56 @@ void TestBoxes()
 	}
 }
 
+// The type of service, on the strips of radar and of those who only pass.
+void TestService()
+{
+	for (int position = 0; position < kPositions; ++position)
+		for (const Kind kind : { Kind::Departure, Kind::Arrival, Kind::Local, Kind::Transit })
+		{
+			const Position role = static_cast<Position>(position);
+			const bool airport = role == G || role == T;
+			if (!IsCombined(role))		// a bay of a combined board has the strips of one of the others
+				CHECK(HasBox(CellsOf(role, kind), BoxId::Service) == (!airport || kind == Kind::Transit || (kind == Kind::Local && role == T)));
+		}
+
+	Table t;
+	t.AddInbound("SHT4C", 25.0).control = Control::Mine;
+	t.Tick();
+	const auto box = [&] { return Fill(t.desk, A, *t.desk.Find("SHT4C"), BoxId::Service); };
+	CHECK(box().text == "FIS" && box().tone == Tone::Label && t.desk.Served().empty() && IsEditable(BoxId::Service));
+	CHECK(!t.desk.SetService("SHT4C", "XS") && !t.desk.SetService("SHT4C", "ds") && !t.desk.SetService("", "DS") && t.desk.Served().empty());
+
+	// In a narrow strip it takes the room of others only when there is something in it.
+	const auto shown = [&](int width, Size size)
+	{
+		const Scene scene = Arrange(t.desk, A, { 0, 0, width, 700 }, size, {}, {}, 1);
+		const std::vector<BoxArea>& boxes = scene.Find("SHT4C")->boxes;
+		return std::any_of(boxes.begin(), boxes.end(), [](const BoxArea& each) { return each.id == BoxId::Service; });
+	};
+	CHECK(shown(700, Size::Medium) && !shown(340, Size::Medium) && !shown(300, Size::Small));
+	for (const Service& service : kServices)
+	{
+		CHECK(t.desk.SetService("SHT4C", service.code) && box().text == service.code && box().tone == Tone::Plain);
+		CHECK(shown(700, Size::Medium) && shown(340, Size::Medium) && shown(300, Size::Small) && shown(430, Size::Large));
+	}
+	CHECK(t.desk.SetService("SHT4C", "") && box().text == "FIS" && t.euroscope.calls.empty());
+
+	// One without a strip is remembered as long as EuroScope knows it, and a while after that.
+	CHECK(t.desk.SetService("AFR12", "DS") && t.desk.Served() == std::vector<std::string>{ "AFR12" });
+	for (int minutes = 0; minutes < 40; minutes += 5)
+	{
+		t.desk.StillHere("AFR12");
+		t.Tick(300);
+	}
+	CHECK(t.desk.MarksOf("AFR12").service == "DS");
+	t.Tick(300);
+	CHECK(t.desk.MarksOf("AFR12").service == "DS");
+	t.Tick(400);
+	CHECK(t.desk.MarksOf("AFR12").service.empty() && t.desk.Served().empty());
+	t.desk.StillHere("NOBODY");
+	CHECK(t.desk.MarksOf("NOBODY").seen == 0);
+}
+
 void TestShare()
 {
 	CHECK((Share(100, { 1, 1 }, { 10, 10 }) == std::vector<int>{ 50, 50 }));
@@ -1503,6 +1553,9 @@ void TestCommands()
 	CHECK(!ParseCommand("", command) && !ParseCommand("strips", command) && !ParseCommand(".stripes", command) && !ParseCommand("hello .strips", command));
 	CHECK(is(".strips", What::Toggle) && is(".STRIPS  On ", What::Show) && is(".strips 2", What::Toggle, 0, 2) && is(".strips 2 off", What::Hide, 0, 2));
 	CHECK(is(".strips twr", What::Position, 1) && is(".strips 3 area", What::Position, 3, 3) && is(".strips auto", What::Automatic));
+	const auto service = [](const char* line) { Command c; return ParseCommand(line, c) && c.what == What::StripService ? c.text : std::string("no"); };
+	CHECK(service(".strip fis ds") == "DS" && service(".STRIP FIS Basic") == "BS" && service(".strip fis  procedural ") == "PS");
+	CHECK(service(".strip fis").empty() && service(".strip fis none").empty() && service(".strip fis xs") == "no" && service(".strip fis ds ts") == "no");
 	CHECK(is(".strips paper", What::Paper, 1) && is(".strips electronic", What::Paper, 0) && is(".strips touch", What::Size, 2));
 	CHECK(is(".strips bottom", What::Dock, static_cast<int>(Dock::Bottom)) && is(".strips detach", What::Dock, static_cast<int>(Dock::Apart)));
 	CHECK(is(".strips TWR+GND", What::Position, 5) && is(".strips gnd+twr", What::Position, 5) && is(".strips 2 twr+gnd+app", What::Position, 6, 2));
@@ -1583,6 +1636,7 @@ int main()
 	TestLevels();
 	TestBoxes();
 	TestShare();
+	TestService();
 	TestScene();
 	TestPositions();
 	TestAnswers();
