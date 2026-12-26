@@ -109,6 +109,14 @@ const BayArea* Scene::BayAt(POINT point) const
 	return nullptr;
 }
 
+const BayArea* Scene::FindBay(BayId id) const
+{
+	for (const BayArea& bay : bays)
+		if (bay.bay->id == id)
+			return &bay;
+	return nullptr;
+}
+
 const StripArea* Scene::StripAt(POINT point) const
 {
 	const BayArea* const bay = BayAt(point);
@@ -188,6 +196,11 @@ std::vector<int> Share(int total, const std::vector<int>& weights, const std::ve
 	return sizes;
 }
 
+bool IsMerged(Position position, int width, Size size, int columns)
+{
+	return IsCombined(position) && (columns == 1 || (columns == 0 && width < 2 * MetricsOf(size).column));
+}
+
 // Which bays go into which column, from the top. A low and wide window, such as one along the
 // bottom of the radar, has room beside each other for what is above each other otherwise.
 static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position position, int width, int height, int least, int chosen)
@@ -198,6 +211,12 @@ static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position p
 	const bool whole = bays.size() == BaysOf(position).size();	// without the bays for radar three are enough
 	const int count = chosen > 0 ? std::min(chosen, limit) : std::min(whole ? limit : 3, room);
 	std::vector<std::vector<const Bay*>> columns(count);
+	if (count == 1 && IsCombined(position))
+	{
+		for (const Bay& bay : MergedBaysOf(position))
+			columns.front().push_back(&bay);
+		return columns;
+	}
 	for (const Bay* const bay : bays)
 	{
 		// With two columns the middle one, where most happens, keeps a side to itself. On a
@@ -242,7 +261,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			BayArea entry;
 			entry.bay = &bay;
 			entry.folded = folded.count(bay.id) != 0;
-			entry.content = static_cast<int>(desk.At(position).In(bay.id).size()) * pitch
+			entry.content = static_cast<int>(desk.StripsIn(position, bay).size()) * pitch
 				+ static_cast<int>(desk.Groups(position, bay.id).size()) * (metrics.group + metrics.gap);
 			const int least = scene.columns == 1 ? 0 : metrics.strip / 2;
 			needs.push_back(metrics.header + kDivider + (entry.folded ? 0 : std::max(least, entry.content + (entry.content > 0 ? 2 * kMargin : 0))));
@@ -250,12 +269,23 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			bays.push_back(entry);
 		}
 
+		// Of a folded bay the title is always there, or it could not be unfolded.
+		std::vector<int> titles(bays.size(), 0);
+		int room = height;
+		for (std::size_t i = 0; i < bays.size(); ++i)
+			if (bays[i].folded)
+			{
+				titles[i] = std::min(needs[i], room);
+				room -= titles[i];
+				needs[i] = 0;
+			}
+
 		// Whatever is short of room, the runways are not.
 		int need = 0;
 		for (const int each : needs)
 			need += each;
 		for (std::size_t i = 0; i < bays.size(); ++i)
-			if (need > height && bays[i].bay->grouping == Grouping::Runway)
+			if (need > room && bays[i].bay->grouping == Grouping::Runway)
 				weights[i] *= 10;
 
 		// The strips of a sector have the most on them.
@@ -266,7 +296,9 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 		};
 		const int left = edge(column);
 		const int right = edge(column + 1) - (column + 1 < scene.columns ? kDivider : 0);
-		const std::vector<int> heights = Share(height, weights, needs);
+		std::vector<int> heights = Share(room, weights, needs);
+		for (std::size_t i = 0; i < bays.size(); ++i)
+			heights[i] += titles[i];
 		int y = area.top;
 		for (std::size_t i = 0; i < bays.size(); ++i)
 		{
@@ -282,9 +314,9 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				continue;
 			}
 
-			const int room = entry.body.bottom - entry.body.top - 2 * kMargin;
+			const int inside = entry.body.bottom - entry.body.top - 2 * kMargin;
 			const auto wanted = scroll.find(bay.id);
-			entry.scroll = wanted == scroll.end() ? 0 : std::max(0, std::min(wanted->second, entry.content - room));
+			entry.scroll = wanted == scroll.end() ? 0 : std::max(0, std::min(wanted->second, entry.content - inside));
 
 			// Works from the front to the back, whichever end the front is at.
 			int along = kMargin - entry.scroll;
@@ -317,12 +349,12 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				{
 					RECT inner = placed.area;
 					InflateRect(&inner, -metrics.holder, -metrics.holder);
-					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, bay.id), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
+					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, strip.bay), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size());
 				}
 				entry.strips.push_back(placed);
 			};
 
-			const std::vector<std::string>& strips = desk.At(position).In(bay.id);
+			const std::vector<std::string> strips = desk.StripsIn(position, bay);
 			if (bay.grouping == Grouping::None)
 				for (const std::string& id : strips)
 					add(id);
@@ -342,6 +374,66 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 	return scene;
 }
 
+// Within a merged bay the strips around the point say which part of it is meant. Where they leave
+// a choice the strip stays what it is, and in the empty space behind all of them as well. So an
+// aircraft only gets another state when its strip is put among those that have it.
+static void AimWithin(Target& target, const BayArea& area, const Desk& desk, Position position, POINT point, const std::string& dragged)
+{
+	const Bay& bay = *area.bay;
+	const auto partOf = [&](BayId id) { return static_cast<int>(std::find(bay.parts.begin(), bay.parts.end(), id) - bay.parts.begin()); };
+	const auto partOfStrip = [&](const StripArea& strip) { return partOf(desk.FindStrip(position, strip.id)->bay); };
+	const Strip* const strip = desk.FindStrip(position, dragged);
+	int part = partOf(desk.PartFor(position, bay, dragged));
+	const auto choose = [&]
+	{
+		target.bay = bay.parts[part];
+		if (strip != nullptr && !strip->info && strip->bay != target.bay)
+			target.into = FindBay(position, target.bay)->title;
+	};
+	if (area.folded)
+	{
+		choose();
+		return;
+	}
+
+	std::vector<const StripArea*> others;
+	for (const StripArea& each : area.strips)
+		if (each.id != dragged)
+			others.push_back(&each);
+	const auto next = std::find_if(others.begin(), others.end(), [&](const StripArea* each)
+	{
+		const int middle = (each->area.top + each->area.bottom) / 2;
+		return bay.fromBottom ? point.y > middle : point.y < middle;
+	});
+	bool among = next != others.end();
+	if (!among && !others.empty())
+	{
+		const RECT& last = others.back()->area;
+		among = (bay.fromBottom ? last.top - point.y : point.y - last.bottom) < (last.bottom - last.top) / 2;
+	}
+	if (strip != nullptr && strip->info && next != others.begin())
+		part = partOfStrip(**(next - 1));	// it has no state, so it goes right there
+	else if (among)
+	{
+		const int front = next == others.begin() ? 0 : partOfStrip(**(next - 1));
+		const int back = next == others.end() ? static_cast<int>(bay.parts.size()) - 1 : partOfStrip(**next);
+		part = std::max(front, std::min(part, back));
+	}
+	choose();
+	if (among && next != others.end() && partOfStrip(**next) == part)
+		target.before = (*next)->id;
+
+	// The line is where the strip will be, which is not always where the point is.
+	int at = bay.fromBottom ? area.body.bottom - kMargin : area.body.top + kMargin;
+	for (const StripArea* const each : others)
+	{
+		if (each->id == target.before || partOfStrip(*each) > part)
+			break;
+		at = bay.fromBottom ? each->area.top - 1 : each->area.bottom + 1;
+	}
+	target.mark = { area.body.left + kMargin, at, area.body.right - kMargin, at };
+}
+
 Target TargetAt(const Scene& scene, const Desk& desk, Position position, POINT point, const std::string& dragged)
 {
 	Target target;
@@ -350,6 +442,9 @@ Target TargetAt(const Scene& scene, const Desk& desk, Position position, POINT p
 		return target;
 	target.valid = true;
 	target.bay = bay->bay->id;
+	const bool merged = !bay->bay->parts.empty();
+	if (merged)
+		AimWithin(target, *bay, desk, position, point, dragged);
 	if (bay->folded)
 	{
 		target.mark = bay->header;
@@ -357,7 +452,9 @@ Target TargetAt(const Scene& scene, const Desk& desk, Position position, POINT p
 	}
 
 	RECT edge = { bay->body.left + kMargin, bay->body.top + kMargin, bay->body.right - kMargin, bay->body.top + kMargin };
-	if (bay->bay->fromBottom)
+	if (merged)
+		edge = target.mark;
+	else if (bay->bay->fromBottom)
 		edge.top = edge.bottom = bay->body.bottom - kMargin;
 	for (const GroupArea& group : bay->groups)
 	{
@@ -369,7 +466,7 @@ Target TargetAt(const Scene& scene, const Desk& desk, Position position, POINT p
 
 	for (const StripArea& strip : bay->strips)
 	{
-		if (strip.id == dragged || (!bay->groups.empty() && desk.GroupOf(position, target.bay, strip.id) != target.group))
+		if (merged || strip.id == dragged || (!bay->groups.empty() && desk.GroupOf(position, target.bay, strip.id) != target.group))
 			continue;
 		const int middle = (strip.area.top + strip.area.bottom) / 2;
 		if (bay->bay->fromBottom ? point.y > middle : point.y < middle)

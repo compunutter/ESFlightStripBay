@@ -57,7 +57,8 @@ public:
 
 	void Paint(HDC dc, const RECT& client, const View& view);
 
-	enum class Font { Callsign, Text, Tiny };
+	// Strips of paper are printed, and what the controller decides is written on them.
+	enum class Font { Callsign, Text, Tiny, PrintCallsign, PrintText, PenCallsign, PenText };
 	void Text(HDC dc, Size size, Font font, const std::string& text, RECT area, UINT format, COLORREF colour);
 
 private:
@@ -68,14 +69,18 @@ private:
 	};
 
 	const Fonts& FontsOf(Size size, Font font);
+	HBRUSH PaperOf(COLORREF colour, int height);
+	void PaintPaper(HDC dc, const RECT& area, COLORREF colour, const std::string& id);
+	void PaintHolder(HDC dc, const RECT& area, COLORREF colour, int thickness);
 	void PaintBar(HDC dc, const View& view);
 	void PaintBay(HDC dc, const View& view, const BayArea& bay);
 	void PaintGroup(HDC dc, const View& view, const BayArea& bay, const GroupArea& group);
 	void PaintStrip(HDC dc, const View& view, const BayArea& bay, const StripArea& strip, POINT offset);
-	void PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind);
+	void PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind, int sequence);
 	void PaintInk(HDC dc, const View& view, const RECT& area, const Stroke& stroke, bool light);
 
 	std::map<int, Fonts> m_Fonts;
+	std::map<std::pair<COLORREF, int>, HBRUSH> m_Papers;
 	ULONG_PTR m_Gdiplus = 0;
 };
 

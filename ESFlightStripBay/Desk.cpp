@@ -176,6 +176,39 @@ std::vector<const Bay*> Desk::Shown(Position position) const
 	return bays;
 }
 
+std::vector<std::string> Desk::StripsIn(Position position, const Bay& bay) const
+{
+	if (bay.parts.empty())
+		return At(position).In(bay.id);
+	std::vector<std::string> strips;
+	for (const BayId part : bay.parts)
+	{
+		const std::vector<std::string>& more = At(position).In(part);
+		strips.insert(strips.end(), more.begin(), more.end());
+	}
+	return strips;
+}
+
+// A strip that is in the merged bay already stays in its part of it. For one from elsewhere it is
+// what its aircraft would do there.
+BayId Desk::PartFor(Position position, const Bay& merged, const std::string& id) const
+{
+	const auto has = [&](BayId bay) { return std::find(merged.parts.begin(), merged.parts.end(), bay) != merged.parts.end(); };
+	const Strip* const strip = FindStrip(position, id);
+	const Flight* const flight = Find(id);
+	if (strip != nullptr && has(strip->bay))
+		return strip->bay;
+	if (has(BayId::Holding) && (strip == nullptr || !has(strip->automatic) || strip->automatic == BayId::TaxiOut))
+		return BayId::Holding;		// back from the runway
+	if (strip != nullptr && has(strip->automatic))
+		return strip->automatic;
+	const Kind kind = flight == nullptr ? Kind::Departure : KindOf(position, *flight);
+	for (const BayId bay : { BayId::Circuit, BayId::Transits, BayId::Accepted })
+		if (has(bay) && kind == (bay == BayId::Circuit ? Kind::Local : Kind::Transit))
+			return bay;
+	return merged.parts.front();
+}
+
 // With several positions on one board every bay still belongs to one of them. Its strips have
 // the boxes that are needed there.
 Position Desk::RoleIn(Position position, BayId bay) const

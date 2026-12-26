@@ -81,6 +81,8 @@ int main(int argc, char** argv)
 		const std::string selected = position == Position::Area ? "RYR40XC" : position == Position::Approach ? "SHT4C" : "VIR75Y";
 		Picture(painter, used, name + "-electronic.png", 1200, 640, position, Size::Medium, false, selected);
 		Picture(painter, used, name + "-paper.png", 1200, 640, position, Size::Medium, true, selected);
+		Picture(painter, used, name + "-paper-narrow.png", 340, 900, position, Size::Small, true, selected);
+		Picture(painter, used, name + "-paper-touch.png", 1920, 1040, position, Size::Large, true, selected);
 		Picture(painter, used, name + "-narrow.png", 340, 900, position, Size::Small, false, selected);
 		Picture(painter, used, name + "-touch.png", 1920, 1040, position, Size::Large, false, selected);
 		Picture(painter, used, name + "-collapsed.png", 560, 0, position, Size::Medium, false, selected, true);
@@ -88,6 +90,10 @@ int main(int argc, char** argv)
 	Picture(painter, desk, folder + "\\all-wide.png", 1600, 900, Position::All, Size::Medium, false, "SHT4C");
 	Picture(painter, desk, folder + "\\tower-ground-approach-wide.png", 1600, 900, Position::TowerGroundApproach, Size::Medium, false, "SHT4C");
 	Picture(painter, desk, folder + "\\tower-one-column.png", 900, 900, Position::Tower, Size::Medium, false, "VIR75Y", false, "", { 0, 0 }, 1);
+	Picture(painter, desk, folder + "\\tower-ground-one-column.png", 700, 900, Position::TowerGround, Size::Medium, false, "VIR75Y", false, "", { 0, 0 }, 1);
+	Picture(painter, desk, folder + "\\tower-ground-approach-one-column.png", 700, 1290, Position::TowerGroundApproach, Size::Medium, false, "SHT4C", false, "", { 0, 0 }, 1);
+	Picture(painter, desk, folder + "\\all-one-column.png", 700, 1290, Position::All, Size::Medium, false, "SHT4C", false, "", { 0, 0 }, 1);
+	Picture(painter, desk, folder + "\\all-one-column-paper.png", 700, 1290, Position::All, Size::Medium, true, "SHT4C", false, "", { 0, 0 }, 1);
 	Picture(painter, desk, folder + "\\tower-ground-approach-tight.png", 700, 900, Position::TowerGroundApproach, Size::Medium, false, "", false, "", { 0, 0 }, 4);
 	Picture(painter, desk, folder + "\\all-docked-bottom.png", 1920, 360, Position::All, Size::Medium, false);
 	desk.SetRadar(false);
@@ -96,5 +102,6 @@ int main(int argc, char** argv)
 	Picture(painter, desk, folder + "\\tower-bottom.png", 2400, 260, Position::Tower, Size::Medium, false);
 	Picture(painter, desk, folder + "\\tower-docked-bottom.png", 1600, 360, Position::Tower, Size::Medium, false);
 	Picture(painter, desk, folder + "\\tower-dragging.png", 1200, 640, Position::Tower, Size::Medium, false, "", false, "KLM60N", { 460, 330 });
+	Picture(painter, desk, folder + "\\merged-dragging.png", 700, 900, Position::TowerGround, Size::Medium, false, "", false, "SHT8L", { 120, 640 }, 1);
 	return 0;
 }

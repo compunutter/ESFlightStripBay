@@ -549,6 +549,185 @@ void TestCombinedSteps()
 	}
 }
 
+// In one column a combined board has a few merged bays, and nothing is lost by that.
+void TestMerged()
+{
+	const RECT slim = { 0, 0, 600, 1200 };
+	for (const Position position : { TG, TGA, E })
+	{
+		const std::vector<Bay>& merged = MergedBaysOf(position);
+		CHECK(merged.size() == 5);
+		for (const Bay& bay : BaysOf(position))
+		{
+			int homes = 0;
+			for (const Bay& each : merged)
+				homes += each.id == bay.id || std::count(each.parts.begin(), each.parts.end(), bay.id) == 1;
+			CHECK(homes == 1);
+		}
+		for (const Bay& each : merged)
+			for (const BayId part : each.parts)
+				CHECK(FindBay(position, part) != nullptr && FindBay(position, each.id) == nullptr);
+
+		// Only in one column, whether that is chosen or there is no room for more.
+		Table t;
+		for (const int width : { 200, 500, 639, 640, 900, 2000 })
+			for (int columns = 0; columns <= kMostColumns; ++columns)
+				CHECK(IsMerged(position, width, Size::Medium, columns) == (Arrange(t.desk, position, { 0, 0, width, 900 }, Size::Medium, {}, {}, columns).bays.size() == 5));
+	}
+	for (const Position position : { G, T, A, C })
+		CHECK(!IsMerged(position, 300, Size::Medium, 1));
+
+	for (const Position position : { TG, TGA, E })
+	{
+		Table t;
+		t.Add("PEND1", "EGCC", "EGPF");
+		t.Add("PEND2", "EGCC", "EGPF");
+		t.Add("CLRD1", "EGCC", "EGPF").clearance = true;
+		t.Add("PUSH1", "EGCC", "EGPF").ground = GroundState::Push;
+		t.Add("TAXI1", "EGCC", "EGPF").ground = GroundState::Taxi;
+		t.Add("TAXI2", "EGCC", "EGPF").ground = GroundState::Taxi;
+		t.AddInbound("ARR1", 5.0);
+		t.AddInbound("ARR2", 8.0);
+		t.AddInbound("ARR3", 25.0);
+		t.Tick();
+		t.Do(position, "TAXI1", Action::HoldingPoint);
+		CHECK(t.Bay(position, "TAXI1") == BayId::Holding && t.Bay(position, "CLRD1") == BayId::Cleared && t.Bay(position, "PUSH1") == BayId::StartPush);
+
+		const auto look = [&] { return Arrange(t.desk, position, slim, Size::Medium, {}, {}); };
+		const auto order = [&](BayId bay)
+		{
+			const Scene scene = look();
+			std::vector<std::string> found;
+			for (const StripArea& strip : scene.FindBay(bay)->strips)
+				found.push_back(strip.id);
+			return found;
+		};
+		typedef std::vector<std::string> Strips;
+		const Strips first = order(BayId::MergedDepartures);
+		CHECK(first.size() == 6 && Strips(first.begin(), first.begin() + 4) == (Strips{ "TAXI1", "TAXI2", "PUSH1", "CLRD1" }));
+		CHECK((order(BayId::MergedArrivals) == Strips{ "ARR1", "ARR2", "ARR3" }));
+		{
+			// The next departure is at the top and the next arrival at the bottom, both at the runway.
+			const Scene scene = look();
+			CHECK(scene.Find("TAXI1")->area.bottom < scene.Find("PUSH1")->area.top && scene.Find("ARR1")->area.top > scene.Find("ARR3")->area.bottom);
+			CHECK(scene.FindBay(BayId::MergedArrivals)->area.bottom == scene.FindBay(BayId::Runway)->area.top);
+			CHECK(scene.FindBay(BayId::Runway)->area.bottom == scene.FindBay(BayId::MergedDepartures)->area.top);
+			CHECK(scene.Find("PEND1")->boxes.back().id == BoxId::Next);
+		}
+
+		// Puts a strip above or below another one, and says what it is there.
+		const auto aim = [&](const std::string& id, const std::string& other, bool above)
+		{
+			const Scene scene = look();
+			const RECT& area = scene.Find(other)->area;
+			return TargetAt(scene, t.desk, position, { 200, above ? area.top + 5 : area.bottom - 5 }, id);
+		};
+		const auto drop = [&](const std::string& id, const Target& target)
+		{
+			CHECK(target.valid && FindBay(position, target.bay) != nullptr);
+			t.desk.Move(position, id, target.bay, target.before, target.group);
+			if (t.desk.Find(id) != nullptr)
+				t.Echo(id);
+			t.Tick();
+		};
+
+		// Among its own kind only the order changes, and at the edge of them as well.
+		Target target = aim("PEND1", "PEND2", true);
+		CHECK(target.bay == BayId::Pending && *target.into == '\0');
+		target = aim("PEND1", "CLRD1", false);
+		CHECK(target.bay == BayId::Pending && *target.into == '\0' && target.before == (order(BayId::MergedDepartures)[4] == "PEND1" ? "PEND2" : order(BayId::MergedDepartures)[4]));
+		target = aim("PUSH1", "CLRD1", true);
+		CHECK(target.bay == BayId::StartPush && target.before.empty() && *target.into == '\0');
+
+		// Put before one that is further on it becomes the same, and the line says so.
+		target = aim("CLRD1", "PUSH1", true);
+		CHECK(target.bay == BayId::StartPush && target.before == "PUSH1" && std::string(target.into) == "START / PUSH");
+		drop("CLRD1", target);
+		CHECK(t.Bay(position, "CLRD1") == BayId::StartPush && t.Of("CLRD1").ground == GroundState::StartUp);
+		CHECK((Strips{ order(BayId::MergedDepartures)[2], order(BayId::MergedDepartures)[3] } == Strips{ "CLRD1", "PUSH1" }));
+
+		// In the empty space behind all of them nothing changes but the order.
+		{
+			const Scene scene = look();
+			const BayArea& bay = *scene.FindBay(BayId::MergedDepartures);
+			target = TargetAt(scene, t.desk, position, { 200, bay.body.bottom - 3 }, "TAXI2");
+			if (bay.strips.back().area.bottom + 40 < bay.body.bottom)
+				CHECK(target.bay == BayId::TaxiOut && target.before.empty() && *target.into == '\0' && target.mark.top < scene.Find("PUSH1")->area.top);
+		}
+
+		// To the runway and back. One that is taxiing is at the holding point again.
+		const auto to = [&](const std::string& id, BayId bay)
+		{
+			const Scene scene = look();
+			const RECT& body = scene.FindBay(bay)->body;
+			return TargetAt(scene, t.desk, position, { 200, bay == BayId::MergedDepartures ? body.top + 4 : (body.top + body.bottom) / 2 }, id);
+		};
+		drop("TAXI1", to("TAXI1", BayId::Runway));
+		CHECK(t.Bay(position, "TAXI1") == BayId::Runway);
+		target = to("TAXI1", BayId::MergedDepartures);
+		CHECK(target.bay == BayId::Holding && std::string(target.into) == "HOLDING POINT");
+		drop("TAXI1", target);
+		CHECK(t.Bay(position, "TAXI1") == BayId::Holding && order(BayId::MergedDepartures).front() == "TAXI1");
+
+		// Wherever a strip is dropped it ends up in a bay that the board has, once, and where the line was.
+		for (LONG y = slim.top; y < slim.bottom; y += 7)
+		{
+			for (const char* const id : { "PEND1", "TAXI2", "ARR2" })
+			{
+				const Scene scene = look();
+				target = TargetAt(scene, t.desk, position, { 300, y }, id);
+				CHECK(target.valid && FindBay(position, target.bay) != nullptr && scene.BayAt({ 300, y })->area.top <= target.mark.top && scene.BayAt({ 300, y })->area.bottom >= target.mark.bottom);
+				CHECK(target.before.empty() || t.Bay(position, target.before) == target.bay);
+				if (y % 5 == 0)
+				{
+					drop(id, target);
+					CHECK(Places(t, id, position) <= 1);
+				}
+			}
+		}
+
+		// An information strip goes exactly where it is put, and is nobody's state.
+		const std::string info = t.desk.AddInfo(position, BayId::Runway, "WORK IN PROGRESS", InfoColour::Orange);
+		{
+			const Scene scene = look();
+			const std::vector<StripArea>& strips = scene.FindBay(BayId::MergedDepartures)->strips;
+			if (strips.size() >= 2)
+			{
+				const std::string above = strips[0].id, under = strips[1].id;
+				target = aim(info, above, false);
+				CHECK(*target.into == '\0');
+				drop(info, target);
+				const Strips now = order(BayId::MergedDepartures);
+				CHECK(now.size() > 2 && now[0] == above && now[1] == info && now[2] == under);
+			}
+		}
+
+		// A folded one still takes strips.
+		const Scene folded = Arrange(t.desk, position, slim, Size::Medium, {}, { BayId::MergedDepartures });
+		CHECK(folded.FindBay(BayId::MergedDepartures)->folded && folded.FindBay(BayId::MergedDepartures)->strips.empty());
+		const RECT& header = folded.FindBay(BayId::MergedDepartures)->header;
+		CHECK(FindBay(position, TargetAt(folded, t.desk, position, { 200, header.top + 4 }, "ARR3").bay) != nullptr);
+	}
+
+	// One that has not left its stand is still there after a visit to the runway by mistake.
+	Table t;
+	t.Add("PEND1", "EGCC", "EGPF");
+	t.Tick();
+	t.desk.Move(TG, "PEND1", BayId::Runway, "", "");
+	t.Tick();
+	CHECK(t.Bay(TG, "PEND1") == BayId::Runway && t.desk.PartFor(TG, MergedBaysOf(TG)[3], "PEND1") == BayId::Pending);
+
+	// Collapsed it counts the same bays as it shows.
+	FrameState state;
+	state.position = TG;
+	state.collapsed = state.merged = true;
+	std::vector<std::string> counts;
+	for (const BarItem& item : Surround(t.desk, { 0, 0, 900, 24 }, state).items)
+		if (item.id == BarId::BayCount)
+			counts.push_back(item.text);
+	CHECK((counts == std::vector<std::string>{ "AIR 0", "ARR 0", "RWY 1", "DEP 0", "IN 0" }));
+}
+
 // A tower that covers ground and delivery, with radar controllers above it.
 void TestAllTower()
 {
@@ -598,7 +777,8 @@ void TestAllTower()
 	CHECK(Arrange(t.desk, E, { 0, 0, 1000, 900 }, Size::Medium, {}, {}).columns == 3);
 	CHECK(BaysOf(T).size() == t.desk.Shown(T).size());
 
-	// In a small window full of strips others have to be scrolled, but not the runways.
+	// In a small window full of strips others have to be scrolled, but not the runways. The title
+	// of a folded bay is there as well.
 	Table busy;
 	for (int i = 0; i < 40; ++i)
 		busy.Add("DEP" + std::to_string(i), "EGCC", "EGPF").ground = i < 2 ? GroundState::Depart : i < 20 ? GroundState::Taxi : GroundState::Push;
@@ -610,8 +790,17 @@ void TestAllTower()
 		{
 			if (bay.bay->id == BayId::Runway)
 				CHECK(bay.strips.size() == 2 && bay.groups.size() == 2 && bay.strips.back().area.bottom <= bay.body.bottom && bay.groups.back().area.bottom <= bay.body.bottom);
-			if (bay.bay->id == BayId::TaxiOut || bay.bay->id == BayId::TowerTaxi)
+			if (bay.bay->id == BayId::MergedDepartures || bay.bay->id == BayId::TowerTaxi)
 				CHECK(bay.content > bay.body.bottom - bay.body.top && bay.body.bottom - bay.body.top > 60);
+		}
+		for (const int height : { 800, 300, 60 })
+		{
+			for (const Bay& bay : position == E ? MergedBaysOf(E) : BaysOf(T))
+			{
+				const Scene folded = Arrange(busy.desk, position, { 0, 0, 340, height }, Size::Small, {}, { bay.id });
+				const RECT& header = folded.FindBay(bay.id)->header;
+				CHECK(header.bottom - header.top == MetricsOf(Size::Small).header && header.bottom <= height && folded.bays.back().area.bottom <= height);
+			}
 		}
 	}
 
@@ -1082,7 +1271,7 @@ void TestScene()
 					const int chosen = p / kPositions;
 					const RECT area = { 10, 20, 10 + width, 20 + height };
 					const Scene scene = Arrange(t.desk, position, area, size, {}, {}, chosen);
-					CHECK(scene.bays.size() == BaysOf(position).size());
+					CHECK(scene.bays.size() == (scene.columns == 1 && IsCombined(position) ? 5 : BaysOf(position).size()));
 					CHECK(chosen == 0 || scene.columns == std::min(chosen, ColumnsOf(position)));
 					std::vector<long> columns(static_cast<std::size_t>(scene.columns), 0);
 					for (const BayArea& bay : scene.bays)
@@ -1219,6 +1408,29 @@ void TestPositions()
 	CHECK((tabs(260, T) == std::vector<Position>{ G, T, A, C, E }));
 	const std::vector<Position> few = tabs(200, TGA);
 	CHECK(std::find(few.begin(), few.end(), TGA) != few.end());
+
+	// Tabs do not touch, and there is more between those for one position, the combined ones and the airports.
+	for (const Size size : { Size::Small, Size::Medium, Size::Large })
+	{
+		for (int width = 150; width < 1300; width += 25)
+		{
+			FrameState state;
+			state.size = size;
+			const Frame frame = Surround(t.desk, { 0, 0, width, 600 }, state);
+			const BarItem* last = nullptr;
+			for (const BarItem& item : frame.items)
+			{
+				if (item.id != BarId::Tab && item.id != BarId::Title)
+					continue;
+				if (last != nullptr)
+				{
+					const bool next = item.id != last->id || IsCombined(static_cast<Position>(item.value)) != IsCombined(static_cast<Position>(last->value));
+					CHECK(item.area.left - last->area.right >= (next ? 6 : 1));
+				}
+				last = &item;
+			}
+		}
+	}
 	CHECK(!PositionFor("EGCC_ATIS", position) && !PositionFor("SOMEBODY", position) && !PositionFor("", position));
 }
 
@@ -1329,7 +1541,7 @@ void TestSettings()
 	settings.apart = { -1900, -20, -100, 1000 };	// a second screen on the left
 	settings.extent = 420;
 	settings.opacity = 70;
-	settings.folded = { BayId::Cleared, BayId::Transferred };
+	settings.folded = { BayId::Cleared, BayId::Transferred, BayId::MergedDepartures };
 	const std::string text = ToText(settings);
 	CHECK(same(FromText(text), settings) && text.find(':') == std::string::npos && text.find('\n') == std::string::npos);
 
@@ -1360,6 +1572,7 @@ int main()
 	TestTowerGround();
 	TestTowerGroundApproach();
 	TestCombinedSteps();
+	TestMerged();
 	TestArrival();
 	TestCircuits();
 	TestSector();

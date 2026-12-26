@@ -13,12 +13,17 @@ struct Wish
 	BarItem item;
 	int rank;	// the highest go first when there is no room
 	bool right;
+	int group = 0;	// there is a wider gap between two of these
 };
 
+// Of the text alone, in bold Arial.
 int WidthOf(const std::string& text, Size size)
 {
-	const int height = MetricsOf(size).text;
-	return static_cast<int>(text.size()) * height * 62 / 100 + height;
+	static const int capitals[] = { 72, 72, 72, 72, 67, 61, 78, 72, 28, 56, 72, 61, 83, 72, 78, 67, 78, 72, 67, 61, 72, 67, 94, 67, 67, 61 };
+	int width = 0;
+	for (const char letter : text)
+		width += letter >= 'A' && letter <= 'Z' ? capitals[letter - 'A'] : letter == ' ' || letter == ':' || letter == '-' ? 33 : 58;
+	return (width * MetricsOf(size).text + 99) / 100;
 }
 
 std::string RunwayText(const Desk& desk, Position position)
@@ -33,27 +38,40 @@ std::string RunwayText(const Desk& desk, Position position)
 
 void Lay(const RECT& bar, Size size, std::vector<Wish> wishes, std::vector<BarItem>& items)
 {
+	// What is around the text gives way first, and then whole items do.
 	const int room = bar.right - bar.left;
+	const int text = MetricsOf(size).text;
+	const int least = text * 3 / 4, most = text * 3 / 2, apart = text * 2 / 3;
+	int around = most;
+	const auto gapBefore = [&](std::size_t at) { return at > 0 && wishes[at].group != wishes[at - 1].group ? apart : 0; };
 	const auto total = [&]
 	{
 		int sum = 0;
-		for (const Wish& wish : wishes)
-			sum += WidthOf(wish.item.text, size) + 1;
+		for (std::size_t i = 0; i < wishes.size(); ++i)
+			sum += WidthOf(wishes[i].item.text, size) + around + 1 + (wishes[i].right ? 0 : gapBefore(i));
 		return sum;
 	};
 	while (!wishes.empty() && total() > room)
 	{
+		if (around > least)
+		{
+			--around;
+			continue;
+		}
 		const auto worst = std::max_element(wishes.begin(), wishes.end(), [](const Wish& left, const Wish& right) { return left.rank < right.rank; });
 		if (worst->rank == 0)
 			break;
 		wishes.erase(worst);
+		around = most;
 	}
 	int left = bar.left, right = bar.right;
-	for (Wish& wish : wishes)
+	for (std::size_t i = 0; i < wishes.size(); ++i)
 	{
+		Wish& wish = wishes[i];
 		if (wish.right)
 			continue;
-		const int width = WidthOf(wish.item.text, size);
+		const int width = WidthOf(wish.item.text, size) + around;
+		left += gapBefore(i);
 		wish.item.area = { left, bar.top, std::min<LONG>(left + width, bar.right), bar.bottom };
 		left += width + 1;
 		items.push_back(wish.item);
@@ -62,7 +80,7 @@ void Lay(const RECT& bar, Size size, std::vector<Wish> wishes, std::vector<BarIt
 	{
 		if (!wish->right)
 			continue;
-		const int width = WidthOf(wish->item.text, size);
+		const int width = WidthOf(wish->item.text, size) + around;
 		wish->item.area = { std::max<LONG>(right - width, bar.left), bar.top, right, bar.bottom };
 		right -= width + 1;
 		items.push_back(wish->item);
@@ -96,11 +114,18 @@ Frame Surround(const Desk& desk, const RECT& client, const FrameState& state)
 	{
 		above.push_back({ { BarId::Tab, static_cast<int>(state.position), TabOf(state.position), true, none }, 0, false });
 		int rank = 2;
-		for (const Bay* const bay : desk.Shown(state.position))
+		std::vector<const Bay*> bays = desk.Shown(state.position);
+		if (state.merged)
 		{
-			const std::size_t count = desk.At(state.position).In(bay->id).size();
+			bays.clear();
+			for (const Bay& bay : MergedBaysOf(state.position))
+				bays.push_back(&bay);
+		}
+		for (const Bay* const bay : bays)
+		{
+			const std::size_t count = desk.StripsIn(state.position, *bay).size();
 			above.push_back({ { BarId::BayCount, static_cast<int>(bay->id), std::string(bay->brief) + " " + std::to_string(count), count > 0, none },
-				rank++ + (count == 0 ? 50 : 0), false });
+				rank++ + (count == 0 ? 50 : 0), false, 1 });
 		}
 	}
 	else
@@ -110,13 +135,13 @@ Frame Surround(const Desk& desk, const RECT& client, const FrameState& state)
 		{
 			const bool chosen = position == state.position;
 			const int rank = position == Position::TowerGroundApproach ? 3 : position == Position::TowerGround ? 2 : 1;
-			above.push_back({ { BarId::Tab, static_cast<int>(position), TabOf(position), chosen, none }, chosen ? 0 : rank, false });
+			above.push_back({ { BarId::Tab, static_cast<int>(position), TabOf(position), chosen, none }, chosen ? 0 : rank, false, IsCombined(position) ? 1 : 0 });
 		}
 		std::string airports;
 		for (const std::string& airport : desk.Airports())
 			airports += (airports.empty() ? "" : " ") + airport;
 		if (!airports.empty())
-			above.push_back({ { BarId::Title, 0, airports, false, none }, 4, false });
+			above.push_back({ { BarId::Title, 0, airports, false, none }, 4, false, 2 });
 	}
 	if (state.floating)
 	{

@@ -71,11 +71,16 @@ struct Scene
 	int columns = 0;
 
 	const BayArea* BayAt(POINT point) const;
+	const BayArea* FindBay(BayId id) const;
 	const StripArea* StripAt(POINT point) const;	// only what is not scrolled out of sight
 	const StripArea* Find(const std::string& id) const;
 };
 
 BoxId BoxAt(const StripArea& strip, POINT point);
+
+// Whether a board that is this wide has its bays merged into a few. That is for combined boards
+// in a single column.
+bool IsMerged(Position position, int width, Size size, int columns);
 
 // With no number of columns there are as many as the area has room for. A number is kept
 // whatever the area is like, up to what the board can be divided into.
@@ -93,6 +98,7 @@ struct Target
 	BayId bay = BayId::Hidden;
 	std::string before;
 	std::string group;
+	const char* into = "";		// the name of the bay, when a merged one does not tell that it changes
 	RECT mark = { 0, 0, 0, 0 };	// the line that shows it
 };
 

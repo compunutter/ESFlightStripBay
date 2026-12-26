@@ -30,6 +30,7 @@ struct FrameState
 	Position position = Position::Tower;
 	Size size = Size::Medium;
 	bool collapsed = false;
+	bool merged = false;	// has the merged bays when it is not collapsed
 	bool floating = true;	// has no title bar of Windows
 	bool writing = false;
 	std::string qnh;

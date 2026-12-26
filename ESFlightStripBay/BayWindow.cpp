@@ -504,6 +504,7 @@ const View& BayWindow::Layout()
 	state.position = m_Settings.position;
 	state.size = m_Settings.size;
 	state.collapsed = m_Settings.collapsed;
+	state.merged = IsMerged(m_Settings.position, client.right, m_Settings.size, m_Settings.columns);
 	state.floating = m_Settings.dock != Dock::Apart;
 	state.writing = m_Writing;
 	state.qnh = m_Host.Qnh();
@@ -684,8 +685,8 @@ void BayWindow::Track(POINT point)
 		break;
 	case Mode::Scroll:
 	{
-		const Bay* const bay = FindBay(m_Settings.position, m_Bay);
-		Scroll(m_Bay, bay != nullptr && bay->fromBottom ? step.y : -step.y);
+		const BayArea* const bay = Layout().scene.FindBay(m_Bay);
+		Scroll(m_Bay, bay != nullptr && bay->bay->fromBottom ? step.y : -step.y);
 		break;
 	}
 	default:
@@ -1291,11 +1292,11 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 
 void BayWindow::OpenBayMenu(BayId id, POINT screen)
 {
-	const Bay* const bay = FindBay(m_Settings.position, id);
+	const BayArea* const bay = Layout().scene.FindBay(id);
 	if (bay == nullptr)
 		return;
 	PickerContent content;
-	content.title = bay->title;
+	content.title = bay->bay->title;
 	content.columns = 2;
 	Add(content, "New strip", "strip");
 	Add(content, "Information strip", "info");

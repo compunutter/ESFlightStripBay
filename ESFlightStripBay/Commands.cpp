@@ -246,7 +246,7 @@ WindowSettings FromText(const std::string& text)
 			settings.opacity = number;
 		else if (name == "folded")
 			for (const int bay : values)
-				if (bay > static_cast<int>(BayId::Hidden) && bay <= static_cast<int>(BayId::Transferred))
+				if (bay > static_cast<int>(BayId::Hidden) && bay <= static_cast<int>(BayId::MergedDepartures))
 					settings.folded.insert(static_cast<BayId>(bay));
 	}
 	return settings;

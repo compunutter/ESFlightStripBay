@@ -468,7 +468,7 @@ void TestWindow()
 
 	// What is grabbed where.
 	const auto hit = [&](LONG x, LONG y) { POINT p = { x, y }; ClientToScreen(s.window->Window(), &p); return SendMessageA(s.window->Window(), WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)); };
-	CHECK(hit(1, 1) == HTTOPLEFT && hit(898, 100) == HTRIGHT && hit(400, 258) == HTBOTTOM && hit(400, 12) == HTCAPTION && hit(400, 120) == HTCLIENT && hit(20, 12) == HTCLIENT);
+	CHECK(hit(1, 1) == HTTOPLEFT && hit(898, 100) == HTRIGHT && hit(400, 258) == HTBOTTOM && hit(700, 12) == HTCAPTION && hit(400, 120) == HTCLIENT && hit(20, 12) == HTCLIENT);
 
 	// Folding and scrolling.
 	s.window->Reset();
@@ -490,8 +490,18 @@ void TestWindow()
 	CHECK(s.window->Layout().scene.columns == 1);
 	s.window->SetDock(Dock::Free);
 	s.window->SetPosition(Position::TowerGround, false);
-	CHECK(s.window->Layout().scene.columns == 1);
+	CHECK(s.window->Layout().scene.columns == 1 && s.window->Layout().scene.bays.size() == 5);
 	Picture(s.window->Window(), "one-column.png");
+	header = bay(BayId::MergedDepartures).header;
+	s.Click({ header.left + 60, header.top + 5 });
+	CHECK(bay(BayId::MergedDepartures).folded && s.window->Settings().folded.count(BayId::MergedDepartures) == 1);
+	header = bay(BayId::MergedDepartures).header;
+	s.Click({ header.left + 60, header.top + 5 });
+	CHECK(!bay(BayId::MergedDepartures).folded);
+	s.Menu({ header.left + 60, bay(BayId::MergedDepartures).header.top + 5 });
+	CHECK(s.Pick("fold") && bay(BayId::MergedDepartures).folded);
+	s.Menu({ header.left + 60, bay(BayId::MergedDepartures).header.top + 5 });
+	CHECK(s.Pick("fold") && !bay(BayId::MergedDepartures).folded);
 	s.Bar(BarId::Menu);
 	CHECK(s.Pick("columns:0") && s.window->Layout().scene.columns == 3);
 	s.Bar(BarId::Tab, static_cast<int>(Position::TowerGroundApproach));
@@ -615,6 +625,10 @@ void TestLeaks()
 	};
 	time("arrange", [&] { s.window->Layout(); });
 	time("draw", [&] { Picture(s.window->Window(), nullptr); });
+	s.window->SetPaper(true);
+	Picture(s.window->Window(), "paper.png");
+	time("draw on paper", [&] { Picture(s.window->Window(), nullptr); });
+	s.window->SetPaper(false);
 	time("open and close a menu", [&] { s.window->OpenStripMenu("RYR9ZT", { 100, 100 }); s.window->Popup().Close(); });
 	const auto round = [&]
 	{
@@ -628,6 +642,21 @@ void TestLeaks()
 	for (int i = 0; i < 200; ++i)
 		round();
 	CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= gdi + 2 && GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) <= user + 2);
+
+	// The paper is made once, and not for every strip or every time. The mouse goes over every box.
+	s.window->SetPaper(true);
+	const auto over = [&]
+	{
+		for (int x = 5; x < 1000; x += 12)
+			for (int y = 30; y < 560; y += 40)
+				s.Mouse(WM_MOUSEMOVE, { x, y });
+		round();
+	};
+	over();
+	const DWORD paper = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+	for (int i = 0; i < 20; ++i)
+		over();
+	CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= paper + 2 && paper <= gdi + 40);
 }
 
 } // namespace

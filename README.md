@@ -90,7 +90,21 @@ There is no transfer between these positions, because they are all you. The boxe
 | `_APP`, `_DEP`, `_CTR`, `_FSS` | Everything, with inbound aircraft from 100 miles |
 | `_DEL`, `_GND`, `_TWR` | No bays for the hold, active arrivals and transits, inbound aircraft from 30 miles, and **RADAR** instead of **ASSUME** on a departure. Those bays appear if a strip needs one |
 
-**TWR+GND+APP** and **ALL** have the most bays, so they work best in a wide window. From about 1300 pixels they have four columns at medium size. In a small window, fold the bays you do not need by clicking their titles.
+**TWR+GND+APP** and **ALL** have the most bays, so they work best in a wide window. From about 1300 pixels they have four columns at medium size.
+
+In a single column, because the window is narrow or with **MENU → COLUMNS → 1**, these three boards have five bays instead of up to fifteen:
+
+| Bay | What is in it |
+|---|---|
+| **AIRBORNE / VFR** | Departures in the air, circuits and transits |
+| **ARRIVALS** | Inbound, holding, active and on final. The next to land is at the bottom, above the runway |
+| **RUNWAY** | As always |
+| **DEPARTURES** | From the holding point, taxiing and starting to cleared and pending. The next to go is at the top, below the runway |
+| **TAXI IN** | As always |
+
+![TWR+GND+APP in one column](docs/merged.png)
+
+The button of a strip still leads through every step, and the strip moves up or down its bay by itself. Drag a strip among those that are at another step and it gets that step too. The yellow line then says which, such as **HOLDING POINT**.
 
 ## Using them
 
@@ -136,8 +150,8 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → SMALL** | One line for each strip, to share the screen with the radar |
 | **MENU → MEDIUM** | Two lines |
 | **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
-| **MENU → PAPER** | White strips on a black board instead of an electronic display |
-| **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps all bays in a single column however wide the window is, and **2**, **3** or **4** keep that many |
+| **MENU → PAPER** | Paper strips in plastic holders on a black board, instead of an electronic display. The flight plan is printed on them, and levels, headings, speeds and notes are written in pen |
+| **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
 | **OUTSIDE** | A window of its own, outside EuroScope's. It can go anywhere, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope |

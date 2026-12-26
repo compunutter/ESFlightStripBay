@@ -1,5 +1,7 @@
 #include "Bays.hpp"
 
+#include <algorithm>
+
 namespace ESFlightStripBay
 {
 namespace
@@ -107,6 +109,26 @@ const std::vector<Bay> kTowerGroundApproach =
 	{ BayId::Transits, "TRANSITS", "TRN", 3, 3, true, Order::Queue, Grouping::None, 1 },
 };
 
+// In one column a combined board would have more bays than anyone can read. What flies is above
+// the runway and what is on the ground below it, and the closer to the runway the sooner it acts.
+std::vector<Bay> Merge(Position position)
+{
+	std::vector<Bay> merged =
+	{
+		{ BayId::MergedAirborne, "AIRBORNE / VFR", "AIR", 0, 3, true, Order::Queue, Grouping::None, 0, false,
+			{ BayId::Airborne, BayId::ActiveDepartures, BayId::Circuit, BayId::Transits, BayId::Accepted, BayId::AreaPending } },
+		{ BayId::MergedArrivals, "ARRIVALS", "ARR", 0, 5, true, Order::Queue, Grouping::None, 0, false,
+			{ BayId::Final, BayId::ActiveArrivals, BayId::Stack, BayId::Inbound, BayId::PendingArrivals } },
+		*FindBay(position, BayId::Runway),
+		{ BayId::MergedDepartures, "DEPARTURES", "DEP", 0, 5, false, Order::Queue, Grouping::None, 0, false,
+			{ BayId::Holding, BayId::TaxiOut, BayId::StartPush, BayId::Cleared, BayId::Pending } },
+		*FindBay(position, BayId::TaxiIn),
+	};
+	for (Bay& bay : merged)
+		bay.parts.erase(std::remove_if(bay.parts.begin(), bay.parts.end(), [&](BayId part) { return FindBay(position, part) == nullptr; }), bay.parts.end());
+	return merged;
+}
+
 } // namespace
 
 bool IsCombined(Position position)
@@ -134,6 +156,14 @@ const Bay* FindBay(Position position, BayId id)
 		if (bay.id == id)
 			return &bay;
 	return nullptr;
+}
+
+const std::vector<Bay>& MergedBaysOf(Position position)
+{
+	static const std::vector<Bay> kTowerGroundMerged = Merge(Position::TowerGround);
+	static const std::vector<Bay> kTowerGroundApproachMerged = Merge(Position::TowerGroundApproach);
+	static const std::vector<Bay> kAllMerged = Merge(Position::All);
+	return position == Position::TowerGround ? kTowerGroundMerged : position == Position::TowerGroundApproach ? kTowerGroundApproachMerged : kAllMerged;
 }
 
 int ColumnsOf(Position position)

@@ -29,7 +29,11 @@ enum class BayId
 	Pending, Cleared, StartPush, TaxiOut, WithTower, Arrivals, TaxiIn,
 	TowerPending, TowerTaxi, Final, Runway, Holding, Inbound, Circuit, Airborne, Vacated,
 	PendingArrivals, Stack, ActiveArrivals, FinalApproach, PendingDepartures, ActiveDepartures, Transits,
-	Offered, AreaPending, Accepted, AreaHold, Transferred
+	Offered, AreaPending, Accepted, AreaHold, Transferred,
+
+	// Several of these in one, see MergedBaysOf. No strip is ever in them itself. The numbers are
+	// in the settings of the windows, so new ones go at the end.
+	MergedAirborne, MergedArrivals, MergedDepartures
 };
 
 enum class Order { Queue, Time, Level };		// how strips sort until the user sorts them
@@ -47,10 +51,12 @@ struct Bay
 	Grouping grouping;
 	int stage;				// how far along the flight is. See Desk::Place
 	bool radar = false;		// of no use without radar control. See Desk::Shown
+	std::vector<BayId> parts = {};	// of a merged bay, from the next to act
 };
 
 const std::vector<Bay>& BaysOf(Position position);
-const Bay* FindBay(Position position, BayId id);
+const Bay* FindBay(Position position, BayId id);	// never a merged one
+const std::vector<Bay>& MergedBaysOf(Position position);	// of a combined board, for a single column
 int ColumnsOf(Position position);			// the most it is divided into, from left to right
 const char* NameOf(Position position);		// "TOWER"
 const char* TabOf(Position position);		// "TWR"

@@ -102,6 +102,8 @@ public:
 	// combined boards say themselves whether radar is a part of them.
 	void SetRadar(bool radar);
 	std::vector<const Bay*> Shown(Position position) const;
+	std::vector<std::string> StripsIn(Position position, const Bay& bay) const;	// also of all parts of a merged bay
+	BayId PartFor(Position position, const Bay& merged, const std::string& id) const;	// where a strip belongs in it
 	Position RoleIn(Position position, BayId bay) const;	// whose work a bay is
 	Position RoleFor(Position position, const std::string& id) const;	// the same for the bay of a strip
 
