@@ -714,6 +714,50 @@ void TestHandoffs()
 	Picture(window, "plugin-approach.png");
 }
 
+// A window outside EuroScope does not go with it, but still belongs to the same strips.
+void TestOutside(HWND main)
+{
+	Say(".strips twr+gnd");
+	Tick();
+	CHECK(In(Windows()[0])->Settings().position == Sample::Position::TowerGround && Strip(Windows()[0], "VIR75B") != nullptr && Strip(Windows()[0], "EXS41G") != nullptr);
+	Picture(Windows()[0], "plugin-tower-ground.png");
+	Say(".strips outside");
+	Tick();
+	const HWND window = Windows()[0];
+	CHECK(Windows().size() == 1 && IsWindowVisible(window) && GetWindow(window, GW_OWNER) == NULL && Strip(window, "VIR75B") != nullptr);
+	const auto above = [&] { for (HWND below = window; below != NULL; below = GetWindow(below, GW_HWNDNEXT)) if (below == main) return true; return false; };
+	CHECK(above());
+	RECT area = {};
+	GetWindowRect(window, &area);
+	ShowWindow(main, SW_MINIMIZE);
+	Tick();
+	RECT now = {};
+	GetWindowRect(window, &now);
+	CHECK(IsIconic(main) && IsWindowVisible(window) && !IsIconic(window) && EqualRect(&area, &now));
+	ShowWindow(main, SW_SHOWNOACTIVATE);
+	Tick();
+	SetWindowPos(main, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	CHECK(!above());		// like any other window
+	Say(".strips off");
+	CHECK(!IsWindowVisible(window));
+	Say(".strips on");
+	CHECK(IsWindowVisible(window) && above());
+
+	// Another one comes beside it, also outside.
+	Say(".strips columns 1");
+	Say(".strips new");
+	CHECK(Windows().size() == 2 && GetWindow(Windows()[1], GW_OWNER) == NULL && In(Windows()[1])->Settings().position == Sample::Position::TowerGroundApproach);
+	for (const HWND each : Windows())
+		CHECK(In(each)->Layout().scene.columns == 1);
+	CHECK(g_World.settings["Window1"].find("columns=1") != std::string::npos);
+	Say(".strips 2 remove");
+	Say(".strips columns auto");
+	Say(".strips float");
+	Say(".strips twr");
+	Tick();
+	CHECK(Windows().size() == 1 && GetWindow(Windows()[0], GW_OWNER) == main && In(Windows()[0])->Settings().columns == 0);
+}
+
 void TestWindows()
 {
 	Say(".strips new");
@@ -774,6 +818,7 @@ int Main(const char* library)
 			TestStates();
 			TestCommands();
 			TestHandoffs();
+			TestOutside(main);
 			TestWindows();
 		}
 		else if (round < 3)

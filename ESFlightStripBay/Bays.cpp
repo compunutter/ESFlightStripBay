@@ -72,7 +72,47 @@ const std::vector<Bay> kAll =
 	{ BayId::Accepted, "ACTIVE TRANSITS", "TRN", 3, 3, true, Order::Time, Grouping::None, 2, true },
 };
 
+// The ground, the runway, and who is in the air. What is in the air is as on the board for Tower.
+const std::vector<Bay> kTowerGround =
+{
+	{ BayId::Pending, "PENDING DEPARTURES", "PEND", 0, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Cleared, "CLEARED", "CLRD", 0, 3, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::StartPush, "START / PUSH", "PUSH", 0, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::TaxiOut, "TAXI OUT", "TAXI", 0, 4, true, Order::Queue, Grouping::None, 4 },
+	{ BayId::TaxiIn, "TAXI IN", "IN", 0, 3, true, Order::Queue, Grouping::None, 7 },
+	{ BayId::Final, "FINAL", "FINAL", 1, 4, true, Order::Time, Grouping::None, 4 },
+	{ BayId::Runway, "RUNWAY", "RWY", 1, 3, false, Order::Queue, Grouping::Runway, 6 },
+	{ BayId::Holding, "HOLDING POINT", "HP", 1, 4, false, Order::Queue, Grouping::None, 5 },
+	{ BayId::Inbound, "INBOUND", "INB", 2, 3, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Circuit, "CIRCUIT / VFR", "CCT", 2, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::Airborne, "AIRBORNE", "AIR", 2, 2, true, Order::Queue, Grouping::None, 7 },
+};
+
+// As with all positions, but who only passes is as on the board for Approach.
+const std::vector<Bay> kTowerGroundApproach =
+{
+	{ BayId::Pending, "PENDING DEPARTURES", "PEND", 0, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Cleared, "CLEARED", "CLRD", 0, 3, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::StartPush, "START / PUSH", "PUSH", 0, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::TaxiOut, "TAXI OUT", "TAXI", 0, 4, true, Order::Queue, Grouping::None, 4 },
+	{ BayId::Final, "FINAL", "FINAL", 1, 4, true, Order::Time, Grouping::None, 4 },
+	{ BayId::Runway, "RUNWAY", "RWY", 1, 3, false, Order::Queue, Grouping::Runway, 6 },
+	{ BayId::Holding, "HOLDING POINT", "HP", 1, 4, false, Order::Queue, Grouping::None, 5 },
+	{ BayId::TaxiIn, "TAXI IN", "IN", 1, 2, true, Order::Queue, Grouping::None, 7 },
+	{ BayId::PendingArrivals, "INBOUND", "INB", 2, 5, true, Order::Time, Grouping::None, 1 },
+	{ BayId::Stack, "HOLD", "HOLD", 2, 3, true, Order::Level, Grouping::None, 2 },
+	{ BayId::ActiveArrivals, "ACTIVE ARRIVALS", "ARR", 2, 5, true, Order::Queue, Grouping::None, 2 },
+	{ BayId::ActiveDepartures, "ACTIVE DEPARTURES", "DEP", 3, 4, true, Order::Queue, Grouping::None, 7 },
+	{ BayId::Circuit, "CIRCUIT / VFR", "CCT", 3, 3, true, Order::Queue, Grouping::None, 3 },
+	{ BayId::Transits, "TRANSITS", "TRN", 3, 3, true, Order::Queue, Grouping::None, 1 },
+};
+
 } // namespace
+
+bool IsCombined(Position position)
+{
+	return position == Position::All || position == Position::TowerGround || position == Position::TowerGroundApproach;
+}
 
 const std::vector<Bay>& BaysOf(Position position)
 {
@@ -82,6 +122,8 @@ const std::vector<Bay>& BaysOf(Position position)
 	case Position::Tower: return kTower;
 	case Position::Approach: return kApproach;
 	case Position::Area: return kArea;
+	case Position::TowerGround: return kTowerGround;
+	case Position::TowerGroundApproach: return kTowerGroundApproach;
 	default: return kAll;
 	}
 }
@@ -94,15 +136,20 @@ const Bay* FindBay(Position position, BayId id)
 	return nullptr;
 }
 
+int ColumnsOf(Position position)
+{
+	return BaysOf(position).back().column + 1;
+}
+
 const char* NameOf(Position position)
 {
-	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS" };
+	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS", "TOWER AND GROUND", "TOWER, GROUND AND APPROACH" };
 	return names[static_cast<int>(position)];
 }
 
 const char* TabOf(Position position)
 {
-	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL" };
+	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL", "TWR+GND", "TWR+GND+APP" };
 	return names[static_cast<int>(position)];
 }
 

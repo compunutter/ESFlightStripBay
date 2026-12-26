@@ -10,7 +10,7 @@
 namespace ESFlightStripBay
 {
 
-// Where the window is. Apart from it is a window of its own, for a second screen.
+// Where the window is. Apart is a window of its own, outside EuroScope's.
 enum class Dock { Free, Left, Right, Bottom, Apart };
 
 struct WindowSettings
@@ -18,6 +18,7 @@ struct WindowSettings
 	Position position = Position::Tower;
 	bool automatic = true;		// the position follows the login
 	Size size = Size::Medium;
+	int columns = 0;			// that the bays are always in, or 0 for as many as there is room for
 	bool paper = false;
 	Dock dock = Dock::Free;
 	bool shown = true;
@@ -29,6 +30,8 @@ struct WindowSettings
 	int opacity = 100;
 	std::set<BayId> folded;
 };
+
+const int kMostColumns = 4;
 
 struct OnlineController
 {
@@ -84,8 +87,10 @@ public:
 	void Reset();
 	void SetPosition(Position position, bool automatic);
 	void SetSize(Size size);
+	void SetColumns(int columns);
 	void SetPaper(bool paper);
-	void SetDock(Dock dock);
+	void SetDock(Dock dock);	// Apart is on the other screen, if there is one
+	void SetOutside();			// also Apart, but where it was or where it comes from
 	void SetCollapsed(bool collapsed);
 	void SetOpacity(int percent);
 	void SetWriting(bool writing);

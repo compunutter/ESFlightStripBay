@@ -4,11 +4,14 @@
 #include "../ESFlightStripBay/Codes.hpp"
 #include "../ESFlightStripBay/Commands.hpp"
 #include "../ESFlightStripBay/Desk.hpp"
+#include "../ESFlightStripBay/Frame.hpp"
 #include "../ESFlightStripBay/Scene.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -125,17 +128,18 @@ struct Table
 };
 
 const Position G = Position::Ground, T = Position::Tower, A = Position::Approach, C = Position::Area, E = Position::All;
+const Position TG = Position::TowerGround, TGA = Position::TowerGroundApproach;
 
 bool Has(const std::vector<Action>& actions, Action action)
 {
 	return std::find(actions.begin(), actions.end(), action) != actions.end();
 }
 
-// On how many bays of the board with all positions a strip is.
-int Places(const Table& t, const std::string& callsign)
+// On how many bays of a combined board a strip is.
+int Places(const Table& t, const std::string& callsign, Position position = E)
 {
 	int places = 0;
-	for (const auto& bay : t.desk.At(E).bays)
+	for (const auto& bay : t.desk.At(position).bays)
 		places += static_cast<int>(std::count(bay.second.begin(), bay.second.end(), callsign));
 	return places;
 }
@@ -343,6 +347,206 @@ void TestAllOthers()
 	t.Do(E, "BAW9", Action::Remove);
 	CHECK(t.Bay(E, "BAW9") == BayId::Hidden && t.Bay(G, "BAW9") == BayId::TaxiOut);
 	CHECK(t.desk.Recover(E) && t.Bay(E, "BAW9") == BayId::TaxiOut);
+}
+
+// Ground and tower on one board. In the air it is the same as the board for Tower, whatever the
+// login is.
+void TestTowerGround()
+{
+	for (const bool login : { false, true })
+	{
+		Table t;
+		t.desk.SetRadar(login);
+		Flight& flight = t.Add("EZY12AB", "EGCC", "EGPF");
+		t.Tick();
+		const auto next = [&] { const Action action = t.desk.Next(TG, "EZY12AB"); t.Do(TG, "EZY12AB", action); return action; };
+		const auto at = [&](BayId bay) { return t.Bay(TG, "EZY12AB") == bay && Places(t, "EZY12AB", TG) == 1; };
+		CHECK(at(BayId::Pending) && t.desk.RoleFor(TG, "EZY12AB") == G);
+		CHECK(next() == Action::Clear && at(BayId::Cleared));
+		CHECK(next() == Action::Start && at(BayId::StartPush));
+		CHECK(next() == Action::Push && at(BayId::StartPush));
+		CHECK(next() == Action::Taxi && at(BayId::TaxiOut));
+		CHECK(next() == Action::HoldingPoint && at(BayId::Holding) && t.desk.RoleFor(TG, "EZY12AB") == T);
+		CHECK(next() == Action::LineUp && at(BayId::Runway));
+		CHECK(next() == Action::TakeOff && t.euroscope.Last("EZY12AB ground 4") && at(BayId::Runway));
+		flight.groundSpeed = 160;
+		flight.verticalSpeed = 2200;
+		flight.altitude = 900;
+		flight.fromOrigin = 1.5;
+		t.Tick();
+		CHECK(at(BayId::Airborne) && t.desk.RoleFor(TG, "EZY12AB") == T && t.desk.Next(TG, "EZY12AB") == Action::ToRadar);
+		const std::vector<Action> climbing = t.desk.Actions(TG, "EZY12AB");
+		CHECK(!Has(climbing, Action::Hold) && !Has(climbing, Action::ClearedApproach) && Has(climbing, Action::Assume));
+		flight.fromOrigin = 20.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "EZY12AB") == BayId::Hidden && Places(t, "EZY12AB", TG) == 0);
+
+		// An arrival, also one that this controller tracks for another board.
+		Flight& arrival = t.AddInbound("SHT4C", 60.0);
+		arrival.control = Control::Mine;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Hidden);
+		arrival.toDestination = 25.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Inbound && !Has(t.desk.Actions(TG, "SHT4C"), Action::ClearedApproach));
+		arrival.toDestination = 11.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Final && t.desk.RoleFor(TG, "SHT4C") == T && t.desk.Next(TG, "SHT4C") == Action::Land);
+		t.Do(TG, "SHT4C", Action::Land);
+		t.Do(TG, "SHT4C", Action::GoAround);
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Airborne && t.desk.MarksOf("SHT4C").goAround);
+		arrival.toDestination = 16.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Inbound);
+		arrival.toDestination = 8.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Final);
+		t.Do(TG, "SHT4C", Action::Land);
+		arrival.toDestination = 0.3;
+		arrival.groundSpeed = 40;
+		arrival.verticalSpeed = 0;
+		t.Tick();
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Runway && t.desk.Next(TG, "SHT4C") == Action::Vacated);
+		t.Do(TG, "SHT4C", Action::Vacated);
+		CHECK(t.Bay(TG, "SHT4C") == BayId::TaxiIn && t.euroscope.Last("SHT4C ground 6") && t.desk.Next(TG, "SHT4C") == Action::Park);
+
+		// The state for taxiing in, set too early.
+		Flight& early = t.AddInbound("TOM5", 5.0);
+		early.ground = GroundState::TaxiIn;
+		t.Tick();
+		CHECK(t.Bay(TG, "TOM5") == BayId::TaxiIn && t.Bay(T, "TOM5") == BayId::Vacated);
+		t.Do(TG, "SHT4C", Action::Park);
+		CHECK(t.Bay(TG, "SHT4C") == BayId::Hidden);
+
+		// Somebody who only passes, and circuits.
+		Flight& transit = t.Add("GMPS15", "EGNH", "EGNX");
+		transit.groundSpeed = 110;
+		transit.altitude = 1500;
+		transit.fromOrigin = transit.toDestination = 30.0;
+		t.Tick();
+		CHECK(t.Bay(TG, "GMPS15") == BayId::Hidden);
+		transit.control = Control::Mine;
+		t.Tick();
+		CHECK(t.Bay(TG, "GMPS15") == BayId::Circuit && t.desk.Next(TG, "GMPS15") == Action::Handoff);
+		CHECK(t.desk.Write(TG, "GABCD PA28 circuits") && t.Bay(TG, "GABCD") == BayId::Circuit);
+		CHECK(!t.desk.AddInfo(TG, BayId::Runway, "RUNWAY BLOCKED", InfoColour::Red).empty());
+
+		// All of its bays are always there.
+		CHECK(t.desk.Shown(TG).size() == BaysOf(TG).size());
+		const Scene two = Arrange(t.desk, TG, { 0, 0, 700, 1200 }, Size::Medium, {}, {});
+		CHECK(two.columns == 2 && Arrange(t.desk, TG, { 0, 0, 1600, 900 }, Size::Medium, {}, {}).columns == 3);
+		for (const BayArea& bay : two.bays)
+			CHECK((bay.area.left < 300) == (FindBay(G, bay.bay->id) != nullptr));	// Ground on the left, Tower on the right
+	}
+}
+
+// Approach with everything below it, but without the sector.
+void TestTowerGroundApproach()
+{
+	for (const bool login : { false, true })
+	{
+		Table t;
+		t.desk.SetRadar(login);
+		Flight& flight = t.Add("EZY12AB", "EGCC", "EGPF");
+		flight.ground = GroundState::Taxi;
+		t.Tick();
+		CHECK(t.Bay(TGA, "EZY12AB") == BayId::TaxiOut && t.desk.Next(TGA, "EZY12AB") == Action::HoldingPoint);
+		t.Do(TGA, "EZY12AB", Action::TakeOff);
+		flight.groundSpeed = 160;
+		flight.verticalSpeed = 2200;
+		flight.fromOrigin = 1.5;
+		t.Tick();
+		CHECK(t.Bay(TGA, "EZY12AB") == BayId::ActiveDepartures && t.desk.RoleFor(TGA, "EZY12AB") == A && t.desk.Next(TGA, "EZY12AB") == Action::Assume);
+		flight.control = Control::OfferedByMe;
+		flight.fromOrigin = 40.0;
+		t.Tick();
+		CHECK(t.Bay(TGA, "EZY12AB") == BayId::ActiveDepartures && t.desk.IsWaiting(TGA, "EZY12AB"));
+		flight.control = Control::NotConcerned;
+		flight.tracker = "LC";
+		t.Tick();
+		CHECK(t.Bay(TGA, "EZY12AB") == BayId::Hidden);
+
+		Flight& arrival = t.AddInbound("SHT4C", 90.0);
+		t.Tick();
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::PendingArrivals && t.desk.Next(TGA, "SHT4C") == Action::Assume);
+		arrival.control = Control::Mine;
+		arrival.toDestination = 30.0;
+		t.Tick();
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::ActiveArrivals && t.desk.Next(TGA, "SHT4C") == Action::ClearedApproach);
+		t.Do(TGA, "SHT4C", Action::Hold);
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::Stack);
+		t.Do(TGA, "SHT4C", Action::LeaveHold);
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::ActiveArrivals);
+		t.Do(TGA, "SHT4C", Action::ClearedApproach);
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::Final && t.desk.RoleFor(TGA, "SHT4C") == A && t.desk.Next(TGA, "SHT4C") == Action::Land);
+		t.Do(TGA, "SHT4C", Action::Land);
+		t.Do(TGA, "SHT4C", Action::GoAround);
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::ActiveArrivals);
+		t.Do(TGA, "SHT4C", Action::Vacated);
+		CHECK(t.Bay(TGA, "SHT4C") == BayId::TaxiIn && Places(t, "SHT4C", TGA) == 1);
+
+		// Who flies through the sector is not for this board, until they come to this controller.
+		Flight& transit = t.Add("RYR40XC", "EGPF", "LEMD");
+		transit.groundSpeed = 430;
+		transit.altitude = 35000;
+		transit.fromOrigin = transit.toDestination = 300.0;
+		transit.control = Control::Notified;
+		transit.entryMinutes = 5;
+		t.Tick();
+		CHECK(t.Bay(TGA, "RYR40XC") == BayId::Hidden && t.Bay(C, "RYR40XC") == BayId::AreaPending);
+		transit.control = Control::OfferedToMe;
+		t.Tick();
+		CHECK(t.Bay(TGA, "RYR40XC") == BayId::Transits && t.desk.Next(TGA, "RYR40XC") == Action::Assume && t.desk.RoleFor(TGA, "RYR40XC") == A);
+		transit.control = Control::Mine;
+		t.Tick();
+		CHECK(t.Bay(TGA, "RYR40XC") == BayId::Transits && t.desk.Next(TGA, "RYR40XC") == Action::Handoff);
+		t.Do(TGA, "RYR40XC", Action::Hold);
+		t.Do(TGA, "RYR40XC", Action::LeaveHold);
+		CHECK(t.Bay(TGA, "RYR40XC") == BayId::Transits);
+
+		CHECK(t.desk.Shown(TGA).size() == BaysOf(TGA).size() && Arrange(t.desk, TGA, { 0, 0, 1600, 900 }, Size::Medium, {}, {}).columns == 4);
+		for (const Bay& bay : BaysOf(TGA))
+			CHECK(FindBay(G, bay.id) != nullptr || FindBay(T, bay.id) != nullptr || FindBay(A, bay.id) != nullptr);
+	}
+}
+
+// Every step that a combined board offers has a bay on that board to go to.
+void TestCombinedSteps()
+{
+	for (const Position position : { TG, TGA, E })
+	{
+		for (int step = 1; step <= static_cast<int>(Action::Remove); ++step)
+		{
+			const Action action = static_cast<Action>(step);
+			for (int i = 0; i < 9; ++i)
+			{
+				Table t;
+				Flight& flight = i < 3 ? t.Add("A1", "EGCC", i == 2 ? "EGCC" : "EGPF") : i < 7 ? t.AddInbound("A1", i == 3 ? 60.0 : i == 4 ? 20.0 : i == 5 ? 8.0 : 0.3) : t.Add("A1", "EGPF", "LEMD");
+				if (i == 1 || i == 2)
+				{
+					flight.groundSpeed = 160;
+					flight.verticalSpeed = 1500;
+					flight.fromOrigin = 3.0;
+				}
+				if (i == 6)
+					flight.groundSpeed = 20;
+				if (i >= 7)
+				{
+					flight.groundSpeed = 400;
+					flight.fromOrigin = flight.toDestination = 200.0;
+				}
+				if (i == 4 || i >= 7)
+					flight.control = i == 8 ? Control::OfferedToMe : Control::Mine;
+				t.Tick();
+				const std::vector<Action> actions = t.desk.Actions(position, "A1");
+				if (t.Bay(position, "A1") == BayId::Hidden || (action != t.desk.Next(position, "A1") && !Has(actions, action)))
+					continue;
+				t.Do(position, "A1", action);
+				const BayId bay = t.Bay(position, "A1");
+				CHECK(bay == BayId::Hidden || FindBay(position, bay) != nullptr);
+			}
+		}
+	}
 }
 
 // A tower that covers ground and delivery, with radar controllers above it.
@@ -872,12 +1076,14 @@ void TestScene()
 		{
 			for (const int height : { 120, 400, 700, 1040 })
 			{
-				for (int p = 0; p < kPositions; ++p)
+				for (int p = 0; p < kPositions * (kMostColumns + 1); ++p)
 				{
-					const Position position = static_cast<Position>(p);
+					const Position position = static_cast<Position>(p % kPositions);
+					const int chosen = p / kPositions;
 					const RECT area = { 10, 20, 10 + width, 20 + height };
-					const Scene scene = Arrange(t.desk, position, area, size, {}, {});
+					const Scene scene = Arrange(t.desk, position, area, size, {}, {}, chosen);
 					CHECK(scene.bays.size() == BaysOf(position).size());
+					CHECK(chosen == 0 || scene.columns == std::min(chosen, ColumnsOf(position)));
 					std::vector<long> columns(static_cast<std::size_t>(scene.columns), 0);
 					for (const BayArea& bay : scene.bays)
 					{
@@ -958,6 +1164,24 @@ void TestScene()
 	CHECK(scene.columns == 9 && std::all_of(scene.bays.begin(), scene.bays.end(), [](const BayArea& each) { return each.area.bottom == 360; }));
 	CHECK(Arrange(t.desk, T, { 0, 0, 1920, 1040 }, Size::Medium, {}, {}).columns == 3);
 
+	// One column stays one column, with every bay under the one before it.
+	for (const RECT& each : { along, area, RECT{ 0, 0, 340, 900 } })
+	{
+		const Scene one = Arrange(t.desk, T, each, Size::Medium, {}, {}, 1);
+		CHECK(one.columns == 1 && one.bays.size() == BaysOf(T).size());
+		for (std::size_t i = 0; i < one.bays.size(); ++i)
+		{
+			CHECK(one.bays[i].bay->id == BaysOf(T)[i].id && one.bays[i].area.left == each.left && one.bays[i].area.right == each.right);
+			CHECK(one.bays[i].area.top == (i == 0 ? each.top : one.bays[i - 1].area.bottom));
+		}
+	}
+
+	// In columns that are too narrow the callsign and the button are still there.
+	const Scene tight = Arrange(t.desk, TGA, { 0, 0, 400, 900 }, Size::Medium, {}, {}, 4);
+	const StripArea* const squeezed = tight.Find("DEP2");
+	CHECK(tight.columns == 4 && squeezed->boxes.front().id == BoxId::Callsign && squeezed->boxes.back().id == BoxId::Next);
+	CHECK(squeezed->boxes.front().area.right - squeezed->boxes.front().area.left > 30 && squeezed->boxes.back().area.right - squeezed->boxes.back().area.left > 20);
+
 	// Scrolling stops at the end, and a folded bay leaves its room to the others.
 	const RECT low = { 0, 0, 1200, 220 };
 	scene = Arrange(t.desk, T, low, Size::Medium, { { BayId::TowerTaxi, 100000 } }, { BayId::TowerPending });
@@ -974,7 +1198,27 @@ void TestPositions()
 	CHECK(PositionFor("EGCC_DEL", position) && position == G);
 	CHECK(PositionFor("MAN_WL_CTR", position) && position == C);
 	CHECK(PositionFor("EGCC_N_APP", position) && position == A);
-	CHECK(std::string(TabOf(E)) == "ALL");
+	CHECK(std::string(TabOf(E)) == "ALL" && std::string(TabOf(TG)) == "TWR+GND" && std::string(TabOf(TGA)) == "TWR+GND+APP");
+	CHECK(IsCombined(E) && IsCombined(TG) && IsCombined(TGA) && !IsCombined(T) && !IsCombined(C));
+	CHECK((std::set<Position>(std::begin(kPositionOrder), std::end(kPositionOrder)).size() == kPositions));
+
+	// When there is no room for all tabs, the long ones go first and the one in use never does.
+	Table t;
+	const auto tabs = [&](int width, Position chosen)
+	{
+		FrameState state;
+		state.position = chosen;
+		std::vector<Position> found;
+		for (const BarItem& item : Surround(t.desk, { 0, 0, width, 600 }, state).items)
+			if (item.id == BarId::Tab)
+				found.push_back(static_cast<Position>(item.value));
+		return found;
+	};
+	CHECK((tabs(900, T) == std::vector<Position>(std::begin(kPositionOrder), std::end(kPositionOrder))));
+	CHECK((tabs(360, T) == std::vector<Position>{ G, T, A, C, TG, E }));
+	CHECK((tabs(260, T) == std::vector<Position>{ G, T, A, C, E }));
+	const std::vector<Position> few = tabs(200, TGA);
+	CHECK(std::find(few.begin(), few.end(), TGA) != few.end());
 	CHECK(!PositionFor("EGCC_ATIS", position) && !PositionFor("SOMEBODY", position) && !PositionFor("", position));
 }
 
@@ -1049,6 +1293,10 @@ void TestCommands()
 	CHECK(is(".strips twr", What::Position, 1) && is(".strips 3 area", What::Position, 3, 3) && is(".strips auto", What::Automatic));
 	CHECK(is(".strips paper", What::Paper, 1) && is(".strips electronic", What::Paper, 0) && is(".strips touch", What::Size, 2));
 	CHECK(is(".strips bottom", What::Dock, static_cast<int>(Dock::Bottom)) && is(".strips detach", What::Dock, static_cast<int>(Dock::Apart)));
+	CHECK(is(".strips TWR+GND", What::Position, 5) && is(".strips gnd+twr", What::Position, 5) && is(".strips 2 twr+gnd+app", What::Position, 6, 2));
+	CHECK(is(".strips columns 1", What::Columns, 1) && is(".strips columns 4", What::Columns, 4) && is(".strips 2 columns AUTO", What::Columns, 0, 2));
+	CHECK(is(".strips columns", What::Unknown) && is(".strips columns 0", What::Unknown) && is(".strips columns 5", What::Unknown) && is(".strips columns 1 2", What::Unknown));
+	CHECK(is(".strips outside", What::Outside) && is(".strips 2 outside", What::Outside, 0, 2) && is(".strips outside now", What::Unknown));
 	CHECK(is(".strips opacity 80", What::Opacity, 80) && is(".strips opacity", What::Unknown) && is(".strips opacity lots", What::Unknown));
 	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
 	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
@@ -1063,7 +1311,7 @@ void TestSettings()
 	WindowSettings settings;
 	const auto same = [](const WindowSettings& a, const WindowSettings& b)
 	{
-		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.paper == b.paper && a.dock == b.dock && a.shown == b.shown
+		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.columns == b.columns && a.paper == b.paper && a.dock == b.dock && a.shown == b.shown
 			&& a.collapsed == b.collapsed && a.maximized == b.maximized && EqualRect(&a.place, &b.place) && EqualRect(&a.apart, &b.apart)
 			&& a.extent == b.extent && a.opacity == b.opacity && a.folded == b.folded;
 	};
@@ -1071,6 +1319,7 @@ void TestSettings()
 	settings.position = Position::Area;
 	settings.automatic = false;
 	settings.size = Size::Large;
+	settings.columns = 1;
 	settings.paper = true;
 	settings.dock = Dock::Apart;
 	settings.shown = false;
@@ -1084,9 +1333,13 @@ void TestSettings()
 	const std::string text = ToText(settings);
 	CHECK(same(FromText(text), settings) && text.find(':') == std::string::npos && text.find('\n') == std::string::npos);
 
+	// The numbers of the positions are those that earlier versions have saved.
+	CHECK(FromText("position=4 auto=0").position == E && FromText("position=5").position == TG && FromText("position=6").position == TGA);
+	CHECK(FromText("position=1 size=1").columns == 0);
+
 	// Whatever is wrong in a file that was changed by hand has no effect.
 	const WindowSettings usual;
-	CHECK(same(FromText("position=9 size=-1 dock=77 opacity=3 extent=-5 place=1,2,3 apart=0,0,0,0 folded=999,-3 nonsense =4 x="), usual));
+	CHECK(same(FromText("position=9 columns=5 size=-1 dock=77 opacity=3 extent=-5 place=1,2,3 apart=0,0,0,0 folded=999,-3 nonsense =4 x="), usual));
 	for (std::size_t length = 0; length < text.size(); ++length)
 	{
 		const WindowSettings cut = FromText(text.substr(0, length));
@@ -1104,6 +1357,9 @@ int main()
 	TestAllArrival();
 	TestAllOthers();
 	TestAllTower();
+	TestTowerGround();
+	TestTowerGroundApproach();
+	TestCombinedSteps();
 	TestArrival();
 	TestCircuits();
 	TestSector();

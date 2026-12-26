@@ -175,13 +175,16 @@ inline void Fill(Desk& desk)
 	desk.Update(flights, At(12, 29, 30));
 
 	const Position tower = Position::Tower, ground = Position::Ground, approach = Position::Approach;
-	for (const char* const callsign : { "KLM60N", "EIN20P", "VIR75Y" })
-		desk.Perform(Position::All, callsign, Action::HoldingPoint);
-	desk.Perform(Position::All, "DAL65", Action::LineUp);
-	desk.Perform(Position::All, "EZY82VC", Action::Land);
-	desk.Perform(Position::All, "EXS7MR", Action::Hold);
-	desk.Perform(Position::All, "TOM53P", Action::Hold);
-	desk.Cock(Position::All, "EIN20P");
+	for (const Position combined : { Position::All, Position::TowerGround, Position::TowerGroundApproach })
+	{
+		for (const char* const callsign : { "KLM60N", "EIN20P", "VIR75Y" })
+			desk.Perform(combined, callsign, Action::HoldingPoint);
+		desk.Perform(combined, "DAL65", Action::LineUp);
+		desk.Perform(combined, "EZY82VC", Action::Land);
+		desk.Perform(combined, "EXS7MR", Action::Hold);
+		desk.Perform(combined, "TOM53P", Action::Hold);
+		desk.Cock(combined, "EIN20P");
+	}
 	desk.Perform(tower, "KLM60N", Action::HoldingPoint);
 	desk.Perform(tower, "EIN20P", Action::HoldingPoint);
 	desk.Perform(tower, "VIR75Y", Action::HoldingPoint);

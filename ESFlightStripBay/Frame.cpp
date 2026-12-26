@@ -105,17 +105,18 @@ Frame Surround(const Desk& desk, const RECT& client, const FrameState& state)
 	}
 	else
 	{
-		// In a very narrow window the menu still has the other positions.
-		for (int position = 0; position < kPositions; ++position)
+		// In a narrow window the menu still has the other positions. The long names go first.
+		for (const Position position : kPositionOrder)
 		{
-			const bool chosen = position == static_cast<int>(state.position);
-			above.push_back({ { BarId::Tab, position, TabOf(static_cast<Position>(position)), chosen, none }, chosen ? 0 : 1, false });
+			const bool chosen = position == state.position;
+			const int rank = position == Position::TowerGroundApproach ? 3 : position == Position::TowerGround ? 2 : 1;
+			above.push_back({ { BarId::Tab, static_cast<int>(position), TabOf(position), chosen, none }, chosen ? 0 : rank, false });
 		}
 		std::string airports;
 		for (const std::string& airport : desk.Airports())
 			airports += (airports.empty() ? "" : " ") + airport;
 		if (!airports.empty())
-			above.push_back({ { BarId::Title, 0, airports, false, none }, 2, false });
+			above.push_back({ { BarId::Title, 0, airports, false, none }, 4, false });
 	}
 	if (state.floating)
 	{

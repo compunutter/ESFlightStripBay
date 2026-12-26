@@ -30,6 +30,9 @@ const Word kWindowWords[] =
 	{ "radar", Command::What::Position, static_cast<int>(Position::Approach) },
 	{ "area", Command::What::Position, static_cast<int>(Position::Area) }, { "ctr", Command::What::Position, static_cast<int>(Position::Area) },
 	{ "all", Command::What::Position, static_cast<int>(Position::All) }, { "topdown", Command::What::Position, static_cast<int>(Position::All) },
+	{ "twr+gnd", Command::What::Position, static_cast<int>(Position::TowerGround) }, { "gnd+twr", Command::What::Position, static_cast<int>(Position::TowerGround) },
+	{ "twr+gnd+app", Command::What::Position, static_cast<int>(Position::TowerGroundApproach) },
+	{ "gnd+twr+app", Command::What::Position, static_cast<int>(Position::TowerGroundApproach) },
 	{ "auto", Command::What::Automatic, 0 },
 	{ "small", Command::What::Size, static_cast<int>(Size::Small) }, { "medium", Command::What::Size, static_cast<int>(Size::Medium) },
 	{ "touch", Command::What::Size, static_cast<int>(Size::Large) }, { "large", Command::What::Size, static_cast<int>(Size::Large) },
@@ -37,6 +40,7 @@ const Word kWindowWords[] =
 	{ "float", Command::What::Dock, static_cast<int>(Dock::Free) }, { "left", Command::What::Dock, static_cast<int>(Dock::Left) },
 	{ "right", Command::What::Dock, static_cast<int>(Dock::Right) }, { "bottom", Command::What::Dock, static_cast<int>(Dock::Bottom) },
 	{ "detach", Command::What::Dock, static_cast<int>(Dock::Apart) }, { "attach", Command::What::Dock, static_cast<int>(Dock::Free) },
+	{ "outside", Command::What::Outside, 0 },
 	{ "write", Command::What::Write, 0 },
 };
 
@@ -134,6 +138,15 @@ bool ParseCommand(const std::string& line, Command& command)
 		command.what = Command::What::Airports;
 		command.text = Rest(words);
 	}
+	else if (word == "columns")
+	{
+		const std::string count = Lower(Rest(words));
+		if (count == "auto" || (count.size() == 1 && count[0] >= '1' && count[0] <= '0' + kMostColumns))
+		{
+			command.what = Command::What::Columns;
+			command.number = std::atoi(count.c_str());
+		}
+	}
 	else if (word == "opacity")
 	{
 		const std::string percent = Rest(words);
@@ -150,8 +163,8 @@ bool ParseCommand(const std::string& line, Command& command)
 
 const char* WindowUsage()
 {
-	return "Usage: .strips, or with on, off, gnd, twr, app, area, all, auto, airports EGCC, small, medium, touch, paper, electronic, "
-		"left, right, bottom, float, detach, opacity 80, write, collapse, reset, new, list. For one window .strips 2, or with any of these or remove";
+	return "Usage: .strips, or with on, off, gnd, twr, app, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, small, medium, touch, columns 1, columns auto, "
+		"paper, electronic, left, right, bottom, float, outside, detach, opacity 80, write, collapse, reset, new, list. For one window .strips 2, or with any of these or remove";
 }
 
 const char* StripUsage()
@@ -165,7 +178,7 @@ std::string ToText(const WindowSettings& settings)
 	std::ostringstream text;
 	text << "position=" << static_cast<int>(settings.position) << " auto=" << settings.automatic << " size=" << static_cast<int>(settings.size)
 		<< " paper=" << settings.paper << " dock=" << static_cast<int>(settings.dock) << " shown=" << settings.shown << " collapsed=" << settings.collapsed
-		<< " max=" << settings.maximized;
+		<< " max=" << settings.maximized << " columns=" << settings.columns;
 	const auto place = [&](const char* name, const RECT& area)
 		{ text << ' ' << name << '=' << area.left << ',' << area.top << ',' << area.right - area.left << ',' << area.bottom - area.top; };
 	place("place", settings.place);
@@ -211,6 +224,8 @@ WindowSettings FromText(const std::string& text)
 			settings.automatic = number != 0;
 		else if (name == "size")
 			choose(settings.size, 3);
+		else if (name == "columns")
+			choose(settings.columns, kMostColumns + 1);
 		else if (name == "paper")
 			settings.paper = number != 0;
 		else if (name == "dock")

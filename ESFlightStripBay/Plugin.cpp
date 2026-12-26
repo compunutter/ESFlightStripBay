@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 using namespace ESFlightStripBay;
 
@@ -92,7 +93,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		kName,
-		"1.0.0",
+		"1.1.0",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Desk(*this)
@@ -153,13 +154,16 @@ void CESFlightStripBayPlugin::NewWindow(BayWindow& beside)
 		++number;
 
 	WindowSettings settings = beside.Settings();
-	settings.position = static_cast<Position>((static_cast<int>(settings.position) + 1) % kPositions);
+	const Position* const now = std::find(std::begin(kPositionOrder), std::end(kPositionOrder), settings.position);
+	settings.position = kPositionOrder[(now - kPositionOrder + 1) % kPositions];
 	settings.automatic = false;		// two windows with the same strips would be no use
-	settings.dock = Dock::Free;
+	settings.dock = settings.dock == Dock::Apart && !settings.maximized ? Dock::Apart : Dock::Free;		// also outside EuroScope
 	settings.collapsed = false;
 	settings.shown = true;
 	settings.folded.clear();
 	OffsetRect(&settings.place, 40, 40);
+	if (settings.dock == Dock::Apart)
+		OffsetRect(&settings.apart, 40, 40);
 	BayHost& host = *this;
 	m_Windows.insert(place, std::make_unique<BayWindow>(number, m_Owner, settings, host, m_Painter));
 	SettingsChanged();
@@ -594,7 +598,7 @@ bool CESFlightStripBayPlugin::OnCompileCommand(const char* sCommandLine)
 	{
 		// What a window shows is up to the first one, and the rest is for all of them.
 		const bool one = command.what == Command::What::Position || command.what == Command::What::Automatic || command.what == Command::What::Dock
-			|| command.what == Command::What::Remove;
+			|| command.what == Command::What::Outside || command.what == Command::What::Remove;
 		const bool shown = std::any_of(m_Windows.begin(), m_Windows.end(), [](const std::unique_ptr<BayWindow>& window) { return window->Settings().shown; });
 		if (command.what == Command::What::Toggle)
 			command.what = shown ? Command::What::Hide : Command::What::Show;
@@ -626,8 +630,10 @@ void CESFlightStripBayPlugin::Run(const Command& command, BayWindow& window)
 	case Command::What::Position: window.SetPosition(static_cast<Position>(command.number), false); break;
 	case Command::What::Automatic: window.SetPosition(window.Settings().position, true); break;
 	case Command::What::Size: window.SetSize(static_cast<Size>(command.number)); break;
+	case Command::What::Columns: window.SetColumns(command.number); break;
 	case Command::What::Paper: window.SetPaper(command.number != 0); break;
 	case Command::What::Dock: window.SetDock(static_cast<Dock>(command.number)); break;
+	case Command::What::Outside: window.SetOutside(); break;
 	case Command::What::Opacity: window.SetOpacity(command.number); break;
 	case Command::What::Write: window.SetWriting(!window.Writing()); break;
 	case Command::What::Remove:

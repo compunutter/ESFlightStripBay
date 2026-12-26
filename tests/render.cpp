@@ -25,7 +25,7 @@ bool SavePng(HBITMAP bitmap, const std::string& path)
 }
 
 void Picture(Painter& painter, const Desk& desk, const std::string& path, int width, int height, Position position, Size size, bool paper,
-	const std::string& selected = std::string(), bool collapsed = false, const std::string& dragged = std::string(), POINT drop = { 0, 0 })
+	const std::string& selected = std::string(), bool collapsed = false, const std::string& dragged = std::string(), POINT drop = { 0, 0 }, int columns = 0)
 {
 	View view;
 	view.desk = &desk;
@@ -41,7 +41,7 @@ void Picture(Painter& painter, const Desk& desk, const std::string& path, int wi
 	const RECT client = { 0, 0, width, collapsed ? BarHeight(size) : height };
 	view.frame = Surround(desk, client, state);
 	if (!collapsed)
-		view.scene = Arrange(desk, position, view.frame.content, size, {}, {});
+		view.scene = Arrange(desk, position, view.frame.content, size, {}, {}, columns);
 	if (!dragged.empty())
 	{
 		const StripArea* const strip = view.scene.Find(dragged);
@@ -72,7 +72,7 @@ int main(int argc, char** argv)
 	Desk desk(controls), sector(controls);
 	Sample::Fill(desk);
 	Sample::FillSector(sector);
-	const char* const names[] = { "ground", "tower", "approach", "area", "all" };
+	const char* const names[] = { "ground", "tower", "approach", "area", "all", "tower-ground", "tower-ground-approach" };
 	for (int i = 0; i < kPositions; ++i)
 	{
 		const Position position = static_cast<Position>(i);
@@ -86,6 +86,9 @@ int main(int argc, char** argv)
 		Picture(painter, used, name + "-collapsed.png", 560, 0, position, Size::Medium, false, selected, true);
 	}
 	Picture(painter, desk, folder + "\\all-wide.png", 1600, 900, Position::All, Size::Medium, false, "SHT4C");
+	Picture(painter, desk, folder + "\\tower-ground-approach-wide.png", 1600, 900, Position::TowerGroundApproach, Size::Medium, false, "SHT4C");
+	Picture(painter, desk, folder + "\\tower-one-column.png", 900, 900, Position::Tower, Size::Medium, false, "VIR75Y", false, "", { 0, 0 }, 1);
+	Picture(painter, desk, folder + "\\tower-ground-approach-tight.png", 700, 900, Position::TowerGroundApproach, Size::Medium, false, "", false, "", { 0, 0 }, 4);
 	Picture(painter, desk, folder + "\\all-docked-bottom.png", 1920, 360, Position::All, Size::Medium, false);
 	desk.SetRadar(false);
 	Picture(painter, desk, folder + "\\all-for-tower.png", 1200, 700, Position::All, Size::Medium, false);

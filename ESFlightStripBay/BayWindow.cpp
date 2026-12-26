@@ -85,8 +85,10 @@ BayId InfoBay(Position position)
 	switch (position)
 	{
 	case Position::Ground: return BayId::TaxiOut;
-	case Position::Tower: return BayId::Runway;
-	case Position::Approach: return BayId::Transits;
+	case Position::Tower:
+	case Position::TowerGround: return BayId::Runway;
+	case Position::Approach:
+	case Position::TowerGroundApproach: return BayId::Transits;
 	default: return BayId::AreaPending;
 	}
 }
@@ -371,6 +373,14 @@ void BayWindow::SetSize(Size size)
 	m_Host.SettingsChanged();
 }
 
+void BayWindow::SetColumns(int columns)
+{
+	m_Settings.columns = std::max(0, std::min(kMostColumns, columns));
+	m_Scroll.clear();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
 void BayWindow::SetPaper(bool paper)
 {
 	m_Settings.paper = paper;
@@ -378,9 +388,41 @@ void BayWindow::SetPaper(bool paper)
 	m_Host.SettingsChanged();
 }
 
+// The screen that EuroScope is on, without the task bar.
+static RECT WorkArea(HWND owner)
+{
+	MONITORINFO info = {};
+	info.cbSize = sizeof(info);
+	GetMonitorInfoA(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &info);
+	return info.rcWork;
+}
+
+void BayWindow::SetOutside()
+{
+	if (m_Settings.dock == Dock::Apart && !m_Settings.maximized)
+		return;
+	const RECT never = WindowSettings().apart;
+	if (m_Settings.dock != Dock::Apart && EqualRect(&m_Settings.apart, &never) && !IsIconic(m_Owner))
+	{
+		// The first time it comes out where it is within EuroScope.
+		RECT area = m_Settings.place;
+		MapWindowPoints(m_Owner, nullptr, reinterpret_cast<POINT*>(&area), 2);
+		const RECT work = WorkArea(m_Owner);
+		const LONG width = std::min(area.right - area.left, work.right - work.left), height = std::min(area.bottom - area.top, work.bottom - work.top);
+		const LONG left = std::max(work.left, std::min(area.left, work.right - width)), top = std::max(work.top, std::min(area.top, work.bottom - height));
+		m_Settings.apart = { left, top, left + width, top + height };
+	}
+	m_Settings.dock = Dock::Apart;
+	m_Settings.collapsed = false;
+	m_Settings.maximized = false;
+	Create();
+	Redraw();
+	m_Host.SettingsChanged();
+}
+
 void BayWindow::SetDock(Dock dock)
 {
-	if (dock == m_Settings.dock)
+	if (dock == m_Settings.dock && (dock != Dock::Apart || m_Settings.maximized))
 		return;
 	const bool again = dock == Dock::Apart || m_Settings.dock == Dock::Apart;
 	const bool sideways = m_Settings.dock == Dock::Left || m_Settings.dock == Dock::Right;
@@ -404,13 +446,18 @@ void BayWindow::SetDock(Dock dock)
 			search.any = true;
 			return FALSE;
 		}, reinterpret_cast<LPARAM>(&search));
-		const bool there = MonitorFromRect(&m_Settings.apart, MONITOR_DEFAULTTONULL) != search.own;
+		const HMONITOR now = MonitorFromRect(&m_Settings.apart, MONITOR_DEFAULTTONULL);
+		const bool there = now != nullptr && now != search.own;
 		if (search.any && !there)
 		{
 			m_Settings.apart = search.found;
 			InflateRect(&m_Settings.apart, -40, -40);
 			m_Settings.maximized = true;
 		}
+		else if (search.any && m_Settings.dock == Dock::Apart)
+			m_Settings.maximized = true;	// it was there already, but not over all of it
+		else if (m_Settings.dock == Dock::Apart)
+			return;		// there is no other screen
 	}
 	m_Settings.dock = dock;
 	if (again)
@@ -465,7 +512,7 @@ const View& BayWindow::Layout()
 	m_View.size = m_Settings.size;
 	m_View.paper = m_Settings.paper;
 	m_View.frame = Surround(desk, client, state);
-	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded);
+	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns);
 	m_View.selected = m_Host.Selected();
 	m_View.hint = desk.At(m_Settings.position).strips.empty() ? m_Host.Hint() : std::string();
 	return m_View;
@@ -1278,18 +1325,26 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	content.title = "STRIP BAYS";
 	content.columns = 4;
 	AddHeading(content, "POSITION");
-	for (int position = 0; position < kPositions; ++position)
-		Add(content, TabOf(static_cast<Position>(position)), "position:" + std::to_string(position), !m_Settings.automatic && static_cast<int>(m_Settings.position) == position);
+	for (const Position position : kPositionOrder)
+		Add(content, TabOf(position), "position:" + std::to_string(static_cast<int>(position)), !m_Settings.automatic && m_Settings.position == position);
 	Add(content, "AS LOGIN", "automatic", m_Settings.automatic);
 	AddHeading(content, "SIZE AND LOOK");
 	static const char* const sizes[] = { "SMALL", "MEDIUM", "TOUCH" };
 	for (int size = 0; size < 3; ++size)
 		Add(content, sizes[size], "size:" + std::to_string(size), static_cast<int>(m_Settings.size) == size);
 	Add(content, "PAPER", "paper", m_Settings.paper);
+	AddHeading(content, "COLUMNS");
+	const int most = ColumnsOf(m_Settings.position);
+	Add(content, "AUTO", "columns:0", m_Settings.columns == 0);
+	for (int columns = 1; columns <= most; ++columns)
+		Add(content, std::to_string(columns), "columns:" + std::to_string(columns), std::min(m_Settings.columns, most) == columns);
 	AddHeading(content, "WINDOW");
-	static const char* const docks[] = { "FLOATING", "LEFT", "RIGHT", "BOTTOM", "2ND SCREEN" };
-	for (int dock = 0; dock < 5; ++dock)
+	static const char* const docks[] = { "FLOATING", "LEFT", "RIGHT", "BOTTOM" };
+	for (int dock = 0; dock < 4; ++dock)
 		Add(content, docks[dock], "dock:" + std::to_string(dock), static_cast<int>(m_Settings.dock) == dock);
+	const bool apart = m_Settings.dock == Dock::Apart;
+	Add(content, "OUTSIDE", "outside", apart && !m_Settings.maximized);
+	Add(content, "2ND SCREEN", "dock:" + std::to_string(static_cast<int>(Dock::Apart)), apart && m_Settings.maximized);
 	AddHeading(content, "OPACITY");
 	for (const int percent : { 100, 90, 80, 65 })
 		Add(content, std::to_string(percent) + "%", "opacity:" + std::to_string(percent), m_Settings.opacity == percent);
@@ -1310,10 +1365,14 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetPosition(m_Settings.position, true);
 		else if (what == "size")
 			SetSize(static_cast<Size>(number));
+		else if (what == "columns")
+			SetColumns(number);
 		else if (what == "paper")
 			SetPaper(!m_Settings.paper);
 		else if (what == "dock")
 			SetDock(static_cast<Dock>(number));
+		else if (what == "outside")
+			SetOutside();
 		else if (what == "opacity")
 			SetOpacity(number);
 		else if (what == "new")

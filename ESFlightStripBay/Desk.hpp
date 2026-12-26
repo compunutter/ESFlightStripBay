@@ -98,7 +98,8 @@ public:
 	std::vector<std::string> RunwayNames() const;
 
 	// Whether this controller works with radar. A tower that covers ground and delivery does
-	// not, and the board with all positions leaves that to the controllers above.
+	// not, and the board with all positions leaves that to the controllers above. The other
+	// combined boards say themselves whether radar is a part of them.
 	void SetRadar(bool radar);
 	std::vector<const Bay*> Shown(Position position) const;
 	Position RoleIn(Position position, BayId bay) const;	// whose work a bay is
@@ -164,7 +165,8 @@ private:
 	Strip* Get(Position position, const std::string& id);
 	bool IsHome(const std::string& airport) const;
 	BayId Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const;
-	BayId AutomaticInAll(const Flight& flight, const Marks& marks, BayId before) const;
+	BayId AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const;
+	bool WithRadar(Position position) const;
 	void Place(Position position, const Flight& flight);
 	void PlaceAll(const Flight& flight);
 	void Settle(Position position, Strip& strip, const Flight& flight);

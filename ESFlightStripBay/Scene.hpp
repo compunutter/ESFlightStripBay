@@ -77,8 +77,10 @@ struct Scene
 
 BoxId BoxAt(const StripArea& strip, POINT point);
 
+// With no number of columns there are as many as the area has room for. A number is kept
+// whatever the area is like, up to what the board can be divided into.
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded);
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int columns = 0);
 
 // Divides a height. Everybody gets what they need if that is possible, and the shares are by
 // weight as far as it leaves a choice.

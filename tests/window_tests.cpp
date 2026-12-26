@@ -482,6 +482,49 @@ void TestWindow()
 	s.Click({ header.left + 60, header.top + 5 });
 	CHECK(!bay(BayId::Final).folded);
 
+	// One column at any width, chosen in the menu, and back to as many as there is room for.
+	CHECK(s.window->Layout().scene.columns == 3);
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("columns:1") && s.window->Settings().columns == 1 && s.window->Layout().scene.columns == 1);
+	s.window->SetDock(Dock::Bottom);
+	CHECK(s.window->Layout().scene.columns == 1);
+	s.window->SetDock(Dock::Free);
+	s.window->SetPosition(Position::TowerGround, false);
+	CHECK(s.window->Layout().scene.columns == 1);
+	Picture(s.window->Window(), "one-column.png");
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("columns:0") && s.window->Layout().scene.columns == 3);
+	s.Bar(BarId::Tab, static_cast<int>(Position::TowerGroundApproach));
+	CHECK(s.At() == Position::TowerGroundApproach && s.window->Layout().scene.columns == 3);
+	s.window->SetPosition(Position::Tower, false);
+
+	// Outside EuroScope. The first time it comes out where it was, and later where it was left.
+	const RECT inside = s.window->Settings().place;
+	const auto screen = [&] { RECT r; GetWindowRect(s.window->Window(), &r); return r; };
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("outside") && s.window->Settings().dock == Dock::Apart && !s.window->Settings().maximized);
+	CHECK(GetWindow(s.window->Window(), GW_OWNER) == nullptr && (GetWindowLongA(s.window->Window(), GWL_STYLE) & WS_CAPTION) == WS_CAPTION);
+	CHECK(screen().right - screen().left == inside.right - inside.left && screen().bottom - screen().top == inside.bottom - inside.top);
+	RECT work = {};
+	SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
+	if (work.left == 0 && work.top == 0 && work.right >= inside.right && work.bottom >= inside.bottom)
+		CHECK(screen().left == inside.left && screen().top == inside.top);
+	MoveWindow(s.window->Window(), 200, 150, 900, 500, FALSE);
+	SendMessageA(s.window->Window(), WM_EXITSIZEMOVE, 0, 0);
+	s.window->SetDock(Dock::Left);
+	CHECK(GetWindow(s.window->Window(), GW_OWNER) == s.owner);
+	s.window->SetOutside();
+	CHECK(GetWindow(s.window->Window(), GW_OWNER) == nullptr && screen().left == 200 && screen().top == 150 && screen().right == 1100 && screen().bottom == 650);
+	const HWND same = s.window->Window();
+	s.window->SetOutside();
+	CHECK(s.window->Window() == same);
+	s.window->SetDock(Dock::Apart);		// fills the other screen, and does nothing without one
+	CHECK(s.window->Settings().maximized == (GetSystemMetrics(SM_CMONITORS) > 1));
+	s.window->SetOutside();
+	CHECK(s.window->Settings().dock == Dock::Apart && !s.window->Settings().maximized);
+	s.window->SetDock(Dock::Free);
+	CHECK(GetWindow(s.window->Window(), GW_OWNER) == s.owner && EqualRect(&s.window->Settings().place, &inside));
+
 	// Of its own, for a second screen.
 	s.window->SetDock(Dock::Apart);
 	CHECK(s.window->Window() != nullptr && GetWindow(s.window->Window(), GW_OWNER) == nullptr && !IsWindowVisible(s.window->Window()));

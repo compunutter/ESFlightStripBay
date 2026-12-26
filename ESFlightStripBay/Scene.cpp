@@ -31,7 +31,13 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 		cell.rank = 1;
 		cell.width = std::max(cell.width, std::min(92, static_cast<int>(note) * 6 + 8));
 	}
-	const auto wide = [&](const Cell& cell) { return cell.width * metrics.percent / 100; };
+	int most = 0;		// what there is for all of them, when even the least does not fit
+	int needed = 1;
+	const auto wide = [&](const Cell& cell)
+	{
+		const int usual = cell.width * metrics.percent / 100;
+		return most > 0 ? usual * most / needed : usual;
+	};
 	const auto total = [&]
 	{
 		int sum = 0;
@@ -46,6 +52,11 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 		if (worst == fitting.end() || worst->rank == 0)
 			break;
 		fitting.erase(worst);
+	}
+	if (total() > width)
+	{
+		needed = total();
+		most = std::max(1, width);
 	}
 
 	int stretch = 0;
@@ -66,7 +77,7 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 			stretch -= cell.stretch;
 		}
 		if (i + 1 == fitting.size())
-			right = area.right;		// also when even the least does not fit
+			right = area.right;
 		right = std::min<int>(right, area.right);
 		if (cell.bottom == BoxId::None || !metrics.twoLines)
 			boxes.push_back({ cell.top, { x, area.top, right, area.bottom } });
@@ -179,22 +190,23 @@ std::vector<int> Share(int total, const std::vector<int>& weights, const std::ve
 
 // Which bays go into which column, from the top. A low and wide window, such as one along the
 // bottom of the radar, has room beside each other for what is above each other otherwise.
-static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position position, int width, int height, int least)
+static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position position, int width, int height, int least, int chosen)
 {
 	const int room = std::max(1, width / least);
 	const std::vector<const Bay*> bays = desk.Shown(position);
-	const bool all = position == Position::All;
-	const bool four = all && bays.size() == BaysOf(position).size();	// without the bays for radar three are enough
-	std::vector<std::vector<const Bay*>> columns(std::min(four ? 4 : 3, room));
-	const int count = static_cast<int>(columns.size());
+	const int limit = ColumnsOf(position);
+	const bool whole = bays.size() == BaysOf(position).size();	// without the bays for radar three are enough
+	const int count = chosen > 0 ? std::min(chosen, limit) : std::min(whole ? limit : 3, room);
+	std::vector<std::vector<const Bay*>> columns(count);
 	for (const Bay* const bay : bays)
 	{
-		// With two columns the middle one, where most happens, keeps a side to itself. With all
-		// positions one is for the airport and the other for the air.
-		const int home = count == 1 ? 0 : count > 2 ? std::min(bay->column, count - 1) : all ? bay->column / 2 : bay->column == 1 ? 1 : 0;
-		columns[home].push_back(bay);
+		// With two columns the middle one, where most happens, keeps a side to itself. On a
+		// combined board one is for the airport and the other for the air, or without radar one
+		// for Ground and the other for Tower.
+		const int half = position == Position::TowerGround ? std::min(bay->column, 1) : IsCombined(position) ? bay->column / 2 : bay->column == 1 ? 1 : 0;
+		columns[count == 1 ? 0 : count == 2 ? half : std::min(bay->column, count - 1)].push_back(bay);
 	}
-	while (height * 3 < width && static_cast<int>(columns.size()) < room)
+	while (chosen == 0 && height * 3 < width && static_cast<int>(columns.size()) < room)
 	{
 		const auto most = std::max_element(columns.begin(), columns.end(), [](const auto& left, const auto& right) { return left.size() < right.size(); });
 		if (most->size() < 2)
@@ -208,7 +220,7 @@ static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position p
 }
 
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded)
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen)
 {
 	Scene scene;
 	const Metrics& metrics = MetricsOf(size);
@@ -216,7 +228,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 	const int height = area.bottom - area.top;
 	if (width <= 0 || height <= 0)
 		return scene;
-	const std::vector<std::vector<const Bay*>> columns = Columns(desk, position, width, height, metrics.column);
+	const std::vector<std::vector<const Bay*>> columns = Columns(desk, position, width, height, metrics.column, chosen);
 	scene.columns = static_cast<int>(columns.size());
 	const int pitch = metrics.strip + metrics.gap;
 

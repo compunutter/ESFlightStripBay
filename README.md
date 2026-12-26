@@ -1,8 +1,8 @@
 # ESFlightStripBay
 
-EuroScope plugin with electronic flight strip bays for Ground, Tower, Approach/Radar and Area, made to look and work like those of UK controllers. For top-down cover, one board has all positions together.
+EuroScope plugin with electronic flight strip bays for Ground, Tower, Approach/Radar and Area, made to look and work like those of UK controllers. For top-down cover, one board can have several positions together, or all of them.
 
-It shares one screen with the radar, for mouse and keyboard, or goes on a second touch screen and takes a digital pen.
+It shares one screen with the radar, for mouse and keyboard, or has a window outside EuroScope, such as on a second touch screen, and takes a digital pen.
 
 ![Tower](docs/tower.png)
 
@@ -14,7 +14,7 @@ The pictures here are drawn by the plugin with made-up traffic.
 2. The position follows your login: `_DEL` and `_GND` get Ground, `_TWR` Tower, `_APP` and `_DEP` Approach, `_CTR` and `_FSS` Area.
 3. The airport follows your login too. With a login that is not of one airport, you get those with active runways in EuroScope. **MENU → AIRPORTS** chooses others, such as `EGCC EGGP`.
 
-The tabs **GND TWR APP AREA ALL** change the board at any time. All of them are kept up to date, so nothing is lost by changing. **ALL** is for [top-down cover](#all-positions-together) and is never chosen for you. **MENU → AS LOGIN** goes back to following the login.
+The tabs **GND TWR APP AREA TWR+GND TWR+GND+APP ALL** change the board at any time. All of them are kept up to date, so nothing is lost by changing. The last three are for [top-down cover](#several-positions-together) and are never chosen for you. A narrow window leaves out the longest tabs, and **MENU** has them all. **MENU → AS LOGIN** goes back to following the login.
 
 ## The strips
 
@@ -38,7 +38,7 @@ The colour is that of the holder on a real board, from CAP 493:
 | **LU**, **T/O**, **L**, **T&G**, **GA** | Lined up, cleared for take-off, cleared to land, cleared touch and go, going around |
 | Red corner and white edge | Came by itself in the last 30 seconds and you have not clicked it |
 | Light blue edge | Selected in EuroScope |
-| White callsign on Approach and Area, and in those bays of ALL | You are tracking it |
+| White callsign on Approach and Area, and in those bays of a combined board | You are tracking it |
 
 Most bays fill from the bottom, so the strip at the bottom is next.
 
@@ -58,27 +58,39 @@ Most bays fill from the bottom, so the strip at the bottom is next.
 
 ![Area](docs/area.png)
 
-### All positions together
+### Several positions together
 
-**ALL** is one board for a controller who covers the positions below as well. From the left it has the ground, the runway, arrivals, and departures with transits.
+These boards are for a controller who covers the positions below as well:
 
-![All positions](docs/all.png)
+| Board | What it has |
+|---|---|
+| **TWR+GND** | Ground and Tower. The ground is on the left, the runway in the middle, and inbound, circuit and airborne aircraft on the right |
+| **TWR+GND+APP** | Ground, Tower and Approach, without Area. A transit appears when it is offered to you, coordinated or yours |
+| **ALL** | All positions, with the transits of Area |
 
-Each aircraft has one strip that stays with you for the whole flight, and its button leads all the way through:
+Each aircraft has one strip that stays with you for as long as you have it, and its button leads all the way through:
 
 - **Departure:** clearance, start, push, taxi, holding point, line up, take-off, assume, transfer to the next controller.
 - **Arrival:** assume, cleared approach, land, vacated, on stand.
 
-There is no transfer between ground, tower and radar, because they are all you. The boxes change with the bay: the stand and clearance on the ground, and heading, speed and level in the air.
+There is no transfer between these positions, because they are all you. The boxes change with the bay: the stand and clearance on the ground, and heading, speed and level in the air.
 
-It adapts to your login:
+**TWR+GND** has no radar work in it. A departure goes to radar once it is airborne, and an arrival appears 30 miles out:
+
+![Tower and Ground](docs/tower-ground.png)
+
+**TWR+GND+APP** and **ALL** put arrivals and departures in columns of their own. This is **ALL**:
+
+![All positions](docs/all.png)
+
+**TWR+GND** and **TWR+GND+APP** are the same for every login. **ALL** adapts to yours:
 
 | Login | What you get |
 |---|---|
 | `_APP`, `_DEP`, `_CTR`, `_FSS` | Everything, with inbound aircraft from 100 miles |
 | `_DEL`, `_GND`, `_TWR` | No bays for the hold, active arrivals and transits, inbound aircraft from 30 miles, and **RADAR** instead of **ASSUME** on a departure. Those bays appear if a strip needs one |
 
-It has the most bays, so it works best in a wide window. From about 1300 pixels it has four columns at medium size. In a small window, fold the bays you do not need by clicking their titles.
+**TWR+GND+APP** and **ALL** have the most bays, so they work best in a wide window. From about 1300 pixels they have four columns at medium size. In a small window, fold the bays you do not need by clicking their titles.
 
 ## Using them
 
@@ -125,9 +137,11 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → MEDIUM** | Two lines |
 | **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
 | **MENU → PAPER** | White strips on a black board instead of an electronic display |
+| **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps all bays in a single column however wide the window is, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
-| **FLOATING** | Drag its top bar to move it, or an edge to change the size |
-| **2ND SCREEN** | A window of its own that can go on another screen and be maximised |
+| **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
+| **OUTSIDE** | A window of its own, outside EuroScope's. It can go anywhere, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope |
+| **2ND SCREEN** | The same, filling your other screen |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
 | **OPACITY** | See the radar through it |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
@@ -143,6 +157,10 @@ A strip moves by itself when the aircraft's state changes: another controller se
 **PAPER**:
 
 ![Paper](docs/paper.png)
+
+**COLUMNS → 1**, in a window that has room for more:
+
+![One column](docs/one-column.png)
 
 **SMALL**, beside the radar:
 
@@ -162,11 +180,12 @@ The place, size and look of every window are kept with the profile's plug-in set
 |---|---|
 | `.strips` | Hide the windows, or show them |
 | `.strips on` / `off` | Show or hide them |
-| `.strips gnd` / `twr` / `app` / `area` / `all` / `auto` | Choose the board of the first window. `topdown` is the same as `all` |
+| `.strips gnd` / `twr` / `app` / `area` / `twr+gnd` / `twr+gnd+app` / `all` / `auto` | Choose the board of the first window. `topdown` is the same as `all` |
 | `.strips airports EGCC EGGP` | Choose the airports. Without any, as the login |
 | `.strips small` / `medium` / `touch` | Size |
+| `.strips columns 1` / `2` / `3` / `4` / `auto` | Keep that many columns whatever the width, or as many as there is room for |
 | `.strips paper` / `electronic` | Look |
-| `.strips left` / `right` / `bottom` / `float` / `detach` | Where the first window is. `detach` is for a second screen |
+| `.strips left` / `right` / `bottom` / `float` / `outside` / `detach` | Where the first window is. `outside` is a window of its own, and `detach` puts that on a second screen |
 | `.strips opacity 80` | 30 to 100 |
 | `.strips write` | Write with the mouse, or stop |
 | `.strips collapse` | Collapse or open |

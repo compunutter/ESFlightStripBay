@@ -160,26 +160,32 @@ void Desk::SetRadar(bool radar)
 		PlaceAll(entry.second);
 }
 
+bool Desk::WithRadar(Position position) const
+{
+	return position == Position::All ? m_Radar : position != Position::TowerGround;
+}
+
 // Bays for radar are there without it only while something is in them, so no strip is ever out
 // of sight.
 std::vector<const Bay*> Desk::Shown(Position position) const
 {
 	std::vector<const Bay*> bays;
 	for (const Bay& bay : BaysOf(position))
-		if (m_Radar || !bay.radar || !At(position).In(bay.id).empty())
+		if (WithRadar(position) || !bay.radar || !At(position).In(bay.id).empty())
 			bays.push_back(&bay);
 	return bays;
 }
 
-// With all positions on one board every bay still belongs to one of them. Its strips have the
-// boxes that are needed there.
+// With several positions on one board every bay still belongs to one of them. Its strips have
+// the boxes that are needed there.
 Position Desk::RoleIn(Position position, BayId bay) const
 {
-	if (position != Position::All)
+	if (!IsCombined(position))
 		return position;
+	const bool radar = WithRadar(position);
 	if (bay == BayId::Final)
-		return m_Radar ? Position::Approach : Position::Tower;		// speeds matter until it lands
-	if (!m_Radar && (bay == BayId::PendingArrivals || bay == BayId::ActiveDepartures))
+		return radar ? Position::Approach : Position::Tower;		// speeds matter until it lands
+	if (!radar && (bay == BayId::PendingArrivals || bay == BayId::ActiveDepartures))
 		return Position::Tower;
 	for (const Position role : { Position::Ground, Position::Tower, Position::Approach, Position::Area })
 		if (FindBay(role, bay) != nullptr)
@@ -418,18 +424,30 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 		}
 
 	default:
-		return AutomaticInAll(flight, marks, before);
+		return AutomaticCombined(position, flight, marks, before);
 	}
 }
 
-// The same with all positions on one board. There is no passing on between ground, tower and
-// radar, so a strip leaves only when the aircraft does.
-BayId Desk::AutomaticInAll(const Flight& flight, const Marks& marks, BayId before) const
+// The same with several positions on one board. There is no passing on between them, so a strip
+// leaves only when the aircraft does.
+BayId Desk::AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const
 {
-	const Kind kind = KindOf(Position::All, flight);
+	const Kind kind = KindOf(position, flight);
 	const bool air = InTheAir(flight), ground = OnTheGround(flight);
+	const bool radar = WithRadar(position), tower = position == Position::TowerGround;
 	const auto within = [&](double distance, double near, BayId here) { return distance < (before == here ? near * 1.2 : near); };
 
+	// Without radar on the board, whatever flies is there for as long as Tower has it.
+	const auto forTower = [&]
+	{
+		const BayId bay = Automatic(Position::Tower, flight, marks, before);
+		return bay == BayId::Vacated ? BayId::TaxiIn : bay;
+	};
+	if (tower && (air || kind == Kind::Transit))
+		return forTower();
+
+	if (kind == Kind::Transit && position == Position::TowerGroundApproach)
+		return HasIt(flight) || flight.control == Control::OfferedToMe || flight.control == Control::Coordinated ? BayId::Transits : BayId::Hidden;
 	if (kind == Kind::Transit)
 		return HasIt(flight) ? BayId::Accepted : IsExpected(flight) ? BayId::AreaPending : BayId::Hidden;
 	if (kind == Kind::Local && (air || (marks.flown && flight.radar && !ground)))	// also while it touches and goes
@@ -444,7 +462,7 @@ BayId Desk::AutomaticInAll(const Flight& flight, const Marks& marks, BayId befor
 		}
 		if (HasIt(flight) || flight.control == Control::OfferedToMe)
 			return BayId::ActiveDepartures;
-		return (m_Radar ? flight.tracker.empty() && within(flight.fromOrigin, 30.0, BayId::ActiveDepartures) : within(flight.fromOrigin, 12.0, BayId::ActiveDepartures))
+		return (radar ? flight.tracker.empty() && within(flight.fromOrigin, 30.0, BayId::ActiveDepartures) : within(flight.fromOrigin, 12.0, BayId::ActiveDepartures))
 			? BayId::ActiveDepartures : BayId::Hidden;
 	}
 
@@ -458,13 +476,15 @@ BayId Desk::AutomaticInAll(const Flight& flight, const Marks& marks, BayId befor
 		return BayId::Hidden;
 	if (ground)		// taxiing when this controller came. One that does not move is parked
 		return flight.toDestination < 5.0 && (flight.groundSpeed > 2 || before == BayId::TaxiIn) ? BayId::TaxiIn : BayId::Hidden;
+	if (tower)
+		return forTower();
 
 	// Whoever vectors an aircraft takes it past the airport on the way to the approach.
 	if (HasApproach(flight) || within(flight.toDestination, HasIt(flight) ? 5.0 : 12.0, BayId::Final))
 		return BayId::Final;
 	if (HasIt(flight))
 		return BayId::ActiveArrivals;
-	return IsExpected(flight) || within(flight.toDestination, m_Radar ? 100.0 : 30.0, BayId::PendingArrivals) ? BayId::PendingArrivals : BayId::Hidden;
+	return IsExpected(flight) || within(flight.toDestination, radar ? 100.0 : 30.0, BayId::PendingArrivals) ? BayId::PendingArrivals : BayId::Hidden;
 }
 
 // The strip follows the aircraft only when the state of the aircraft changes, and then only
@@ -739,7 +759,7 @@ bool Desk::IsWaiting(Position position, const std::string& callsign) const
 		return false;
 
 	// On the runway the next step does not depend on another controller.
-	return position == Position::Approach || (position == Position::All && InTheAir(*flight) && strip->bay != BayId::Runway);
+	return position == Position::Approach || (IsCombined(position) && position != Position::TowerGround && InTheAir(*flight) && strip->bay != BayId::Runway);
 }
 
 Action Desk::Next(Position position, const std::string& callsign) const
@@ -757,7 +777,7 @@ Action Desk::Next(Position position, const std::string& callsign) const
 	case BayId::Pending: return Action::Clear;
 	case BayId::Cleared: return Action::Start;
 	case BayId::StartPush: return flight->ground == GroundState::Push ? Action::Taxi : Action::Push;
-	case BayId::TaxiOut: return position == Position::All ? Action::HoldingPoint : Action::ToTower;
+	case BayId::TaxiOut: return IsCombined(position) ? Action::HoldingPoint : Action::ToTower;
 	case BayId::WithTower: return Action::Remove;
 	case BayId::Arrivals: return flight->manual || OnTheGround(*flight) ? Action::TaxiIn : Action::None;
 	case BayId::TaxiIn: return Action::Park;
@@ -774,13 +794,13 @@ Action Desk::Next(Position position, const std::string& callsign) const
 	case BayId::Vacated: return Action::Remove;
 
 	case BayId::PendingArrivals:
-		return HasIt(*flight) || (position == Position::All && !m_Radar && flight->control != Control::OfferedToMe) ? Action::None : Action::Assume;
+		return HasIt(*flight) || (!WithRadar(position) && flight->control != Control::OfferedToMe) ? Action::None : Action::Assume;
 	case BayId::PendingDepartures: return HasIt(*flight) || !InTheAir(*flight) ? Action::None : Action::Assume;
 	case BayId::Stack: return Action::LeaveHold;
 	case BayId::ActiveArrivals: return Action::ClearedApproach;
 	case BayId::FinalApproach: return HasIt(*flight) ? Action::Handoff : Action::Remove;
 	case BayId::ActiveDepartures:
-		if (position == Position::All && !m_Radar && !HasIt(*flight) && flight->control != Control::OfferedToMe)
+		if (!WithRadar(position) && !HasIt(*flight) && flight->control != Control::OfferedToMe)
 			return Action::ToRadar;
 		return HasIt(*flight) ? Action::Handoff : flight->manual ? Action::Remove : Action::Assume;
 	case BayId::Transits: return HasIt(*flight) ? Action::Handoff : flight->manual ? Action::Remove : Action::Assume;
@@ -839,6 +859,7 @@ std::vector<Action> Desk::Actions(Position position, const std::string& callsign
 		const bool air = InTheAir(*flight);
 		const bool out = !air && (kind == Kind::Departure || kind == Kind::Local) && !marks.flown;
 		const bool in = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
+		const bool vectors = FindBay(position, BayId::ActiveArrivals) != nullptr;	// whether approach is a part of it
 		add(Action::Start, out && flight->ground == GroundState::None);
 		add(Action::Push, out && (flight->ground == GroundState::None || flight->ground == GroundState::StartUp));
 		add(Action::Taxi, out && flight->ground != GroundState::Taxi);
@@ -847,14 +868,14 @@ std::vector<Action> Desk::Actions(Position position, const std::string& callsign
 		add(Action::TakeOff, out);
 		add(Action::CancelTakeOff, out && marks.takeOff);
 		add(Action::CancelClearance, out && flight->clearance);
-		add(Action::ClearedApproach, in && air);
-		add(Action::CancelApproach, HasApproach(*flight));
+		add(Action::ClearedApproach, vectors && in && air);
+		add(Action::CancelApproach, vectors && HasApproach(*flight));
 		add(Action::Land, in);
 		add(Action::TouchAndGo, in);
 		add(Action::CancelLanding, in && (marks.land || marks.touchAndGo));
 		add(Action::GoAround, in);
 		add(Action::Vacated, in && strip->bay != BayId::TaxiIn);
-		add(Action::Hold, air && strip->bay != BayId::Stack);
+		add(Action::Hold, vectors && air && strip->bay != BayId::Stack);
 		add(Action::ToRadar, air && kind == Kind::Departure);
 		break;
 	}
@@ -947,7 +968,8 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 	strip->fresh = false;
 	const auto put = [&](BayId bay) { if (strip->bay != bay) Put(position, *strip, bay, std::string()); };
 	const Kind kind = KindOf(position, flight);
-	const bool all = position == Position::All;
+	const bool combined = IsCombined(position), radar = WithRadar(position);
+	const bool away = FindBay(position, BayId::Airborne) != nullptr;	// has a bay for those that leave Tower
 
 	switch (action)
 	{
@@ -985,7 +1007,7 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 			TookOff(flight, marks);
 		marks.flown = true;
 		marks.grounded = marks.linedUp = marks.takeOff = marks.touchAndGo = false;
-		put(kind == Kind::Local ? BayId::Circuit : all ? BayId::ActiveDepartures : BayId::Airborne);
+		put(kind == Kind::Local ? BayId::Circuit : away ? BayId::Airborne : BayId::ActiveDepartures);
 		return;
 	case Action::Land:
 	case Action::TouchAndGo:
@@ -1001,14 +1023,14 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 	case Action::GoAround:
 		marks.land = marks.touchAndGo = false;
 		marks.goAround = true;
-		put(kind == Kind::Local ? BayId::Circuit : !all ? BayId::Airborne : HasIt(flight) ? BayId::ActiveArrivals
-			: m_Radar ? BayId::PendingArrivals : BayId::ActiveDepartures);
+		put(kind == Kind::Local ? BayId::Circuit : away ? BayId::Airborne : HasIt(flight) ? BayId::ActiveArrivals
+			: radar ? BayId::PendingArrivals : BayId::ActiveDepartures);
 		return;
 	case Action::Vacated:
 		marks.land = marks.touchAndGo = false;
 		if (marks.landedAt.empty())
 			marks.landedAt = m_Now.Text();
-		put(all ? BayId::TaxiIn : BayId::Vacated);
+		put(combined ? BayId::TaxiIn : BayId::Vacated);
 		SetGround(flight, GroundState::TaxiIn);
 		break;
 	case Action::ToRadar:
@@ -1026,14 +1048,15 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 
 		// After going around it may still have the old clearance, and then nothing has changed.
 		if (Strip* const now = Get(position, callsign))
-			if (all && kind == Kind::Arrival && now->bay != BayId::Final)
+			if (combined && kind == Kind::Arrival && now->bay != BayId::Final)
 				Put(position, *now, BayId::Final, std::string());
 		return;
 	case Action::CancelApproach: SetLevel(callsign, 0); return;
 	case Action::Hold: put(position == Position::Area ? BayId::AreaHold : BayId::Stack); return;
 	case Action::LeaveHold:
-		if (all && kind != Kind::Arrival)
-			put(kind == Kind::Departure ? BayId::ActiveDepartures : kind == Kind::Local ? BayId::Circuit : HasIt(flight) ? BayId::Accepted : BayId::AreaPending);
+		if (combined && kind != Kind::Arrival)
+			put(kind == Kind::Departure ? BayId::ActiveDepartures : kind == Kind::Local ? BayId::Circuit
+				: position == Position::TowerGroundApproach ? BayId::Transits : HasIt(flight) ? BayId::Accepted : BayId::AreaPending);
 		else
 			put(position == Position::Area ? BayId::Accepted : HasIt(flight) ? BayId::ActiveArrivals : BayId::PendingArrivals);
 		return;
