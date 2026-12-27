@@ -56,6 +56,7 @@ private:
 	std::string Selected() override;
 	void Select(const std::string& callsign) override;
 	std::string RadioCallsign(const std::string& callsign) override;
+	std::string AircraftName(const std::string& type) override;
 	std::vector<ESFlightStripBay::OnlineController> Controllers() override;
 	void Pass(const std::string& callsign, const std::string& controller) override;
 	std::string AirportChoice() override { return m_Airports; }
@@ -67,8 +68,12 @@ private:
 	bool IsOnly(const ESFlightStripBay::BayWindow& window) override;
 
 	void CreateWindows();
+	std::string ChosenFile(const std::string& variable);
+	bool ChooseFile(const std::string& variable, const std::string& description, const std::string& file, bool good);
 	bool LoadAirlines();
+	bool LoadAircraft();
 	void ChooseAirlines(const std::string& file);
+	void ChooseAircraft(const std::string& file);
 	std::string Login() const;
 	void FollowLogin();
 	void Refresh();
@@ -92,6 +97,9 @@ private:
 	ESFlightStripBay::Airlines m_Airlines;
 	std::string m_AirlineFile;	// that they are from
 	bool m_AirlinesLooked = false;
+	ESFlightStripBay::AircraftTypes m_Aircraft;
+	std::string m_AircraftFile;
+	bool m_AircraftLooked = false;
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
 	RECT m_RadarArea = { 0, 0, 0, 0 };

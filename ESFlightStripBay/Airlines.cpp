@@ -17,8 +17,6 @@ namespace ESFlightStripBay
 namespace
 {
 
-const char kFile[] = "ICAO_Airlines.txt";
-
 std::vector<std::string> Fields(const std::string& line)
 {
 	std::vector<std::string> fields;
@@ -41,6 +39,14 @@ std::string CodeOf(const std::string& text)
 		return std::string();
 	std::transform(code.begin(), code.end(), code.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 	return code;
+}
+
+// The type in capitals, without the wake category.
+std::string TypeOf(const std::string& text)
+{
+	std::string type = text.substr(0, text.find('/'));
+	std::transform(type.begin(), type.end(), type.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+	return type;
 }
 
 fs::path PathOf(HMODULE module)
@@ -107,13 +113,42 @@ std::string Airlines::RadioCallsign(const std::string& callsign) const
 	return found == m_Spoken.end() ? std::string() : found->second + " " + callsign.substr(3);
 }
 
-fs::path AirlinesInProfile(std::istream& profile, const fs::path& folder)
+void AircraftTypes::Read(std::istream& file)
+{
+	std::string line;
+	while (std::getline(file, line))
+	{
+		const std::vector<std::string> fields = Fields(line);
+		if (fields.size() < 4 || fields[0].empty() || fields[0][0] == ';' || fields[3].empty())
+			continue;
+		m_Names.emplace(TypeOf(fields[0]), fields[2].empty() ? fields[3] : fields[2] + " " + fields[3]);
+	}
+}
+
+bool AircraftTypes::Load(const fs::path& path)
+{
+	std::ifstream file(path, std::ios::binary);
+	AircraftTypes fresh;
+	fresh.Read(file);
+	if (fresh.m_Names.empty())
+		return false;
+	m_Names.swap(fresh.m_Names);
+	return true;
+}
+
+std::string AircraftTypes::NameOf(const std::string& type) const
+{
+	const auto found = m_Names.find(TypeOf(type));
+	return found == m_Names.end() ? std::string() : found->second;
+}
+
+fs::path PathInProfile(std::istream& profile, const fs::path& folder, const DataFile& file)
 {
 	std::string line;
 	while (std::getline(profile, line))
 	{
 		const std::vector<std::string> fields = Fields(line);
-		if (fields.size() < 3 || fields[0] != "Settings" || fields[1] != "airlines" || fields[2].empty())
+		if (fields.size() < 3 || fields[0] != "Settings" || fields[1] != file.setting || fields[2].empty())
 			continue;
 		const std::string& path = fields[2];
 		const bool relative = path[0] == '\\' && path.compare(0, 2, "\\\\") != 0;
@@ -122,7 +157,7 @@ fs::path AirlinesInProfile(std::istream& profile, const fs::path& folder)
 	return fs::path();
 }
 
-std::vector<fs::path> AirlineFiles()
+std::vector<fs::path> PlacesOf(const DataFile& file)
 {
 	std::vector<fs::path> files;
 
@@ -137,28 +172,28 @@ std::vector<fs::path> AirlineFiles()
 				continue;
 			std::error_code error;
 			std::ifstream profile(argument, std::ios::binary);
-			const fs::path file = AirlinesInProfile(profile, fs::absolute(argument, error).parent_path());
-			if (!file.empty())
-				files.push_back(file);
+			const fs::path named = PathInProfile(profile, fs::absolute(argument, error).parent_path(), file);
+			if (!named.empty())
+				files.push_back(named);
 		}
 		LocalFree(arguments);
 	}
 
 	// Otherwise look around the plugins, in the folders that sector file packages have for it.
 	const std::vector<fs::path> folders = PluginFolders();
-	files.push_back(folders.front() / kFile);
+	files.push_back(folders.front() / file.name);
 	for (fs::path folder : folders)
 	{
 		for (int up = 0; up < 6 && folder.has_relative_path(); ++up, folder = folder.parent_path())
 			for (const char* const place : { "Data\\Datafiles", "DataFiles", "ICAO" })
-				files.push_back(folder / place / kFile);
+				files.push_back(folder / place / file.name);
 	}
 
 	// The one that comes with EuroScope.
 	wchar_t roaming[MAX_PATH] = L"";
 	const DWORD length = GetEnvironmentVariableW(L"APPDATA", roaming, MAX_PATH);
 	if (length > 0 && length < MAX_PATH)
-		files.push_back(fs::path(roaming) / "EuroScope" / "DataFiles" / kFile);
+		files.push_back(fs::path(roaming) / "EuroScope" / "DataFiles" / file.name);
 	return files;
 }
 

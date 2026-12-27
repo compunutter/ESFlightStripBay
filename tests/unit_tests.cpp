@@ -1851,6 +1851,7 @@ void TestCommands()
 	CHECK(is(".strips opacity 80", What::Opacity, 80) && is(".strips opacity", What::Unknown) && is(".strips opacity lots", What::Unknown));
 	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
 	CHECK(is(".strips airlines \"C:\\My Files\\ICAO_Airlines.txt\"", What::Airlines) && command.text == "C:\\My Files\\ICAO_Airlines.txt" && is(".strips airlines", What::Airlines) && command.text.empty());
+	CHECK(is(".strips aircraft D:\\a.txt", What::Aircraft) && command.text == "D:\\a.txt");
 	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
 	CHECK(is(".strip", What::StripNext) && is(".strip next", What::StripNext) && is(".strip taxi", What::StripAction, static_cast<int>(Action::Taxi)));
 	CHECK(is(".strip note", What::StripNote) && command.text.empty() && is(".strip NOTE Left turn", What::StripNote) && command.text == "Left turn");
@@ -1915,11 +1916,26 @@ void TestAirlines()
 
 	// As the profiles of the UK controller pack have it, and with a full path.
 	std::istringstream relative("Settings\talias\t\\a.txt\r\nSettings\tairlines\t\\..\\Data\\Datafiles\\ICAO_Airlines.txt\r\n");
-	CHECK(AirlinesInProfile(relative, "C:\\UK\\Essex") == "C:\\UK\\Data\\Datafiles\\ICAO_Airlines.txt");
+	CHECK(PathInProfile(relative, "C:\\UK\\Essex", kAirlineFile) == "C:\\UK\\Data\\Datafiles\\ICAO_Airlines.txt");
 	std::istringstream full("Settings\tairlines\tD:\\ES\\ICAO_Airlines.txt\r\n");
-	CHECK(AirlinesInProfile(full, "C:\\UK\\Essex") == "D:\\ES\\ICAO_Airlines.txt");
+	CHECK(PathInProfile(full, "C:\\UK\\Essex", kAirlineFile) == "D:\\ES\\ICAO_Airlines.txt");
 	std::istringstream none("Settings\tairports\t\\a.txt\r\n");
-	CHECK(AirlinesInProfile(none, "C:\\UK").empty());
+	CHECK(PathInProfile(none, "C:\\UK", kAirlineFile).empty());
+	std::istringstream both("Settings\tairlines\t\\a.txt\r\nSettings\taircraft\t\\b.txt\r\nSettings\taircraftcoords\t\\c.txt\r\n");
+	CHECK(PathInProfile(both, "C:\\UK", kAircraftFile) == "C:\\UK\\b.txt");
+}
+
+void TestAircraftTypes()
+{
+	std::istringstream file("; type\tcategory\tmaker\tmodel\r\nA320\tML2J\tAIRBUS\tA320\r\nB738\tML2J\tBOEING\tB737-800 / BBJ2\r\n"
+		"B738\tML2J\tBOEING\tANOTHER\r\nGLID\t-\t\tGlider\r\nBAD\tL1P\r\n\r\n");
+	AircraftTypes types;
+	CHECK(types.NameOf("A320").empty());
+	types.Read(file);
+	CHECK(types.Count() == 3 && types.NameOf("A320") == "AIRBUS A320" && types.NameOf("B738") == "BOEING B737-800 / BBJ2");
+	CHECK(types.NameOf("a320") == "AIRBUS A320" && types.NameOf("A320/M") == "AIRBUS A320" && types.NameOf("GLID") == "Glider");
+	CHECK(types.NameOf("").empty() && types.NameOf("ZZZZ").empty() && types.NameOf("BAD").empty() && types.NameOf("A32").empty());
+	CHECK(!types.Load("no such file.txt") && types.Count() == 3);
 }
 
 } // namespace
@@ -1958,6 +1974,7 @@ int main()
 	TestCodes();
 	TestCommands();
 	TestAirlines();
+	TestAircraftTypes();
 	TestSettings();
 	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
 	return g_Failures == 0 ? 0 : 1;

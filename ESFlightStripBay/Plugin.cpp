@@ -467,59 +467,113 @@ void CESFlightStripBayPlugin::Handoff(const std::string& callsign, const std::st
 		Check(plan.InitiateHandoff(controller.c_str()), callsign, "handoff");
 }
 
-// ---- radio callsigns ---------------------------------------------------------------------
+// ---- radio callsigns and types of aircraft ------------------------------------------------
 
-// A path has a colon in it, which EuroScope separates its own fields with, so it is saved as a bar.
-bool CESFlightStripBayPlugin::LoadAirlines()
+namespace
 {
-	m_AirlinesLooked = true;
-	std::vector<std::filesystem::path> files;
-	std::string chosen = LoadValue("Airlines");
-	std::replace(chosen.begin(), chosen.end(), '|', ':');
-	if (!chosen.empty())
-		files.push_back(chosen);
-	else
-		files = AirlineFiles();
+
+// Reads the first of the files that has something in it, and says which.
+template <typename Names> bool LoadFirst(Names& names, const std::vector<std::filesystem::path>& files, std::string& from)
+{
 	for (const std::filesystem::path& file : files)
 	{
-		if (!m_Airlines.Load(file))
+		if (!names.Load(file))
 			continue;
 		try
 		{
-			m_AirlineFile = file.string();
+			from = file.string();
 		}
 		catch (const std::exception&)
 		{
-			m_AirlineFile = "ICAO_Airlines.txt";	// a folder with letters that Windows can not show here
+			from = "a folder with letters that can not be shown here";
 		}
 		return true;
 	}
 	return false;
 }
 
-void CESFlightStripBayPlugin::ChooseAirlines(const std::string& file)
+} // namespace
+
+// A path has a colon in it, which EuroScope separates its own fields with, so it is saved as a bar.
+std::string CESFlightStripBayPlugin::ChosenFile(const std::string& variable)
 {
-	Airlines airlines;
-	if (!file.empty() && !airlines.Load(file))
+	std::string file = LoadValue(variable);
+	std::replace(file.begin(), file.end(), '|', ':');
+	return file;
+}
+
+// Without a file it is looked for again.
+bool CESFlightStripBayPlugin::ChooseFile(const std::string& variable, const std::string& description, const std::string& file, bool good)
+{
+	if (!file.empty() && !good)
 	{
-		Tell("There are no airlines in " + file);
-		return;
+		Tell("There are no " + std::string(variable == "Airlines" ? "airlines" : "types of aircraft") + " in " + file);
+		return false;
 	}
 	std::string saved = file;
 	std::replace(saved.begin(), saved.end(), ':', '|');
-	SaveValue("Airlines", "File with radio callsigns", saved);
+	SaveValue(variable, description, saved);
+	return true;
+}
+
+bool CESFlightStripBayPlugin::LoadAirlines()
+{
+	m_AirlinesLooked = true;
+	const std::string chosen = ChosenFile("Airlines");
+	return LoadFirst(m_Airlines, chosen.empty() ? PlacesOf(kAirlineFile) : std::vector<std::filesystem::path>{ chosen }, m_AirlineFile);
+}
+
+// Where the airlines have been chosen by hand, the types are probably beside them.
+bool CESFlightStripBayPlugin::LoadAircraft()
+{
+	m_AircraftLooked = true;
+	const std::string chosen = ChosenFile("Aircraft"), airlines = ChosenFile("Airlines");
+	std::vector<std::filesystem::path> files;
+	if (!chosen.empty())
+		files.push_back(chosen);
+	else
+	{
+		files = PlacesOf(kAircraftFile);
+		if (!airlines.empty())
+			files.insert(files.begin(), std::filesystem::path(airlines).parent_path() / kAircraftFile.name);
+	}
+	return LoadFirst(m_Aircraft, files, m_AircraftFile);
+}
+
+void CESFlightStripBayPlugin::ChooseAirlines(const std::string& file)
+{
+	if (!ChooseFile("Airlines", "File with radio callsigns", file, Airlines().Load(file)))
+		return;
+	m_AircraftLooked = false;
 	if (LoadAirlines())
 		Tell("Radio callsigns of " + std::to_string(m_Airlines.Count()) + " airlines from " + m_AirlineFile);
 	else
 		Tell("ICAO_Airlines.txt was not found. Type .strips airlines and its full path");
 }
 
-// The file is only read once somebody wants to know, when the other plugins are there too.
+void CESFlightStripBayPlugin::ChooseAircraft(const std::string& file)
+{
+	if (!ChooseFile("Aircraft", "File with types of aircraft", file, AircraftTypes().Load(file)))
+		return;
+	if (LoadAircraft())
+		Tell("Names of " + std::to_string(m_Aircraft.Count()) + " types of aircraft from " + m_AircraftFile);
+	else
+		Tell("ICAO_Aircraft.txt was not found. Type .strips aircraft and its full path");
+}
+
+// The files are only read once somebody wants to know, when the other plugins are there too.
 std::string CESFlightStripBayPlugin::RadioCallsign(const std::string& callsign)
 {
 	if (!m_AirlinesLooked && !LoadAirlines())
 		Tell("Radio callsigns can not be shown, because ICAO_Airlines.txt was not found. Type .strips airlines and its full path");
 	return m_Airlines.RadioCallsign(callsign);
+}
+
+std::string CESFlightStripBayPlugin::AircraftName(const std::string& type)
+{
+	if (!m_AircraftLooked && !LoadAircraft())
+		Tell("Types of aircraft can not be shown, because ICAO_Aircraft.txt was not found. Type .strips aircraft and its full path");
+	return m_Aircraft.NameOf(type);
 }
 
 // ---- other controllers and the selected aircraft -----------------------------------------
@@ -711,6 +765,9 @@ bool CESFlightStripBayPlugin::OnCompileCommand(const char* sCommandLine)
 		return true;
 	case Command::What::Airlines:
 		ChooseAirlines(command.text);
+		return true;
+	case Command::What::Aircraft:
+		ChooseAircraft(command.text);
 		return true;
 	default:
 		break;

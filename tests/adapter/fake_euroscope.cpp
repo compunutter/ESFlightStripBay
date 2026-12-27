@@ -669,8 +669,23 @@ void TestCommands()
 	for (const ESFlightStripBay::BoxArea& box : strip == nullptr ? std::vector<ESFlightStripBay::BoxArea>() : strip->boxes)
 		if (box.id == ESFlightStripBay::BoxId::Callsign)
 			SendMessageA(window, WM_MOUSEMOVE, 0, MAKELPARAM(box.area.left + 5, box.area.top + 5));
-	CHECK(In(window)->Layout().spoken == "SPEEDBIRD 1387");
+	CHECK(In(window)->Layout().tip == "SPEEDBIRD 1387");
 	Picture(window, "plugin-radio-callsign.png");
+
+	// The types of aircraft are found beside the airlines.
+	const std::string beside = std::string(folder) + "ICAO_Aircraft.txt";
+	if (std::FILE* const types = std::fopen(beside.c_str(), "w"))
+	{
+		std::fputs("A320\tML2J\tAIRBUS\tA320\n", types);
+		std::fclose(types);
+	}
+	for (const ESFlightStripBay::BoxArea& box : strip == nullptr ? std::vector<ESFlightStripBay::BoxArea>() : In(window)->Layout().scene.Find("BAW1387")->boxes)
+		if (box.id == ESFlightStripBay::BoxId::Type)
+			SendMessageA(window, WM_MOUSEMOVE, 0, MAKELPARAM(box.area.left + 5, box.area.top + 5));
+	CHECK(In(window)->Layout().tip == "AIRBUS A320");
+	CHECK(Say(".strips aircraft C:\\nowhere.txt") && Told("There are no types of aircraft in"));
+	CHECK(Say(".strips aircraft") && Told("of 1 types of aircraft from " + beside));
+	DeleteFileA(beside.c_str());
 	SendMessageA(window, WM_MOUSELEAVE, 0, 0);
 	DeleteFileA(file.c_str());
 
