@@ -61,16 +61,19 @@ public:
 	// Strips of paper are printed, and what the controller decides is written on them.
 	enum class Font { Callsign, Text, Tiny, PrintCallsign, PrintText, PenText, Sign };
 	void Text(HDC dc, Size size, Font font, const std::string& text, RECT area, UINT format, COLORREF colour);
+	bool Fits(HDC dc, Size size, Font font, const std::string& text, int width);	// without cutting anything off
 
 private:
 	struct Fonts
 	{
 		HFONT normal = nullptr;
 		HFONT narrow = nullptr;
+		HFONT tight = nullptr;	// only of what is written
 	};
 
 	const Fonts& FontsOf(Size size, Font font);
 	int WidthOf(HDC dc, Size size, Font font, const std::string& text);
+	HFONT FontFor(HDC dc, Size size, Font font, const std::string& text, int width, SIZE& extent);
 	void PaintSign(HDC dc, const View& view, const RECT& area, COLORREF face, COLORREF holder, const std::string& id);
 	HBRUSH PaperOf(COLORREF colour, int height);
 	void PaintPaper(HDC dc, const RECT& area, COLORREF colour, const std::string& id);

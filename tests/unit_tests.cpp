@@ -6,6 +6,7 @@
 #include "../ESFlightStripBay/Commands.hpp"
 #include "../ESFlightStripBay/Desk.hpp"
 #include "../ESFlightStripBay/Frame.hpp"
+#include "../ESFlightStripBay/Painter.hpp"
 #include "../ESFlightStripBay/Scene.hpp"
 
 #include <algorithm>
@@ -1323,6 +1324,8 @@ void TestPaper()
 
 	// Nothing overlaps or leaves the strip, and the button and the callsign are always there.
 	t.desk.SetNote("DEP1", "slot 1236");
+	Painter painter;
+	const HDC dc = CreateCompatibleDC(nullptr);
 	for (const Size size : { Size::Small, Size::Medium, Size::Large })
 		for (const Position position : { G, T, A, TGA })
 			for (int width = 120; width < 1400; width += 40)
@@ -1350,8 +1353,18 @@ void TestPaper()
 							CHECK(line.left >= inner.left && line.right <= inner.right && line.top >= inner.top && line.bottom <= inner.bottom);
 						CHECK(callsign && strip.boxes.back().id == BoxId::Next && (strip.id != "DEP1" || width < 340 || note));
 						CHECK((width < 340 || strip.lines.empty() == (size == Size::Small)));
+
+						// A level in handwriting is never cut off, also with the arrow beside it.
+						if (width < 340 || size == Size::Small)
+							continue;
+						const int arrow = MetricsOf(size).text * 7 / 10 * 7 / 10 + 2;
+						for (const BoxArea& box : strip.boxes)
+							if (box.id == BoxId::Cleared)
+								for (const char* const level : { "A50", "A80", "080", "240" })
+									CHECK(painter.Fits(dc, size, Painter::Font::PenText, level, box.area.right - box.area.left - 4 - arrow));
 					}
 			}
+	DeleteDC(dc);
 }
 
 // The type of service, on the strips of radar and of those who only pass.

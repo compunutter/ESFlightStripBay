@@ -164,6 +164,7 @@ Painter::~Painter()
 	{
 		DeleteObject(entry.second.normal);
 		DeleteObject(entry.second.narrow);
+		DeleteObject(entry.second.tight);
 	}
 	for (const auto& entry : m_Papers)
 		DeleteObject(entry.second);
@@ -300,7 +301,44 @@ const Painter::Fonts& Painter::FontsOf(Size size, Font font)
 	ReleaseDC(nullptr, screen);
 	wanted.lfWidth = std::max(1L, measured.tmAveCharWidth * 76 / 100);
 	fonts.narrow = CreateFontIndirectW(&wanted);
+
+	// Handwriting is wide, and a level without its digits would be of no use.
+	if (pen)
+	{
+		wanted.lfHeight = wanted.lfHeight * 88 / 100;
+		wanted.lfWidth = std::max(1L, measured.tmAveCharWidth * 52 / 100);
+		fonts.tight = CreateFontIndirectW(&wanted);
+	}
 	return fonts;
+}
+
+// The widest of the fonts that the text fits in, or the narrow one if it has to be cut off.
+HFONT Painter::FontFor(HDC dc, Size size, Font font, const std::string& text, int width, SIZE& extent)
+{
+	const Fonts& fonts = FontsOf(size, font);
+	const HGDIOBJ old = GetCurrentObject(dc, OBJ_FONT);
+	HFONT chosen = fonts.narrow;
+	for (const HFONT each : { fonts.normal, fonts.narrow, fonts.tight })
+	{
+		if (each == nullptr)
+			continue;
+		SelectObject(dc, each);
+		GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &extent);
+		if (extent.cx <= width)
+		{
+			chosen = each;
+			break;
+		}
+	}
+	SelectObject(dc, old);
+	return chosen;
+}
+
+bool Painter::Fits(HDC dc, Size size, Font font, const std::string& text, int width)
+{
+	SIZE extent = {};
+	FontFor(dc, size, font, text, width, extent);
+	return extent.cx <= width;
 }
 
 int Painter::WidthOf(HDC dc, Size size, Font font, const std::string& text)
@@ -316,16 +354,9 @@ void Painter::Text(HDC dc, Size size, Font font, const std::string& text, RECT a
 {
 	if (text.empty() || area.right <= area.left)
 		return;
-	const Fonts& fonts = FontsOf(size, font);
-	const HGDIOBJ old = SelectObject(dc, fonts.normal);
 	const int length = static_cast<int>(text.size()), width = area.right - area.left;
 	SIZE extent = {};
-	GetTextExtentPoint32A(dc, text.c_str(), length, &extent);
-	if (extent.cx > width)
-	{
-		SelectObject(dc, fonts.narrow);
-		GetTextExtentPoint32A(dc, text.c_str(), length, &extent);
-	}
+	const HGDIOBJ old = SelectObject(dc, FontFor(dc, size, font, text, width, extent));
 	SetBkMode(dc, TRANSPARENT);
 	SetTextColor(dc, colour);
 	if (extent.cx <= width)
