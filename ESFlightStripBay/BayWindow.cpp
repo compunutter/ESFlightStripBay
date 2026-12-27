@@ -143,7 +143,7 @@ void BayWindow::Create()
 		DestroyWindow(m_Window);
 	const bool apart = m_Settings.dock == Dock::Apart;
 	const DWORD style = apart ? WS_OVERLAPPEDWINDOW : WS_POPUP;
-	const DWORD extended = WS_EX_NOACTIVATE | WS_EX_LAYERED | (apart ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
+	const DWORD extended = WS_EX_NOACTIVATE | WS_EX_LAYERED | (apart ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW) | (m_Settings.top ? WS_EX_TOPMOST : 0);
 	CreateWindowExA(extended, kClassName, kTitle, style, 0, 0, kMinWidth, kMinHeight, apart ? nullptr : m_Owner, nullptr, ModuleHandle(), this);
 	if (m_Window == nullptr)
 		return;
@@ -151,6 +151,7 @@ void BayWindow::Create()
 
 	// Holding a finger or the pen still is for the strips and not for the right mouse button.
 	SetPropA(m_Window, "MicrosoftTabletPenServiceProperty", reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(0x00000001 | 0x00010000)));
+	Raise();
 	Place();
 }
 
@@ -282,6 +283,37 @@ RECT BayWindow::AboveTaskBar(RECT area, bool cut) const
 	return area;
 }
 
+// To the front, as far as it may go. Always on top is above everything. Otherwise one that is
+// apart is like any other window, and one within EuroScope is above the radar and other strip
+// windows, but below the lists and dialogs that EuroScope has as windows of their own.
+void BayWindow::Raise()
+{
+	if (m_Window == nullptr)
+		return;
+	const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+	const auto topmost = [](HWND window) { return (GetWindowLongA(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+	if (m_Settings.top)
+	{
+		SetWindowPos(m_Window, HWND_TOPMOST, 0, 0, 0, 0, flags);
+		return;
+	}
+	if (topmost(m_Window))
+		SetWindowPos(m_Window, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+
+	// What a window owns is always above it, so the first one found from there is the lowest.
+	HWND after = HWND_TOP;
+	if (m_Settings.dock != Dock::Apart)
+	{
+		for (HWND other = GetWindow(m_Owner, GW_HWNDPREV); other != nullptr && after == HWND_TOP; other = GetWindow(other, GW_HWNDPREV))
+		{
+			const bool ours = std::any_of(s_Windows.begin(), s_Windows.end(), [&](const BayWindow* bay) { return bay->m_Window == other; });
+			if (!ours && GetWindow(other, GW_OWNER) == m_Owner && !topmost(other))
+				after = other;
+		}
+	}
+	SetWindowPos(m_Window, after, 0, 0, 0, 0, flags);
+}
+
 // After the user has moved or resized the window.
 void BayWindow::KeepPlace()
 {
@@ -391,8 +423,8 @@ void BayWindow::Show(bool show)
 	if (!show)
 		m_Picker.Close();
 	Place();
-	if (show && m_Window != nullptr)
-		SetWindowPos(m_Window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	if (show)
+		Raise();
 	Redraw();
 	m_Host.SettingsChanged();
 }
@@ -542,6 +574,15 @@ void BayWindow::SetOpacity(int percent)
 	m_Settings.opacity = std::max(30, std::min(100, percent));
 	if (m_Window != nullptr)
 		SetLayeredWindowAttributes(m_Window, 0, static_cast<BYTE>(255 * m_Settings.opacity / 100), LWA_ALPHA);
+	m_Host.SettingsChanged();
+}
+
+void BayWindow::SetTop(bool top)
+{
+	if (top == m_Settings.top)
+		return;
+	m_Settings.top = top;
+	Raise();
 	m_Host.SettingsChanged();
 }
 
@@ -1426,6 +1467,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	const bool apart = m_Settings.dock == Dock::Apart;
 	Add(content, "OUTSIDE", "outside", apart && !m_Settings.maximized);
 	Add(content, "2ND SCREEN", "dock:" + std::to_string(static_cast<int>(Dock::Apart)), apart && m_Settings.maximized);
+	Add(content, "ALWAYS ON TOP", "top", m_Settings.top);
+	content.choices.back().style = Choice::Style::Tick;
 	AddHeading(content, "OPACITY");
 	for (const int percent : { 100, 90, 80, 65 })
 		Add(content, std::to_string(percent) + "%", "opacity:" + std::to_string(percent), m_Settings.opacity == percent);
@@ -1456,6 +1499,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetOutside();
 		else if (what == "opacity")
 			SetOpacity(number);
+		else if (what == "top")
+			SetTop(!m_Settings.top);
 		else if (what == "new")
 			m_Host.NewWindow(*this);
 		else if (what == "remove")
@@ -1625,7 +1670,7 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		GetWindowThreadProcessId(GetForegroundWindow(), &process);
 		if (m_Settings.dock != Dock::Apart && process != GetCurrentProcessId())
 			SetForegroundWindow(m_Owner);
-		SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		Raise();
 		if (m_Settings.dock == Dock::Apart && HIWORD(wParam) == 0 && LOWORD(lParam) != HTCLIENT)
 			break;	// its title bar works like any other
 		return message == WM_MOUSEACTIVATE ? MA_NOACTIVATE : PA_NOACTIVATE;

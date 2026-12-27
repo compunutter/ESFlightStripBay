@@ -11,7 +11,7 @@ namespace ESFlightStripBay
 
 struct Choice
 {
-	enum class Style { Normal, Accent, Heading };
+	enum class Style { Normal, Accent, Heading, Tick };	// Tick has a box that shows if it is on
 
 	std::string text;
 	std::string value;

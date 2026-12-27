@@ -167,8 +167,9 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
-| **OUTSIDE** | A window of its own, outside EuroScope's. It can go on any screen, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope. Its lower edge stays above the task bar, so that the buttons there can be reached |
+| **OUTSIDE** | A window of its own, outside EuroScope's. It can go on any screen, has its own place in the task bar and stays when EuroScope is minimised. Like any other window, it can be covered by EuroScope, unless it is **ALWAYS ON TOP**. Its lower edge stays above the task bar, so that the buttons there can be reached |
 | **2ND SCREEN** | The same, filling your other screen |
+| **ALWAYS ON TOP** | A tick box. With it, the window stays above all others, including EuroScope's dialogs and other programs. Without it, a window within EuroScope is only above the radar and goes below EuroScope's own windows, and one that is **OUTSIDE** is like any other window |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
 | **OPACITY** | See the radar through it |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
@@ -214,6 +215,7 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strips paper` / `electronic` | Look |
 | `.strips left` / `right` / `bottom` / `float` / `outside` / `detach` | Where the first window is. `outside` is a window of its own, and `detach` puts that on a second screen |
 | `.strips opacity 80` | 30 to 100 |
+| `.strips top` | Always on top, or no longer |
 | `.strips write` | Write with the pen or the mouse, or stop |
 | `.strips collapse` | Collapse or open |
 | `.strips reset` | Back to the first place and size, if a window is lost |

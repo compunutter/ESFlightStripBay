@@ -1562,6 +1562,7 @@ void TestCommands()
 	CHECK(is(".strips columns 1", What::Columns, 1) && is(".strips columns 4", What::Columns, 4) && is(".strips 2 columns AUTO", What::Columns, 0, 2));
 	CHECK(is(".strips columns", What::Unknown) && is(".strips columns 0", What::Unknown) && is(".strips columns 5", What::Unknown) && is(".strips columns 1 2", What::Unknown));
 	CHECK(is(".strips outside", What::Outside) && is(".strips 2 outside", What::Outside, 0, 2) && is(".strips outside now", What::Unknown));
+	CHECK(is(".strips top", What::Top) && is(".strips 2 top", What::Top, 0, 2) && is(".strips top now", What::Unknown));
 	CHECK(is(".strips opacity 80", What::Opacity, 80) && is(".strips opacity", What::Unknown) && is(".strips opacity lots", What::Unknown));
 	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
 	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
@@ -1577,7 +1578,7 @@ void TestSettings()
 	const auto same = [](const WindowSettings& a, const WindowSettings& b)
 	{
 		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.columns == b.columns && a.paper == b.paper && a.dock == b.dock && a.shown == b.shown
-			&& a.collapsed == b.collapsed && a.maximized == b.maximized && EqualRect(&a.place, &b.place) && EqualRect(&a.apart, &b.apart)
+			&& a.collapsed == b.collapsed && a.maximized == b.maximized && a.top == b.top && EqualRect(&a.place, &b.place) && EqualRect(&a.apart, &b.apart)
 			&& a.extent == b.extent && a.opacity == b.opacity && a.folded == b.folded;
 	};
 	CHECK(same(FromText(ToText(settings)), settings) && same(FromText(""), settings));
@@ -1590,6 +1591,7 @@ void TestSettings()
 	settings.shown = false;
 	settings.collapsed = true;
 	settings.maximized = true;
+	settings.top = true;
 	settings.place = { 5, 6, 700, 800 };
 	settings.apart = { -1900, -20, -100, 1000 };	// a second screen on the left
 	settings.extent = 420;

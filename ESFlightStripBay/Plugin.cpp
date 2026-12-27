@@ -680,6 +680,7 @@ void CESFlightStripBayPlugin::Run(const Command& command, BayWindow& window)
 	case Command::What::Dock: window.SetDock(static_cast<Dock>(command.number)); break;
 	case Command::What::Outside: window.SetOutside(); break;
 	case Command::What::Opacity: window.SetOpacity(command.number); break;
+	case Command::What::Top: window.SetTop(!window.Settings().top); break;
 	case Command::What::Write: window.SetWriting(!window.Writing()); break;
 	case Command::What::Remove:
 		if (m_Windows.size() == 1)

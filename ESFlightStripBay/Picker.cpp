@@ -179,7 +179,7 @@ void Picker::Lay()
 	int cell = touch ? 74 : 46;
 	for (const Choice& choice : m_Content.choices)
 		if (choice.style != Choice::Style::Heading)
-			cell = std::max(cell, static_cast<int>(choice.text.size()) * letter + 18);
+			cell = std::max(cell, static_cast<int>(choice.text.size()) * letter + 18 + (choice.style == Choice::Style::Tick ? metrics.text + 6 : 0));
 	int columns = std::max(1, m_Content.columns);
 	const int keys = m_Content.keys ? 10 * (touch ? 52 : 30) : 0;
 	const int least = std::max({ keys, static_cast<int>(m_Content.title.size()) * letter + 60, touch ? 300 : 190 });
@@ -291,7 +291,25 @@ void Picker::Paint(HDC target)
 		ESFlightStripBay::Fill(dc, button.area, accent ? palette.header == palette.bar ? palette.tab : palette.header : button.choice.on ? RGB(0, 110, 124) : RGB(52, 58, 68));
 		if (&button == hover)
 			Outline(dc, button.area, RGB(0, 214, 230), 1);
-		m_Painter.Text(dc, m_Size, Painter::Font::Text, button.choice.text, button.area, DT_CENTER, accent ? RGB(20, 20, 20) : RGB(244, 245, 246));
+		RECT text = button.area;
+		if (button.choice.style == Choice::Style::Tick)
+		{
+			const int size = MetricsOf(m_Size).text;
+			const LONG left = text.left + 6, top = (text.top + text.bottom - size) / 2;
+			const RECT box = { left, top, left + size, top + size };
+			Outline(dc, box, RGB(244, 245, 246), 1);
+			if (button.choice.on)
+			{
+				const HPEN pen = CreatePen(PS_SOLID, 2, RGB(244, 245, 246));
+				const HGDIOBJ old = SelectObject(dc, pen);
+				const POINT tick[] = { { left + size / 5, top + size / 2 }, { left + size * 2 / 5, top + size * 3 / 4 }, { left + size * 4 / 5, top + size / 4 } };
+				Polyline(dc, tick, 3);
+				SelectObject(dc, old);
+				DeleteObject(pen);
+			}
+			text.left = box.right;
+		}
+		m_Painter.Text(dc, m_Size, Painter::Font::Text, button.choice.text, text, DT_CENTER, accent ? RGB(20, 20, 20) : RGB(244, 245, 246));
 	}
 
 	// Title and text lie over whatever is scrolled.
