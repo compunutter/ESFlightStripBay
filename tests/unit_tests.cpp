@@ -1417,6 +1417,105 @@ void TestService()
 	CHECK(t.desk.MarksOf("NOBODY").seen == 0);
 }
 
+// The QNH that has been read back, on all strips.
+void TestQnh()
+{
+	for (int position = 0; position < kPositions; ++position)
+		for (const Kind kind : { Kind::Departure, Kind::Arrival, Kind::Local, Kind::Transit })
+			if (!IsCombined(static_cast<Position>(position)))
+				CHECK(HasBox(CellsOf(static_cast<Position>(position), kind), BoxId::Qnh));
+
+	Table t;
+	t.desk.SetAirports({ "EGCC", "EGGP" });
+	t.Add("DEP1", "EGCC", "EHAM").ground = GroundState::Taxi;
+	t.Add("DEP2", "EGGP", "EHAM").ground = GroundState::Taxi;
+	t.AddInbound("ARR1", 25.0).control = Control::Mine;
+	Flight& through = t.AddInbound("THRU", 25.0);
+	through.destination = "EGPF";
+	through.control = Control::Mine;
+	t.Tick();
+	const auto now = [&](const char* callsign) { return t.desk.QnhFor(A, *t.desk.Find(callsign)); };
+	const auto box = [&](const char* callsign) { return Fill(t.desk, A, *t.desk.Find(callsign), BoxId::Qnh); };
+	CHECK(now("DEP1").empty() && now("THRU").empty() && box("DEP1").text == "QNH" && box("DEP1").tone == Tone::Label && IsEditable(BoxId::Qnh));
+	t.desk.SetPressure("EGGP", "Q1009");
+	CHECK(now("DEP1").empty() && now("ARR1").empty() && now("DEP2") == "1009" && now("THRU") == "1009");
+	t.desk.SetPressure("EGCC", "Q1013");
+	CHECK(now("DEP1") == "1013" && now("ARR1") == "1013" && now("DEP2") == "1009" && now("THRU") == "1013");
+
+	// Only one that was read back can be out of date, and only until the new one is.
+	t.desk.SetQnh("DEP1", "1013");
+	CHECK(box("DEP1").text == "1013" && box("DEP1").tone == Tone::Plain && box("ARR1").tone == Tone::Label);
+	t.desk.SetPressure("EGGP", "Q1010");
+	CHECK(box("DEP1").tone == Tone::Plain);
+	t.desk.SetPressure("EGCC", "Q1012");
+	CHECK(box("DEP1").text == "1013" && box("DEP1").tone == Tone::Caution && box("ARR1").tone == Tone::Label);
+	t.desk.SetQnh("DEP1", "1012");
+	CHECK(box("DEP1").text == "1012" && box("DEP1").tone == Tone::Plain && t.euroscope.calls.empty());
+
+	// One that is out of date is seen however narrow the strip is, unless it is a single line of radar.
+	const auto shown = [&](int width, bool paper)
+	{
+		const Scene scene = Arrange(t.desk, A, { 0, 0, width, 900 }, Size::Medium, {}, {}, 1, paper);
+		const std::vector<BoxArea>& boxes = scene.Find("ARR1")->boxes;
+		return std::any_of(boxes.begin(), boxes.end(), [](const BoxArea& each) { return each.id == BoxId::Qnh; });
+	};
+	CHECK(shown(700, false) && shown(700, true) && !shown(300, false) && !shown(300, true));
+	t.desk.SetQnh("ARR1", "1015");
+	CHECK(shown(700, false) && shown(700, true) && shown(340, false) && shown(340, true));
+
+	// There is room for all of it in handwriting.
+	Painter painter;
+	const HDC dc = CreateCompatibleDC(nullptr);
+	for (const Size size : { Size::Medium, Size::Large })
+		for (const Position position : { G, T, A, C, E })
+			for (int width = size == Size::Large ? 500 : 380; width < 1400; width += 20)
+			{
+				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, true);
+				for (const BayArea& bay : scene.bays)
+					for (const StripArea& strip : bay.strips)
+						for (const BoxArea& each : strip.boxes)
+							if (each.id == BoxId::Qnh)
+								CHECK(painter.Fits(dc, size, Painter::Font::PenText, "1028", each.area.right - each.area.left - (each.place == Place::Left ? 6 : 4)));
+			}
+	DeleteDC(dc);
+
+	// Ground in three columns has the level as well.
+	const Scene ground = Arrange(t.desk, G, { 0, 0, 1200, 600 }, Size::Medium, {}, {});
+	int both = 0;
+	for (const BoxArea& each : ground.Find("DEP1")->boxes)
+		both += each.id == BoxId::Qnh || each.id == BoxId::Cleared;
+	CHECK(ground.columns == 3 && both == 2);
+}
+
+// Beside the squawk of a departure once it is cleared, whatever its transponder does.
+void TestClearedTick()
+{
+	Table t;
+	Flight& flight = t.Add("DEP1", "EGCC", "EHAM");
+	flight.squawk = flight.squawking = "4601";
+	t.Tick();
+	const auto box = [&](Position position) { return Fill(t.desk, position, *t.desk.Find("DEP1"), BoxId::Squawk); };
+	CHECK(!box(G).tick && box(G).tone == Tone::Plain);
+	t.Of("DEP1").squawking = "2000";
+	t.Do(G, "DEP1", Action::Clear);
+	for (const Position position : { G, T, A, E, TG, TGA })
+		CHECK(box(position).tick && box(position).text == "4601" && box(position).tone == Tone::Plain);
+	t.Of("DEP1").radar = false;
+	t.Tick();
+	CHECK(box(G).tick);
+	t.Do(G, "DEP1", Action::CancelClearance);
+	CHECK(!box(G).tick);
+
+	// In the air another code is still red, and there is nothing to tick without a code.
+	t.Of("DEP1").radar = t.Of("DEP1").clearance = true;
+	t.Of("DEP1").groundSpeed = 160;
+	t.Tick();
+	CHECK(!box(T).tick && box(T).tone == Tone::Alert);
+	t.Of("DEP1").squawk.clear();
+	t.Tick();
+	CHECK(!box(T).tick && box(T).tone == Tone::Label);
+}
+
 void TestShare()
 {
 	CHECK((Share(100, { 1, 1 }, { 10, 10 }) == std::vector<int>{ 50, 50 }));
@@ -1672,6 +1771,8 @@ void TestCodes()
 	CHECK(PressureIn("EGCC 251220Z AUTO 24012KT 9999 FEW020 11/07 Q1013 NOSIG") == "Q1013");
 	CHECK(PressureIn("KJFK 251251Z 31015KT 10SM FEW250 M02/M14 A3042 RMK AO2 SLP301") == "A3042");
 	CHECK(PressureIn("EGCC 251220Z Q//// RMK Q1013").empty() && PressureIn("").empty());
+	CHECK(QnhOf("Q1013") == "1013" && QnhOf("Q0998") == "998" && QnhOf("A2992") == "2992" && QnhOf("q998") == "998" && QnhOf("1002") == "1002");
+	CHECK(QnhOf("").empty() && QnhOf("Q").empty() && QnhOf("13").empty() && QnhOf("10133").empty() && QnhOf("0013").empty() && QnhOf("10l3").empty());
 	CHECK(AirportOf("EGCC_TWR") == "EGCC" && AirportOf("EGCC_S_APP") == "EGCC");
 	CHECK(AirportOf("MAN_E_CTR").empty() && AirportOf("ESSEX_APP").empty() && AirportOf("").empty() && AirportOf("EGCC").empty());
 	CHECK(AirportsIn(" egcc,EGGP egcc  eg ") == (std::vector<std::string>{ "EGCC", "EGGP", "EG" }));
@@ -1798,6 +1899,8 @@ int main()
 	TestPaper();
 	TestShare();
 	TestService();
+	TestQnh();
+	TestClearedTick();
 	TestScene();
 	TestPositions();
 	TestAnswers();

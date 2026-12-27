@@ -61,6 +61,22 @@ std::string PressureIn(const std::string& metar)
 	return std::string();
 }
 
+std::string QnhOf(const std::string& pressure)
+{
+	std::string digits;
+	for (const char c : pressure)
+		if (c != ' ')
+			digits += c;
+	const char first = digits.empty() ? '\0' : digits[0];
+	if (first == 'Q' || first == 'q' || first == 'A' || first == 'a')
+		digits.erase(0, 1);
+	if (digits.size() == 4 && digits[0] == '0')
+		digits.erase(0, 1);
+	const bool valid = (digits.size() == 3 || digits.size() == 4) && digits[0] != '0'
+		&& std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+	return valid ? digits : std::string();
+}
+
 std::string AirportOf(const std::string& login)
 {
 	const std::size_t end = login.find('_');

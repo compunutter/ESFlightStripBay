@@ -337,6 +337,41 @@ void TestService()
 	s.window->Popup().Close();
 }
 
+void TestQnh()
+{
+	Stage s(Position::Ground);
+	const auto qnh = [&](const char* callsign) { return s.host.desk.MarksOf(callsign).qnh; };
+	s.window->SetColumns(1);
+	CHECK(qnh("EZY73KM").empty());
+	s.Click(s.Box("EZY73KM", BoxId::Qnh));
+	CHECK(qnh("EZY73KM") == "1013" && !s.window->Popup().IsOpen() && s.host.selected == "EZY73KM");
+	s.host.desk.SetPressure("EGCC", "Q0998");
+	s.Click(s.Box("EZY73KM", BoxId::Qnh));
+	CHECK(qnh("EZY73KM") == "998" && !s.window->Popup().IsOpen());
+
+	// Another click is to correct it.
+	s.Click(s.Box("EZY73KM", BoxId::Qnh));
+	Picture(s.window->Popup().Window(), "picker-qnh.png");
+	s.Type("1002\r");
+	CHECK(qnh("EZY73KM") == "1002");
+	s.Menu(s.Box("EZY73KM", BoxId::Callsign));
+	CHECK(s.Pick("qnh"));
+	s.Type("12\r");
+	CHECK(qnh("EZY73KM") == "1002");
+	s.Menu(s.Box("EZY73KM", BoxId::Callsign));
+	CHECK(s.Pick("qnh") && s.Pick("") && qnh("EZY73KM").empty());
+
+	// The same on paper, and typed when there is no METAR yet.
+	s.window->SetPaper(true);
+	s.Click(s.Box("EZY73KM", BoxId::Qnh));
+	CHECK(qnh("EZY73KM") == "998");
+	s.host.desk.SetPressure("EGCC", "");
+	s.Click(s.Box("TOM2TR", BoxId::Qnh));
+	CHECK(s.window->Popup().IsOpen() && qnh("TOM2TR").empty());
+	s.Type("q1021\r");
+	CHECK(qnh("TOM2TR") == "1021" && s.host.euroscope.calls.empty());
+}
+
 void TestHandoff()
 {
 	Stage s(Position::Approach);
@@ -829,6 +864,7 @@ int main(int argc, char** argv)
 	TestValues();
 	TestHandoff();
 	TestService();
+	TestQnh();
 	TestPen();
 	TestTouch();
 	TestInformation();

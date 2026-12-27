@@ -20,6 +20,9 @@ const char* ClearanceCode(bool cleared);
 // "Q1013" or "A2992" from a METAR, or nothing.
 std::string PressureIn(const std::string& metar);
 
+// As it is said and written on a strip: 1013 of Q1013, and 998 of Q0998. Empty if it is not a pressure.
+std::string QnhOf(const std::string& pressure);
+
 // "EGCC" from EGCC_S_TWR. Nothing for a login that is not that of an airport.
 std::string AirportOf(const std::string& login);
 

@@ -13,7 +13,7 @@ enum class BoxId
 	None,
 	Callsign, Type, Squawk, Rules, Stand, Departure, Arrival, Origin, Destination, Route,
 	Runway, Sid, Star, Cleared, Level, Cruise, Heading, Speed, Sequence, Distance, State, StateTime,
-	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service,
+	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service, Qnh,
 	Airspeed, Enroute	// only on paper
 };
 

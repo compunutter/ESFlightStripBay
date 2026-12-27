@@ -1,4 +1,5 @@
 #include "BayWindow.hpp"
+#include "Codes.hpp"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -982,6 +983,20 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::Runway: AskForRunway(id, screen); break;
 	case BoxId::Note: AskForNote(id, screen); break;
 	case BoxId::Service: AskForService(id, screen); break;
+	case BoxId::Qnh:
+	{
+		// One click when it has been read back. Another one, to change it or take it away.
+		const Flight* const flight = desk.Find(id);
+		const std::string now = flight == nullptr ? std::string() : desk.QnhFor(m_Settings.position, *flight);
+		if (now.empty() || now == desk.MarksOf(id).qnh)
+			AskForQnh(id, screen);
+		else
+		{
+			desk.SetQnh(id, now);
+			Done();
+		}
+		break;
+	}
 	case BoxId::NextSector:
 		AskForController("HANDOFF " + id, screen, [this, id](const std::string& callsign)
 		{
@@ -1167,6 +1182,31 @@ void BayWindow::AskForSquawk(const std::string& id, POINT screen)
 		if (value.size() != 4 || value.find_first_not_of("01234567") != std::string::npos)
 			return;
 		m_Host.Strips().SetSquawk(id, value);
+		Done();
+	});
+}
+
+void BayWindow::AskForQnh(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	const std::string given = m_Host.Strips().MarksOf(id).qnh, now = m_Host.Strips().QnhFor(m_Settings.position, *flight);
+	PickerContent content;
+	content.title = "QNH " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.label = "1013";
+	content.columns = 2;
+	if (!now.empty())
+		Add(content, now, now, given == now);
+	Add(content, "CLEAR", "");
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		const std::string qnh = QnhOf(value);
+		if (qnh.empty() && !value.empty())
+			return;
+		m_Host.Strips().SetQnh(id, qnh);
 		Done();
 	});
 }
@@ -1360,6 +1400,8 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 		Add(content, "Note", "note");
 		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Service))
 			Add(content, "FIS", "service");
+		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Qnh))
+			Add(content, "QNH", "qnh");
 		Add(content, "Pass strip to", "pass");
 		AddHeading(content, "STRIP");
 	}
@@ -1405,6 +1447,8 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			AskForService(id, screen);
 		else if (value == "info")
 			AskForInfo(id, screen);
+		else if (value == "qnh")
+			AskForQnh(id, screen);
 		else if (value == "pass")
 			AskForController("PASS STRIP " + id, screen, [this, id](const std::string& callsign) { m_Host.Pass(id, callsign); }, false);
 		Done();

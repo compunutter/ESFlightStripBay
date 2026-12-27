@@ -57,6 +57,7 @@ struct Marks
 	std::string airborneAt, landedAt;
 	std::string note;
 	std::string service;			// one of kServices, or none
+	std::string qnh;				// that the pilot has read back, such as 1013
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
 };
 
@@ -107,6 +108,8 @@ public:
 	int Transition() const { return m_Transition; }
 	void SetRunways(const std::vector<ActiveRunway>& runways);
 	std::vector<std::string> RunwayNames() const;
+	void SetPressure(const std::string& airport, const std::string& pressure) { m_Pressures[airport] = pressure; }
+	std::string PressureAt(const std::string& airport) const;	// as in the METAR, such as Q1013
 
 	// Whether this controller works with radar. A tower that covers ground and delivery does
 	// not, and the board with all positions leaves that to the controllers above. The other
@@ -130,6 +133,8 @@ public:
 	std::string RunwayOf(Position position, const Flight& flight) const;
 	std::string GroupOf(Position position, BayId bay, const std::string& id) const;
 	std::vector<std::string> Groups(Position position, BayId bay) const;
+	std::string QnhFor(Position position, const Flight& flight) const;	// that it should have, empty when not known
+	bool HasOldQnh(Position position, const Flight& flight) const;		// has read back another one
 	const LastDeparture* LastFrom(const std::string& runway) const;
 
 	bool IsWaiting(Position position, const std::string& callsign) const;	// for an answer to a handoff
@@ -148,6 +153,7 @@ public:
 	void SetDirect(const std::string& callsign, const std::string& fix);
 	void SetRunway(const std::string& callsign, const std::string& runway);
 	void SetNote(const std::string& callsign, const std::string& note);
+	void SetQnh(const std::string& callsign, const std::string& qnh);
 
 	// Also for aircraft that have no strip, as those in EuroScope's own lists may have none. Whoever
 	// knows that they are still there has to say so, or they are forgotten. False for an unknown service.
@@ -208,6 +214,7 @@ private:
 	std::set<std::string> m_Pinned[kPositions];	// on the board whatever their state is
 	std::vector<std::string> m_Airports;
 	std::vector<ActiveRunway> m_Runways;
+	std::map<std::string, std::string> m_Pressures;
 	std::map<std::string, LastDeparture> m_LastDepartures;
 	Clock m_Now;
 	int m_Transition = 6000;

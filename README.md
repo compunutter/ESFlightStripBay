@@ -33,7 +33,9 @@ The colour is that of the holder on a real board, from CAP 493:
 | Dark button on the right | The usual next step, such as **PUSH**, **LINE UP** or **LAND** |
 | Yellow **ASSUME** | Another controller is offering you this aircraft |
 | Amber **> MTW** | Your handoff to that controller has not been accepted yet |
-| Tick beside the squawk | The aircraft is squawking the assigned code. Red: another code, or 7500, 7600 or 7700 |
+| Tick beside the squawk | Departure or circuit: marked as cleared, with **CLR** or by another controller. Arrival or transit: squawking the assigned code |
+| Red squawk | In the air on another code than the assigned one, or 7500, 7600 or 7700 |
+| **QNH** at the right-hand end | The QNH that the pilot has read back. Amber: EuroScope has a newer one, so it has to be passed again |
 | ↑ or ↓ beside the level | Still to climb or descend to it. ILS or VIS: cleared approach |
 | **LU**, **T/O**, **L**, **T&G**, **GA** | Lined up, cleared for take-off, cleared to land, cleared touch and go, going around |
 | Red corner and white edge (red on paper) | Came by itself in the last 30 seconds and you have not clicked it |
@@ -115,6 +117,7 @@ The button of a strip still leads through every step, and the strip moves up or 
 | Click the button | Tap | The next step |
 | Click the callsign | Tap | Select the aircraft in EuroScope |
 | Point at the callsign | Hold the pen above it | Its radio callsign, such as *SPEEDBIRD 12A* for BAW12A |
+| Click the QNH | Tap | It has been read back. The strip gets the airport's current QNH, also in place of an old one. Click again to type another or clear it |
 | Click level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
 | Drag a strip | Drag it | Change the order, or move it to another bay |
 | Right click a strip | Hold a finger on it, or the button on the pen | Everything else that can be done with it |
@@ -157,11 +160,17 @@ The same service can be seen and changed in your aircraft lists and tags, also f
 
 The UK Controller Plugin has a service of its own, which other plugins can not read or change. If your lists show that one, what you choose there does not appear on the strips, nor the other way round, so use one or the other.
 
+### QNH
+
+Click the **QNH** box once the pilot has read it back, and the strip has the current QNH of the airport: that of departure, or of arrival for an inbound aircraft. A transit gets that of your first airport with a METAR. When EuroScope receives a METAR with another QNH, the strips that have the old one turn amber. Click the box again when the new one has been read back.
+
+Without a METAR, a click asks for the QNH instead. The box is at the right-hand end, where CAP 493 has local information and Newquay writes the QNH, and below **FIS** where there is one. A strip that is too narrow for all of its boxes may leave it out until it is out of date, and **SMALL** has it only on Ground and Tower. **QNH** in the menu of the strip always works.
+
 ### What is shared with other controllers
 
 These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
 
-These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
+These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
 
 A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
 
@@ -195,13 +204,13 @@ A strip moves by itself when the aircraft's state changes: another controller se
 
 ![Paper](docs/paper.png)
 
-The forms are modelled on photographs of the strips at Newquay Radar: departures in blue holders, arrivals in buff ones, and transits on green paper. The button is on the bare end of the holder. What the controller decides is written in pen: levels, headings, speeds, services and notes.
+The forms are modelled on photographs of the strips at Newquay Radar: departures in blue holders, arrivals in buff ones, and transits on green paper. The button is on the bare end of the holder. What the controller decides is written in pen: levels, headings, speeds, services, QNH and notes.
 
 | Strip | From left to right |
 |---|---|
-| Departure | Stand, time and runway. Rules, filed level and cleared level. Type, **callsign**, squawk and filed airspeed. State or level, service, SID with the route, and destination. Heading and speed. Note. Filed time en route |
-| Arrival | Stand, rules, runway and number in sequence. Filed level, cleared level, heading and speed. Origin, type, **callsign**, squawk and filed airspeed. Estimate above the fix of the STAR, distance, state or level, and service. Filed time en route and note |
-| Transit, local | Rules, filed level and runway. Cleared level and level. Heading and speed. Type, **callsign** and squawk. Origin above destination, state and service. Note |
+| Departure | Stand, time and runway. Rules, filed level and cleared level. Type, **callsign**, squawk and filed airspeed. State or level, service, SID with the route, and destination. Heading and speed. Note. Filed time en route above the QNH |
+| Arrival | Stand, rules, runway and number in sequence. Filed level, cleared level, heading and speed. Origin, type, **callsign**, squawk and filed airspeed. Estimate above the fix of the STAR, distance, state or level, and service. QNH, filed time en route and note |
+| Transit, local | Rules, filed level and runway. Cleared level and level. Heading and speed. Type, **callsign** and squawk. Origin above destination, state and service. QNH above the note |
 
 A box that can be filled in is blank until it is, and turns blue under the mouse. A strip that is too narrow leaves out the least important boxes. **SMALL** has no room for the forms and keeps its one line.
 

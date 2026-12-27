@@ -93,7 +93,6 @@ private:
 	bool m_AirlinesLooked = false;
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
-	std::map<std::string, std::string> m_Pressures;		// by station
 	RECT m_RadarArea = { 0, 0, 0, 0 };
 	RECT m_Docked = { 0, 0, 0, 0 };		// where the windows were docked last
 	bool m_RunwaysChanged = true;
