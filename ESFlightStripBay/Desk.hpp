@@ -186,6 +186,13 @@ private:
 		unsigned long long until = 0;
 	};
 
+	// The scratch pad as it was last seen, so that only a change of it changes the note.
+	struct Pad
+	{
+		std::string text;
+		std::string sent;			// put there by the strip and not seen back yet
+	};
+
 	Board& BoardOf(Position position) { return m_Boards[static_cast<int>(position)]; }
 	Strip* Get(Position position, const std::string& id);
 	bool IsHome(const std::string& airport) const;
@@ -201,6 +208,7 @@ private:
 	double SortKey(const Bay& bay, const std::string& id) const;
 	void Drop(const std::string& callsign);
 	Asked& Ask(const std::string& callsign);
+	void ReadPad(const Flight& flight, Marks& marks);
 	void Honour(Flight& flight);
 	void SetGround(Flight& flight, GroundState state);
 	void SetClearance(Flight& flight, bool cleared);
@@ -211,6 +219,7 @@ private:
 	std::map<std::string, Flight> m_Flights;
 	std::map<std::string, Marks> m_Marks;
 	std::map<std::string, Asked> m_Asked;
+	std::map<std::string, Pad> m_Pads;
 	std::set<std::string> m_Pinned[kPositions];	// on the board whatever their state is
 	std::vector<std::string> m_Airports;
 	std::vector<ActiveRunway> m_Runways;

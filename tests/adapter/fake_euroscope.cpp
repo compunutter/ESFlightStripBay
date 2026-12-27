@@ -679,7 +679,26 @@ void TestCommands()
 	Say(".strip");
 	CHECK(In(window)->Layout().desk->MarksOf("VIR75B").takeOff || In(window)->Layout().desk->MarksOf("VIR75B").linedUp);
 	Say(".strip note left turn 160");
-	CHECK(In(window)->Layout().desk->MarksOf("VIR75B").note == "left turn 160");
+	CHECK(In(window)->Layout().desk->MarksOf("VIR75B").note == "left turn 160" && Of(HandleOf("VIR75B"))->pad == ".left turn 160");
+
+	// Changed in EuroScope, and a scratch pad that another controller or plugin has.
+	const auto note = [&] { return In(window)->Layout().desk->MarksOf("VIR75B").note; };
+	Of(HandleOf("VIR75B"))->pad = "/D1";
+	Tick();
+	CHECK(note() == "D1");
+	Of(HandleOf("VIR75B"))->pad = "/ASP=/";
+	Say(".strip note wait");
+	Tick();
+	CHECK(note() == "wait" && Of(HandleOf("VIR75B"))->pad == "/ASP=/" && Told("only on the strip"));
+	Of(HandleOf("VIR75B"))->pad = "/D1";
+	Of(HandleOf("VIR75B"))->by = "MAN_E_CTR";
+	Say(".strip note mine");
+	Tick();
+	CHECK(note() == "mine" && Of(HandleOf("VIR75B"))->pad == "/D1" && Told("did not accept the note"));
+	Of(HandleOf("VIR75B"))->by.clear();
+	Say(".strip note");
+	CHECK(note().empty() && Of(HandleOf("VIR75B"))->pad.empty());
+	Say(".strip note left turn 160");
 	char item[16] = "";
 	int colour = 0;
 	COLORREF rgb = 0;

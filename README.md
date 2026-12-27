@@ -168,9 +168,11 @@ Without a METAR, a click asks for the QNH instead. The box is at the right-hand 
 
 ### What is shared with other controllers
 
-These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
+These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
 
-These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, notes, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
+These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
+
+The note of a strip and the scratch pad of the aircraft are the same text: change one and the other follows. In the scratch pad a note has a full stop in front, such as `.slot 1236`, so that EuroScope does not take it for a direct or a heading, and a colon becomes a full stop. Text from the scratch pad is shown without its first `.` or `/`. Codes that EuroScope and other plugins pass through the scratch pad do not become notes, and one that another plugin keeps there is not written over. A note that can not be put there, for instance because somebody else tracks the aircraft, stays on your own board, and the chat tab says so. Clear notes that are only about the ground, such as a stand, before you hand off a departure.
 
 A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
 

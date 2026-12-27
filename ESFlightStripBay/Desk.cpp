@@ -646,6 +646,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 		here.insert(flight.callsign);
 		Marks& marks = m_Marks[flight.callsign];
 		marks.seen = now.ticks;
+		ReadPad(flight, marks);
 		if (InTheAir(flight))
 		{
 			// Only a departure that was watched from the ground has a time and a runway.
@@ -709,6 +710,27 @@ void Desk::Drop(const std::string& callsign)
 		bin.erase(std::remove(bin.begin(), bin.end(), callsign), bin.end());
 	}
 	m_Flights.erase(callsign);
+	m_Pads.erase(callsign);
+}
+
+// The note follows the scratch pad when that changes. One that EuroScope did not accept, or that was
+// written before the aircraft was there, stays on the strip until then.
+void Desk::ReadPad(const Flight& flight, Marks& marks)
+{
+	if (IsPadCode(flight.pad))
+		return;		// usually only there for a moment, before the text returns
+	const auto known = m_Pads.find(flight.callsign);
+	if (known != m_Pads.end() && known->second.text == flight.pad)
+		return;
+	Pad& pad = m_Pads[flight.callsign];
+	const std::string sent = pad.sent;
+	pad.text = flight.pad;
+	pad.sent.clear();
+	if (known == m_Pads.end() && flight.pad.empty())
+		return;		// new or back again, and nothing has been taken away
+	if (!flight.pad.empty() && sent.compare(0, flight.pad.size(), flight.pad) == 0)
+		return;		// the strip's own, or as much of it as there was room for
+	marks.note = NoteIn(flight.pad);
 }
 
 // ---- order -----------------------------------------------------------------------------
@@ -1258,8 +1280,16 @@ void Desk::SetRunway(const std::string& callsign, const std::string& runway)
 
 void Desk::SetNote(const std::string& id, const std::string& note)
 {
-	m_Marks[id].note = note;
-	m_Marks[id].seen = m_Now.ticks;
+	Marks& marks = m_Marks[id];
+	marks.note = CleanNote(note);
+	marks.seen = m_Now.ticks;
+	const auto found = m_Flights.find(id);
+	if (id.empty() || id[0] == '#' || (found != m_Flights.end() && found->second.manual))
+		return;
+	const auto pad = m_Pads.find(id);
+	if (pad != m_Pads.end())
+		pad->second.sent = PadOf(marks.note);
+	m_Controls.SetNote(id, marks.note);
 }
 
 void Desk::SetQnh(const std::string& id, const std::string& qnh)
@@ -1361,7 +1391,7 @@ bool Desk::Write(Position position, const std::string& text)
 		m_Marks[callsign].note = rest;
 	}
 	else if (!type.empty())
-		m_Marks[callsign].note = rest.empty() ? type : type + " " + rest;
+		SetNote(callsign, rest.empty() ? type : type + " " + rest);
 	m_Marks[callsign].seen = m_Now.ticks;
 
 	Board& board = BoardOf(position);

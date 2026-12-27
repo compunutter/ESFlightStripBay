@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <sstream>
 
 namespace ESFlightStripBay
@@ -44,6 +45,46 @@ const char* GroundCode(GroundState state)
 const char* ClearanceCode(bool cleared)
 {
 	return cleared ? "CLEA" : "NOTC";
+}
+
+// EuroScope separates its own fields with colons.
+std::string CleanNote(const std::string& text)
+{
+	std::string note;
+	for (const char c : text)
+		note += c == ':' ? '.' : static_cast<unsigned char>(c) < ' ' ? ' ' : c;
+	note.erase(0, note.find_first_not_of(' '));
+	if (!note.empty() && (note[0] == '.' || note[0] == '/'))
+		note.erase(0, 1);
+	note.erase(0, note.find_first_not_of(' '));
+	note.erase(note.find_last_not_of(' ') + 1);
+	return note;
+}
+
+std::string PadOf(const std::string& note)
+{
+	return note.empty() ? note : "." + note;
+}
+
+std::string NoteIn(const std::string& pad)
+{
+	return IsPadCode(pad) ? std::string() : CleanNote(pad);
+}
+
+bool IsPadCode(const std::string& pad)
+{
+	static const char* const kWords[] = { "CLEA", "NOTC", "NSTS", "STUP", "ST-UP", "PUSH", "TAXI", "DEPA", "ARR", "TXIN", "TAXIIN", "PARK",
+		"LINEUP", "ONFREQ", "DE-ICE" };
+	if (std::find(std::begin(kWords), std::end(kWords), pad) != std::end(kWords))
+		return true;
+
+	// Plugins have theirs between slashes, such as "/ASP=/". A stand or holding point has only the first.
+	if (pad.compare(0, 4, "GRP/") == 0 || (!pad.empty() && pad[0] == '/' && pad.find('/', 1) != std::string::npos))
+		return true;
+
+	// H090, S250, R1500 and M75 are a heading, speed, rate and Mach number.
+	return pad.size() >= 3 && pad.size() <= 5 && std::string("HSRM").find(pad[0]) != std::string::npos
+		&& std::all_of(pad.begin() + 1, pad.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
 std::string PressureIn(const std::string& metar)

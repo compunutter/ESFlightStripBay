@@ -417,6 +417,24 @@ void CESFlightStripBayPlugin::SetDirect(const std::string& callsign, const std::
 		Check(plan.GetControllerAssignedData().SetDirectToPointName(fix.c_str()), callsign, "direct");
 }
 
+// What another plugin keeps in the scratch pad is not written over.
+void CESFlightStripBayPlugin::SetNote(const std::string& callsign, const std::string& note)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (!plan.IsValid())
+		return;
+	EuroScopePlugIn::CFlightPlanControllerAssignedData assigned = plan.GetControllerAssignedData();
+	const char* const text = assigned.GetScratchPadString();
+	const std::string before = text == nullptr ? "" : text;
+	if (IsPadCode(before))
+	{
+		if (!note.empty())
+			Tell("The note for " + callsign + " is only on the strip, because another plugin uses the scratch pad: " + before);
+	}
+	else if (before != PadOf(note))
+		Check(assigned.SetScratchPadString(PadOf(note).c_str()), callsign, "note");
+}
+
 void CESFlightStripBayPlugin::Assume(const std::string& callsign)
 {
 	EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());

@@ -38,6 +38,7 @@ struct Recorder : Controls
 	void SetSpeed(const std::string& c, int knots) override { calls.push_back(c + " speed " + std::to_string(knots)); }
 	void SetSquawk(const std::string& c, const std::string& code) override { calls.push_back(c + " squawk " + code); }
 	void SetDirect(const std::string& c, const std::string& fix) override { calls.push_back(c + " direct " + fix); }
+	void SetNote(const std::string& c, const std::string& note) override { calls.push_back(c + " note " + note); }
 	void Assume(const std::string& c) override { calls.push_back(c + " assume"); }
 	void Refuse(const std::string& c) override { calls.push_back(c + " refuse"); }
 	void Release(const std::string& c) override { calls.push_back(c + " release"); }
@@ -308,7 +309,7 @@ void TestValues()
 	s.Menu(s.Box("QTR27", BoxId::Callsign));
 	CHECK(s.Pick("note"));
 	s.Type("speed 160 to 4\r");
-	CHECK(s.host.desk.MarksOf("QTR27").note == "speed 160 to 4");
+	CHECK(s.host.desk.MarksOf("QTR27").note == "speed 160 to 4" && s.host.euroscope.Last("QTR27 note speed 160 to 4"));
 
 	// Escape changes nothing.
 	s.Click(s.Box("QTR27", BoxId::Cleared));
@@ -341,6 +342,7 @@ void TestQnh()
 {
 	Stage s(Position::Ground);
 	const auto qnh = [&](const char* callsign) { return s.host.desk.MarksOf(callsign).qnh; };
+	const std::size_t calls = s.host.euroscope.calls.size();
 	s.window->SetColumns(1);
 	CHECK(qnh("EZY73KM").empty());
 	s.Click(s.Box("EZY73KM", BoxId::Qnh));
@@ -369,7 +371,7 @@ void TestQnh()
 	s.Click(s.Box("TOM2TR", BoxId::Qnh));
 	CHECK(s.window->Popup().IsOpen() && qnh("TOM2TR").empty());
 	s.Type("q1021\r");
-	CHECK(qnh("TOM2TR") == "1021" && s.host.euroscope.calls.empty());
+	CHECK(qnh("TOM2TR") == "1021" && s.host.euroscope.calls.size() == calls);
 }
 
 void TestHandoff()

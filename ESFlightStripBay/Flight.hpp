@@ -34,6 +34,7 @@ struct Flight
 	std::string squawk;				// assigned
 	std::string squawking;			// received
 	std::string stand;				// from the UK Controller Plugin
+	std::string pad;				// what is in the scratch pad
 	int cleared = 0;
 	int heading = 0;
 	int speed = 0;
@@ -96,6 +97,7 @@ public:
 	virtual void SetSpeed(const std::string& callsign, int knots) = 0;
 	virtual void SetSquawk(const std::string& callsign, const std::string& code) = 0;
 	virtual void SetDirect(const std::string& callsign, const std::string& fix) = 0;
+	virtual void SetNote(const std::string& callsign, const std::string& note) = 0;
 	virtual void Assume(const std::string& callsign) = 0;
 	virtual void Refuse(const std::string& callsign) = 0;
 	virtual void Release(const std::string& callsign) = 0;

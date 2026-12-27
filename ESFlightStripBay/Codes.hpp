@@ -17,6 +17,15 @@ GroundState ParseGroundState(const std::string& text);
 const char* GroundCode(GroundState state);
 const char* ClearanceCode(bool cleared);
 
+// A note and the text in the scratch pad that goes with it. EuroScope takes some words there for a
+// clearance, a heading or a direct, so a note has a full stop in front, as VATSIM UK asks for.
+std::string CleanNote(const std::string& text);
+std::string PadOf(const std::string& note);
+std::string NoteIn(const std::string& pad);
+
+// Whether it is not a text but something that EuroScope or a plugin keeps there or passes on.
+bool IsPadCode(const std::string& pad);
+
 // "Q1013" or "A2992" from a METAR, or nothing.
 std::string PressureIn(const std::string& metar);
 

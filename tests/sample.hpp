@@ -16,6 +16,7 @@ struct NoControls : ESFlightStripBay::Controls
 	void SetSpeed(const std::string&, int) override {}
 	void SetSquawk(const std::string&, const std::string&) override {}
 	void SetDirect(const std::string&, const std::string&) override {}
+	void SetNote(const std::string&, const std::string&) override {}
 	void Assume(const std::string&) override {}
 	void Refuse(const std::string&) override {}
 	void Release(const std::string&) override {}
