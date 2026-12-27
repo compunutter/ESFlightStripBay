@@ -50,6 +50,8 @@ Most bays fill from the bottom, so the strip at the bottom is next.
 
 **Tower** has the runway in the middle, with arrivals coming down to it and departures waiting below, like the real board. The runway strip turns red while anything is on it or cleared to use it. It also shows the last departure, its wake category and the time since.
 
+A departure appears on Tower when it gets a ground state from start onwards, and on Approach from taxi. If nobody sets ground states, it appears on both as soon as it taxies. Until then it is on Ground or a combined board, under **PENDING DEPARTURES**.
+
 **Approach** has a bay for the hold, in order of level, and boxes for heading, speed and level.
 
 ![Approach](docs/approach.png)
@@ -241,6 +243,7 @@ For tags and lists there are four functions, **Strip - next step**, **Strip - me
 - EuroScope gives plugins no direct way to set a clearance or ground state. The plugin does it by putting EuroScope's own code in the scratch pad and at once putting your text back.
 - If EuroScope does not accept a change, a line in the chat tab says so and the strip goes back after about five seconds. EuroScope only allows changes to aircraft that nobody else is tracking.
 - The strip has the ground states of EuroScope. If you use another plugin that keeps its own, such as a departure list, it only follows those it also sets in EuroScope.
+- An aircraft gets its strip even when EuroScope has not correlated it, such as with its transponder off or on another code.
 - The times on an arrival are worked out from its distance and speed at that moment.
 - The strips are made to resemble the real ones from photographs and CAP 493. They are not a copy of EFPS, EXCDS or any other system.
 

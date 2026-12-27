@@ -30,6 +30,7 @@ struct Aircraft
 	Flight flight;
 	std::string pad;			// the scratch pad
 	std::string by;				// callsign of who tracks it
+	bool correlated = true;
 };
 
 struct Runway
@@ -228,7 +229,7 @@ int CFlightPlan::GetEntryCoordinationAltitude(void) const { return Of(HandleIn(*
 const char* CFlightPlan::GetExitCoordinationPointName(void) const { return Of(HandleIn(*this))->flight.exitFix.c_str(); }
 int CFlightPlan::GetExitCoordinationAltitude(void) const { return Of(HandleIn(*this))->flight.exitLevel; }
 const char* CFlightPlan::GetCoordinatedNextController(void) const { return Of(HandleIn(*this))->flight.nextController.c_str(); }
-CRadarTarget CFlightPlan::GetCorrelatedRadarTarget(void) const { return Of(HandleIn(*this))->flight.radar ? WithHandle<CRadarTarget>(HandleIn(*this)) : CRadarTarget(); }
+CRadarTarget CFlightPlan::GetCorrelatedRadarTarget(void) const { return Of(HandleIn(*this))->flight.radar && Of(HandleIn(*this))->correlated ? WithHandle<CRadarTarget>(HandleIn(*this)) : CRadarTarget(); }
 CFlightPlanExtractedRoute CFlightPlan::GetExtractedRoute(void) const { return WithHandle<CFlightPlanExtractedRoute>(HandleIn(*this)); }
 CFlightPlanData CFlightPlan::GetFlightPlanData(void) const { return WithHandle<CFlightPlanData>(HandleIn(*this)); }
 CFlightPlanControllerAssignedData CFlightPlan::GetControllerAssignedData(void) const { return WithHandle<CFlightPlanControllerAssignedData>(HandleIn(*this)); }
@@ -304,6 +305,11 @@ CController CPlugIn::ControllerSelectNext(CController CurrentController) const
 	return WithHandle<CController>(next > g_World.controllers.size() ? nullptr : reinterpret_cast<void*>(next));
 }
 CFlightPlan CPlugIn::FlightPlanSelect(const char* sCallsign) const { return WithHandle<CFlightPlan>(HandleOf(sCallsign)); }
+CRadarTarget CPlugIn::RadarTargetSelect(const char* sCallsign) const
+{
+	void* const handle = HandleOf(sCallsign);
+	return handle != nullptr && Of(handle)->flight.radar ? WithHandle<CRadarTarget>(handle) : CRadarTarget();
+}
 CFlightPlan CPlugIn::FlightPlanSelectASEL(void) const { return WithHandle<CFlightPlan>(HandleOf(g_World.asel)); }
 CFlightPlan CPlugIn::FlightPlanSelectFirst(void) const { return WithHandle<CFlightPlan>(g_World.aircraft.empty() ? nullptr : reinterpret_cast<void*>(1)); }
 CFlightPlan CPlugIn::FlightPlanSelectNext(CFlightPlan CurrentFlightPlan) const
@@ -474,6 +480,9 @@ void Traffic()
 	g_World.aircraft.clear();
 	for (const Flight& flight : flights)
 		g_World.aircraft.push_back({ flight, "", "" });
+
+	// Its transponder is not on the code that EuroScope expects.
+	Of(HandleOf("RYR9ZT"))->correlated = false;
 }
 
 void TestStart(HWND main, HWND view)

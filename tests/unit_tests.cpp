@@ -865,6 +865,50 @@ void TestDeparture()
 	CHECK(t.desk.At(A).strips.empty());
 }
 
+// Nobody sets ground states, so all there is to go by is that it moves.
+void TestUncontrolledGround()
+{
+	Table t;
+	Flight& flight = t.Add("EZY12AB", "EGCC", "EGPF");
+	flight.groundSpeed = 3;
+	t.Tick();
+	CHECK(t.Bay(G, "EZY12AB") == BayId::Pending && t.Bay(T, "EZY12AB") == BayId::Hidden && t.Bay(A, "EZY12AB") == BayId::Hidden);
+	flight.groundSpeed = 15;
+	t.Tick();
+	CHECK(t.Bay(T, "EZY12AB") == BayId::TowerTaxi && t.Bay(A, "EZY12AB") == BayId::PendingDepartures);
+	CHECK(t.Bay(G, "EZY12AB") == BayId::Pending && t.Bay(TG, "EZY12AB") == BayId::Pending);
+	flight.groundSpeed = 0;
+	t.Tick(60);
+	CHECK(t.Bay(T, "EZY12AB") == BayId::TowerTaxi && t.Bay(A, "EZY12AB") == BayId::PendingDepartures);
+	t.Do(T, "EZY12AB", Action::HoldingPoint);
+	t.Do(T, "EZY12AB", Action::LineUp);
+	CHECK(t.Bay(T, "EZY12AB") == BayId::Runway);
+	flight.groundSpeed = 160;
+	flight.verticalSpeed = 2200;
+	flight.fromOrigin = 1.5;
+	t.Tick();
+	CHECK(t.Bay(T, "EZY12AB") == BayId::Airborne && t.Bay(A, "EZY12AB") == BayId::PendingDepartures);
+
+	// One that taxies in after its flight is not a departure.
+	Flight& arrival = t.AddInbound("SHT4C", 3.0);
+	t.Tick();
+	arrival.toDestination = 0.4;
+	arrival.groundSpeed = 15;
+	arrival.verticalSpeed = 0;
+	t.Tick();
+	CHECK(t.Bay(T, "SHT4C") == BayId::Runway && !t.desk.MarksOf("SHT4C").taxied);
+	Flight& local = t.Add("GBZNN", "EGCC", "EGCC");
+	local.toDestination = local.fromOrigin = 3.0;
+	local.groundSpeed = 90;
+	local.verticalSpeed = 500;
+	t.Tick();
+	local.toDestination = local.fromOrigin = 0.4;
+	local.groundSpeed = 15;
+	local.verticalSpeed = 0;
+	t.Tick();
+	CHECK(t.Bay(T, "GBZNN") == BayId::Runway && !t.desk.MarksOf("GBZNN").taxied);
+}
+
 void TestArrival()
 {
 	Table t;
@@ -1618,6 +1662,7 @@ int main()
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	TestDeparture();
+	TestUncontrolledGround();
 	TestAllDeparture();
 	TestAllArrival();
 	TestAllOthers();
