@@ -626,6 +626,71 @@ void TestWindow()
 	CHECK(GetWindow(s.window->Window(), GW_OWNER) == s.owner);
 }
 
+void TestTop()
+{
+	Stage s(Position::Tower);
+	const auto topmost = [&] { return (GetWindowLongA(s.window->Window(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+	const auto above = [](HWND upper, HWND lower)
+	{
+		for (HWND window = GetWindow(upper, GW_HWNDNEXT); window != nullptr; window = GetWindow(window, GW_HWNDNEXT))
+			if (window == lower)
+				return true;
+		return false;
+	};
+	const auto press = [&] { SendMessageA(s.window->Window(), WM_MOUSEACTIVATE, reinterpret_cast<WPARAM>(s.window->Window()), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)); };
+	const HWND dialog = CreateWindowExA(0, "STATIC", "EuroScope's dialog", WS_POPUP, 50, 50, 300, 200, s.owner, nullptr, nullptr, nullptr);
+	const HWND program = CreateWindowExA(0, "STATIC", "Another program", WS_POPUP, 50, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+	ShowWindow(s.owner, SW_SHOWNOACTIVATE);
+	ShowWindow(dialog, SW_SHOWNOACTIVATE);
+	ShowWindow(program, SW_SHOWNOACTIVATE);
+
+	// Without it, the strips are above the radar only, also after they have been clicked.
+	s.window->Show(true);
+	press();
+	CHECK(!topmost() && above(dialog, s.window->Window()) && above(s.window->Window(), s.owner));
+	{
+		// The one that was clicked last is above other strips, but not above the dialog.
+		BayWindow another(2, s.owner, s.window->Settings(), s.host, s.painter);
+		CHECK(above(another.Window(), s.window->Window()) && above(dialog, another.Window()));
+		press();
+		CHECK(above(s.window->Window(), another.Window()) && above(dialog, s.window->Window()));
+	}
+
+	const int saved = s.host.saved;
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-top-off.png");
+	CHECK(s.Pick("top") && s.window->Settings().top && topmost() && s.host.saved > saved);
+	SetWindowPos(program, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	SetWindowPos(dialog, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	CHECK(above(s.window->Window(), dialog) && above(s.window->Window(), program));
+
+	// It stays that way when the window is clicked, hidden, docked, or made again outside EuroScope.
+	press();
+	s.window->Show(false);
+	s.window->Show(true);
+	CHECK(topmost());
+	s.window->SetDock(Dock::Left);
+	CHECK(topmost());
+	s.window->SetOutside();
+	CHECK(topmost() && above(s.window->Window(), dialog));
+	s.window->SetDock(Dock::Free);
+	CHECK(topmost());
+
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-top-on.png");
+	CHECK(s.Pick("top") && !s.window->Settings().top && !topmost());
+	CHECK(above(dialog, s.window->Window()) && above(s.window->Window(), s.owner));
+
+	// Outside EuroScope it is a window like any other, which comes to the front with a click.
+	s.window->SetOutside();
+	SetWindowPos(program, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	CHECK(!topmost() && above(program, s.window->Window()));
+	press();
+	CHECK(!topmost() && above(s.window->Window(), program));
+	DestroyWindow(program);
+	DestroyWindow(dialog);
+}
+
 void TestScroll()
 {
 	Stage s(Position::Tower);
@@ -745,6 +810,7 @@ int main(int argc, char** argv)
 	TestTouch();
 	TestInformation();
 	TestWindow();
+	TestTop();
 	TestScroll();
 	TestEnd();
 	TestLeaks();

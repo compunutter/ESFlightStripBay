@@ -24,6 +24,7 @@ struct WindowSettings
 	bool shown = true;
 	bool collapsed = false;
 	bool maximized = false;		// only when it is apart
+	bool top = false;			// above all other windows, also those of other programs
 	RECT place = { 60, 60, 1160, 660 };		// within EuroScope's window
 	RECT apart = { 100, 100, 1300, 860 };	// on the desktop
 	int extent = 360;			// when docked
@@ -93,6 +94,7 @@ public:
 	void SetOutside();			// also Apart, but where it was or where it comes from
 	void SetCollapsed(bool collapsed);
 	void SetOpacity(int percent);
+	void SetTop(bool top);
 	void SetWriting(bool writing);
 	bool Writing() const { return m_Writing; }
 	void Fit() { if (m_Settings.dock != Dock::Apart) Place(); }	// EuroScope's own window has changed
@@ -122,6 +124,7 @@ private:
 	void Create();
 	void Place();
 	void KeepPlace();
+	void Raise();
 	RECT AboveTaskBar(RECT area, bool cut) const;
 	void Paint(HDC dc);
 	void Hover(POINT point);
