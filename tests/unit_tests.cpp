@@ -42,6 +42,7 @@ public:
 	void SetSpeed(const std::string& callsign, int knots) override { calls.push_back(callsign + " speed " + std::to_string(knots)); }
 	void SetSquawk(const std::string& callsign, const std::string& code) override { calls.push_back(callsign + " squawk " + code); }
 	void SetDirect(const std::string& callsign, const std::string& fix) override { calls.push_back(callsign + " direct " + fix); }
+	void SetNote(const std::string& callsign, const std::string& note) override { calls.push_back(callsign + " note " + note); }
 	void Assume(const std::string& callsign) override { calls.push_back(callsign + " assume"); }
 	void Refuse(const std::string& callsign) override { calls.push_back(callsign + " refuse"); }
 	void Release(const std::string& callsign) override { calls.push_back(callsign + " release"); }
@@ -1130,6 +1131,55 @@ void TestByHand()
 	CHECK(t.desk.MarksOf("CCC3").note.empty());
 }
 
+// The note and the scratch pad follow each other.
+void TestPad()
+{
+	Table t;
+	Flight& flight = t.Add("AAA1", "EGCC", "EHAM");
+	const auto note = [&] { return t.desk.MarksOf("AAA1").note; };
+	const auto pad = [&](const std::string& text) { flight.pad = text; t.Tick(); return note(); };
+	CHECK(pad("/D1") == "D1" && pad("REQ LEVEL") == "REQ LEVEL" && t.euroscope.calls.empty());
+	CHECK(pad("CLEA") == "REQ LEVEL" && pad("/ASP=/") == "REQ LEVEL" && pad("H090") == "REQ LEVEL" && pad("REQ LEVEL") == "REQ LEVEL" && pad("").empty());
+
+	// Written on the strip. It stays there while the scratch pad has not changed yet, or never does.
+	pad(".old");
+	t.desk.SetNote("AAA1", " slot 12:36 ");
+	CHECK(t.euroscope.Last("AAA1 note slot 12.36") && note() == "slot 12.36");
+	t.Tick(60);
+	CHECK(note() == "slot 12.36" && pad(".slot 12.36") == "slot 12.36" && pad(".508") == "508");
+	t.desk.SetNote("AAA1", "a long note");
+	CHECK(pad(".a long") == "a long note" && pad(".a") == "a");		// no room for all of it, and then changed
+	t.desk.SetNote("AAA1", "");
+	CHECK(t.euroscope.Last("AAA1 note ") && note().empty());
+	t.Tick();
+	CHECK(note().empty() && pad("").empty() && pad(".new") == "new");
+
+	// Gone and back with an empty scratch pad, or with another text.
+	const Flight kept = flight;
+	t.flights.clear();
+	t.Tick();
+	t.flights.push_back(kept);
+	t.flights[0].pad.clear();
+	t.Tick();
+	CHECK(note() == "new");
+	t.flights[0].pad = ".other";
+	t.Tick();
+	CHECK(note() == "other");
+
+	// EuroScope knows nothing about a strip written by hand.
+	const std::size_t calls = t.euroscope.calls.size();
+	t.desk.Write(T, "GBZNN BE76 circuits");
+	t.desk.SetNote("GBZNN", "full stop");
+	CHECK(t.euroscope.calls.size() == calls && t.desk.MarksOf("GBZNN").note == "full stop");
+	t.desk.Write(T, "AAA1 slot");
+	CHECK(t.euroscope.Last("AAA1 note SLOT"));
+
+	CHECK(PadOf("LAM") == ".LAM" && PadOf("").empty() && NoteIn(".LAM") == "LAM" && NoteIn("/508") == "508" && NoteIn(PadOf("a/c slow")) == "a/c slow");
+	for (const char* const code : { "STUP", "NOTC", "S250", "M75", "R1500", "/PRESHDG/", "GRP/S/508" })
+		CHECK(IsPadCode(code) && NoteIn(code).empty() && !IsPadCode(PadOf(code)));
+	CHECK(!IsPadCode("") && !IsPadCode("/D1") && !IsPadCode("HOLD") && !IsPadCode("H1"));
+}
+
 void TestWritten()
 {
 	Table t;
@@ -1891,6 +1941,7 @@ int main()
 	TestCircuits();
 	TestSector();
 	TestByHand();
+	TestPad();
 	TestWritten();
 	TestInkAndMarkers();
 	TestSeveralAirports();

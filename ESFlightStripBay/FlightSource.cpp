@@ -70,6 +70,7 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	if (flight.squawk == "0000")
 		flight.squawk.clear();		// EuroScope has not given one
 	flight.stand = Text(assigned.GetFlightStripAnnotation(kStandAnnotation));
+	flight.pad = Text(assigned.GetScratchPadString());
 	flight.cleared = assigned.GetClearedAltitude();
 	flight.heading = assigned.GetAssignedHeading();
 	flight.speed = assigned.GetAssignedSpeed();

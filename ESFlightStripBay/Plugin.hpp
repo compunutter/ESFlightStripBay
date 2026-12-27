@@ -42,6 +42,7 @@ private:
 	void SetSpeed(const std::string& callsign, int knots) override;
 	void SetSquawk(const std::string& callsign, const std::string& code) override;
 	void SetDirect(const std::string& callsign, const std::string& fix) override;
+	void SetNote(const std::string& callsign, const std::string& note) override;
 	void Assume(const std::string& callsign) override;
 	void Refuse(const std::string& callsign) override;
 	void Release(const std::string& callsign) override;
