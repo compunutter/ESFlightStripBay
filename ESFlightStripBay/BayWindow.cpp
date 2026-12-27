@@ -613,7 +613,7 @@ const View& BayWindow::Layout()
 	m_View.size = m_Settings.size;
 	m_View.paper = m_Settings.paper;
 	m_View.frame = Surround(desk, client, state);
-	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns);
+	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns, m_Settings.paper);
 	m_View.selected = m_Host.Selected();
 	m_View.hint = desk.At(m_Settings.position).strips.empty() ? m_Host.Hint() : std::string();
 	return m_View;
@@ -670,9 +670,7 @@ void BayWindow::AddPoint(POINT point)
 	const StripArea* const strip = m_View.scene.Find(m_Id);
 	if (strip == nullptr)
 		return;
-	RECT inner = strip->area;
-	const int holder = MetricsOf(m_Settings.size).holder;
-	InflateRect(&inner, -holder, -holder);
+	const RECT inner = InnerOf(strip->area, MetricsOf(m_Settings.size, m_Settings.paper));
 	const float width = static_cast<float>(std::max(1L, inner.right - inner.left)), height = static_cast<float>(std::max(1L, inner.bottom - inner.top));
 	const auto part = [](float value) { return std::max(0.0f, std::min(1.0f, value)); };
 	m_View.stroke.push_back({ part((point.x - inner.left) / width), part((point.y - inner.top) / height) });
@@ -1730,7 +1728,7 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		if (bay != nullptr)
 		{
 			// Up shows what is further up, whichever end that is.
-			const int step = GET_WHEEL_DELTA_WPARAM(wParam) * (MetricsOf(m_Settings.size).strip + 2) / WHEEL_DELTA;
+			const int step = GET_WHEEL_DELTA_WPARAM(wParam) * (MetricsOf(m_Settings.size, m_Settings.paper).strip + 2) / WHEEL_DELTA;
 			Scroll(bay->bay->id, bay->bay->fromBottom ? step : -step);
 		}
 		return 0;
@@ -1753,7 +1751,7 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 			const BayArea* const bay = m_Mode == Mode::Drag ? Layout().scene.BayAt(m_Last) : nullptr;
 			if (bay != nullptr && !bay->folded)
 			{
-				const int zone = MetricsOf(m_Settings.size).strip / 2;
+				const int zone = MetricsOf(m_Settings.size, m_Settings.paper).strip / 2;
 				const int step = m_Last.y < bay->body.top + zone ? -8 : m_Last.y > bay->body.bottom - zone ? 8 : 0;
 				if (step != 0)
 				{

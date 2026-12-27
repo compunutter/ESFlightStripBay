@@ -130,6 +130,144 @@ const std::vector<Cell> kSector =
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
+// The forms of Newquay Radar. Blue is a departure, buff an arrival, and those who only pass are green.
+// The numbers are those of the photographs, with the button on the bare end of the holder.
+const std::vector<Panel> kPaperOut =
+{
+	{ 58, 0, 5, {
+		{ BoxId::Stand, 0, 0, 100, 50, Place::Centre },
+		{ BoxId::Departure, 0, 50, 50, 100, Place::Centre },
+		{ BoxId::Runway, 50, 50, 100, 100, Place::Centre } },
+		{ { 0, 50, 100, 50 }, { 50, 50, 50, 100 } } },
+	{ 38, 0, 3, {
+		{ BoxId::Rules, 0, 0, 100, 27, Place::Left },
+		{ BoxId::Cruise, 0, 25, 100, 52, Place::Left },
+		{ BoxId::Cleared, 0, 50, 100, 100, Place::Centre } },
+		{ { 0, 50, 100, 50 } } },
+	{ 94, 1, 0, {
+		{ BoxId::Type, 25, 0, 100, 29, Place::Right },
+		{ BoxId::Callsign, 0, 28, 100, 70, Place::Left },
+		{ BoxId::Squawk, 0, 69, 52, 100, Place::Left },
+		{ BoxId::Airspeed, 52, 69, 100, 100, Place::Right } },
+		{} },
+	{ 92, 2, 1, {
+		{ BoxId::State, 0, 0, 34, 50, Place::Centre, BoxId::Level },
+		{ BoxId::Service, 34, 0, 67, 50, Place::Centre },
+		{ BoxId::Sid, 0, 51, 100, 78, Place::Left },
+		{ BoxId::Destination, 40, 75, 100, 101, Place::Right } },
+		{ { 0, 50, 100, 50 }, { 34, 0, 34, 50 }, { 67, 0, 67, 50 } } },
+	{ 44, 1, 4, {
+		{ BoxId::Heading, 0, 0, 100, 50, Place::Centre },
+		{ BoxId::Speed, 0, 50, 100, 100, Place::Centre } },
+		{} },
+	{ 46, 3, 6, { { BoxId::Note, 0, 0, 100, 100, Place::Left } }, {} },
+	{ 32, 0, 7, { { BoxId::Enroute, 0, 20, 100, 60, Place::Centre } }, {} },
+	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
+};
+
+const std::vector<Panel> kPaperIn =
+{
+	{ 64, 0, 4, {
+		{ BoxId::Stand, 0, 0, 100, 29, Place::Centre },
+		{ BoxId::Rules, 0, 27, 100, 55, Place::Centre },
+		{ BoxId::Runway, 0, 55, 62, 100, Place::Centre },
+		{ BoxId::Sequence, 62, 55, 100, 100, Place::Centre } },
+		{ { 62, 55, 100, 55 }, { 62, 55, 62, 100 } } },
+	{ 76, 1, 3, {
+		{ BoxId::Cruise, 0, 0, 48, 29, Place::Left },
+		{ BoxId::Cleared, 0, 32, 48, 90, Place::Centre },
+		{ BoxId::Heading, 48, 4, 100, 52, Place::Centre },
+		{ BoxId::Speed, 48, 52, 100, 100, Place::Centre } },
+		{} },
+	{ 98, 1, 0, {
+		{ BoxId::Origin, 0, 0, 42, 29, Place::Left },
+		{ BoxId::Type, 42, 0, 100, 29, Place::Right },
+		{ BoxId::Callsign, 0, 28, 100, 70, Place::Left },
+		{ BoxId::Squawk, 0, 69, 52, 100, Place::Left },
+		{ BoxId::Airspeed, 52, 69, 100, 100, Place::Right } },
+		{} },
+	{ 126, 1, 1, {
+		{ BoxId::Arrival, 0, 0, 31, 50, Place::Centre },
+		{ BoxId::Star, 0, 50, 31, 100, Place::Centre },
+		{ BoxId::Distance, 31, 0, 54, 50, Place::Centre },
+		{ BoxId::State, 54, 0, 77, 50, Place::Centre, BoxId::Level },
+		{ BoxId::Service, 77, 0, 100, 50, Place::Centre } },
+		{ { 0, 50, 100, 50 }, { 31, 0, 31, 100 }, { 54, 0, 54, 100 }, { 77, 0, 77, 100 } } },
+	{ 44, 3, 5, {
+		{ BoxId::Enroute, 0, 16, 100, 48, Place::Right },
+		{ BoxId::Note, 0, 48, 100, 100, Place::Left } },
+		{} },
+	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
+};
+
+const std::vector<Panel> kPaperThrough =
+{
+	{ 58, 0, 5, {
+		{ BoxId::Rules, 0, 0, 48, 29, Place::Left },
+		{ BoxId::Cruise, 48, 0, 100, 29, Place::Right },
+		{ BoxId::Runway, 40, 50, 100, 100, Place::Centre } },
+		{} },
+	{ 42, 0, 2, {
+		{ BoxId::Cleared, 0, 0, 100, 62, Place::Centre },
+		{ BoxId::Level, 0, 62, 100, 100, Place::Centre } },
+		{} },
+	{ 40, 0, 3, {
+		{ BoxId::Heading, 0, 0, 100, 50, Place::Centre },
+		{ BoxId::Speed, 0, 50, 100, 100, Place::Centre } },
+		{} },
+	{ 94, 1, 0, {
+		{ BoxId::Type, 25, 0, 100, 29, Place::Right },
+		{ BoxId::Callsign, 0, 28, 100, 70, Place::Centre },
+		{ BoxId::Squawk, 20, 69, 80, 100, Place::Centre } },
+		{} },
+	{ 122, 1, 1, {
+		{ BoxId::Origin, 0, 0, 28, 50, Place::Centre },
+		{ BoxId::Destination, 0, 50, 28, 100, Place::Centre },
+		{ BoxId::State, 28, 0, 52, 50, Place::Centre },
+		{ BoxId::Service, 76, 0, 100, 50, Place::Centre } },
+		{ { 0, 50, 100, 50 }, { 28, 0, 28, 100 }, { 52, 0, 52, 100 }, { 76, 0, 76, 100 } } },
+	{ 50, 4, 6, { { BoxId::Note, 0, 0, 100, 100, Place::Left } }, {} },
+	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
+};
+
+// Newquay has none for a sector. This is the last one, with the entry and the exit in its boxes.
+const std::vector<Panel> kPaperSector =
+{
+	{ 66, 0, 5, {
+		{ BoxId::Rules, 0, 0, 48, 29, Place::Left },
+		{ BoxId::Cruise, 48, 0, 100, 29, Place::Right },
+		{ BoxId::Origin, 0, 69, 50, 100, Place::Left },
+		{ BoxId::Destination, 50, 69, 100, 100, Place::Right } },
+		{} },
+	{ 42, 0, 2, {
+		{ BoxId::Cleared, 0, 0, 100, 62, Place::Centre },
+		{ BoxId::Level, 0, 62, 100, 100, Place::Centre } },
+		{} },
+	{ 40, 0, 3, {
+		{ BoxId::Heading, 0, 0, 100, 50, Place::Centre },
+		{ BoxId::Speed, 0, 50, 100, 100, Place::Centre } },
+		{} },
+	{ 94, 1, 0, {
+		{ BoxId::Type, 25, 0, 100, 29, Place::Right },
+		{ BoxId::Callsign, 0, 28, 100, 70, Place::Centre },
+		{ BoxId::Squawk, 20, 69, 80, 100, Place::Centre } },
+		{} },
+	{ 132, 1, 1, {
+		{ BoxId::EntryLevel, 0, 0, 24, 50, Place::Centre },
+		{ BoxId::EntryTime, 0, 50, 24, 100, Place::Centre },
+		{ BoxId::ExitFix, 24, 0, 54, 50, Place::Centre },
+		{ BoxId::ExitTime, 24, 50, 54, 100, Place::Centre },
+		{ BoxId::ExitLevel, 54, 0, 78, 50, Place::Centre },
+		{ BoxId::NextSector, 54, 50, 78, 100, Place::Centre },
+		{ BoxId::Service, 78, 0, 100, 50, Place::Centre } },
+		{ { 0, 50, 100, 50 }, { 24, 0, 24, 100 }, { 54, 0, 54, 100 }, { 78, 0, 78, 100 } } },
+	{ 50, 6, 6, {
+		{ BoxId::Route, 0, 0, 100, 40, Place::Left },
+		{ BoxId::Note, 0, 40, 100, 100, Place::Left } },
+		{} },
+	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
+};
+
 std::string NextName(const Flight& flight)
 {
 	return flight.nextId.empty() ? flight.nextController.substr(0, flight.nextController.rfind('_')) : flight.nextId;
@@ -185,9 +323,57 @@ const std::vector<Cell>& CellsOf(Position role, Kind kind)
 	}
 }
 
+const std::vector<Panel>& FormOf(Position role, Kind kind)
+{
+	if (role == Position::Area)
+		return kPaperSector;
+	if (kind == Kind::Transit || (kind == Kind::Local && role != Position::Ground))
+		return kPaperThrough;
+	return kind == Kind::Arrival ? kPaperIn : kPaperOut;
+}
+
+BoxId BoxIn(const Slot& slot, const std::vector<Cell>& cells)
+{
+	switch (slot.box)
+	{
+	// These come out of the printer with every strip.
+	case BoxId::Callsign:
+	case BoxId::Type:
+	case BoxId::Squawk:
+	case BoxId::Rules:
+	case BoxId::Cruise:
+	case BoxId::Origin:
+	case BoxId::Destination:
+	case BoxId::Star:
+	case BoxId::Airspeed:
+	case BoxId::Enroute:
+		return slot.box;
+	default:
+		return HasBox(cells, slot.box) ? slot.box : HasBox(cells, slot.otherwise) ? slot.otherwise : BoxId::None;
+	}
+}
+
+bool IsWritten(BoxId box)
+{
+	switch (box)
+	{
+	case BoxId::Cleared:
+	case BoxId::Heading:
+	case BoxId::Speed:
+	case BoxId::Sequence:
+	case BoxId::State:
+	case BoxId::StateTime:
+	case BoxId::Note:
+	case BoxId::Service:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool HasBox(const std::vector<Cell>& cells, BoxId box)
 {
-	return std::any_of(cells.begin(), cells.end(), [&](const Cell& cell) { return cell.top == box || cell.bottom == box; });
+	return box != BoxId::None && std::any_of(cells.begin(), cells.end(), [&](const Cell& cell) { return cell.top == box || cell.bottom == box; });
 }
 
 bool IsEditable(BoxId box)
@@ -345,6 +531,42 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 		return Plain(ButtonText(desk.Next(position, flight.callsign)));
 	default: return BoxText();
 	}
+}
+
+BoxText FillPaper(const Desk& desk, Position position, const Flight& flight, BoxId box)
+{
+	BoxText text = Fill(desk, position, flight, box);
+	switch (box)
+	{
+	case BoxId::Type:
+		if (text.text.size() > 2 && text.text[text.text.size() - 2] == '/')
+			text.text.insert(text.text.size() - 2, 1, ' ');
+		break;
+	case BoxId::Rules:
+		text.text = flight.rules == 'V' ? "VFR" : "IFR";
+		break;
+	case BoxId::Cruise:
+		text.text = flight.cruise > 0 ? "F" + text.text : "";
+		break;
+	case BoxId::Star:
+		// The fix that it is named after.
+		while (text.text.size() > 5 || (!text.text.empty() && std::isdigit(static_cast<unsigned char>(text.text.back()))))
+			text.text.pop_back();
+		break;
+	case BoxId::Distance:
+		if (text.text.size() > 3)
+			text.text.replace(text.text.size() - 3, 3, "nm");
+		break;
+	case BoxId::Airspeed:
+		text.text = flight.trueAirspeed > 0 ? "N" + Digits(flight.trueAirspeed, 4) : "";
+		break;
+	case BoxId::Enroute:
+		text.text = flight.enroute > 0 ? Digits(flight.enroute / 60, 2) + Digits(flight.enroute % 60, 2) : "";
+		break;
+	default:
+		break;
+	}
+	return text;
 }
 
 } // namespace ESFlightStripBay

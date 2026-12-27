@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <sstream>
 #include <vector>
 
 #include <objidl.h>
@@ -36,17 +37,18 @@ const Palette kElectronic =
 	RGB(255, 236, 70), false,
 };
 
-// White paper in coloured plastic holders on a black board, as at Ronaldsway and Newquay.
+// The strip bay of Newquay Radar: white and green paper in coloured plastic holders, in a pale grey
+// tray that is let into a blue desk, with the names of the bays on white labels.
 const Palette kPaper =
 {
-	RGB(24, 24, 24), RGB(44, 44, 46), RGB(24, 24, 24), RGB(244, 244, 240), RGB(250, 214, 60),
+	RGB(34, 62, 108), RGB(204, 204, 196), RGB(34, 62, 108), RGB(20, 20, 22), RGB(250, 214, 60),
 	RGB(24, 24, 24), RGB(232, 234, 236), RGB(140, 146, 154), RGB(244, 244, 240), RGB(20, 20, 20), RGB(128, 130, 134),
-	{ RGB(247, 242, 228), RGB(247, 242, 228), RGB(247, 242, 228), RGB(247, 242, 228) },
-	{ RGB(44, 104, 190), RGB(232, 128, 32), RGB(206, 40, 52), RGB(36, 144, 76) },
-	RGB(34, 32, 38), RGB(172, 172, 166), RGB(247, 242, 228),
-	RGB(228, 221, 203), RGB(34, 32, 38),
-	RGB(247, 242, 228), RGB(200, 20, 24), RGB(200, 20, 24), RGB(255, 255, 255),
-	RGB(255, 236, 70), true,
+	{ RGB(249, 249, 251), RGB(249, 249, 251), RGB(249, 249, 251), RGB(172, 236, 200) },
+	{ RGB(28, 84, 182), RGB(182, 150, 114), RGB(230, 88, 122), RGB(0, 142, 100) },
+	RGB(34, 34, 40), RGB(172, 172, 166), RGB(249, 249, 251),
+	RGB(250, 250, 248), RGB(20, 20, 24),
+	RGB(249, 249, 251), RGB(24, 24, 28), RGB(222, 66, 28), RGB(255, 255, 255),
+	RGB(255, 132, 0), true,
 };
 
 const COLORREF kGood = RGB(22, 122, 50);
@@ -54,6 +56,7 @@ const COLORREF kCaution = RGB(214, 140, 0);
 const COLORREF kAlert = RGB(206, 24, 24);
 const COLORREF kSelected = RGB(0, 214, 230);
 const COLORREF kFresh = RGB(255, 255, 255);
+const COLORREF kSign = RGB(204, 28, 40);		// the holders of designators and notices
 const COLORREF kPen = RGB(22, 44, 148);		// blue ballpoint
 
 COLORREF Mix(COLORREF from, COLORREF to, int percent)
@@ -76,25 +79,6 @@ COLORREF InfoFace(InfoColour colour)
 Gdiplus::Color Plus(COLORREF colour)
 {
 	return Gdiplus::Color(255, GetRValue(colour), GetGValue(colour), GetBValue(colour));
-}
-
-// What a controller would write on a strip of paper. The rest comes out of the printer.
-bool IsWritten(BoxId box)
-{
-	switch (box)
-	{
-	case BoxId::Cleared:
-	case BoxId::Heading:
-	case BoxId::Speed:
-	case BoxId::Sequence:
-	case BoxId::State:
-	case BoxId::StateTime:
-	case BoxId::Note:
-	case BoxId::Service:
-		return true;
-	default:
-		return false;
-	}
 }
 
 // A stroke of a highlighter, which what is printed shows through.
@@ -272,17 +256,22 @@ void Painter::PaintPaper(HDC dc, const RECT& area, COLORREF colour, const std::s
 }
 
 // Plastic, with the light from above.
-void Painter::PaintHolder(HDC dc, const RECT& area, COLORREF colour, int thickness)
+void Painter::PaintHolder(HDC dc, const RECT& area, COLORREF colour)
 {
 	ESFlightStripBay::Fill(dc, { area.left + 1, area.bottom, area.right, area.bottom + 1 }, RGB(14, 14, 15));
 	ESFlightStripBay::Fill(dc, area, colour);
-	const COLORREF bright = Mix(colour, RGB(255, 255, 255), 48), dark = Mix(colour, RGB(0, 0, 0), 42);
+	const COLORREF bright = Mix(colour, RGB(255, 255, 255), 26), dark = Mix(colour, RGB(0, 0, 0), 30);
 	ESFlightStripBay::Fill(dc, { area.left, area.top, area.right, area.top + 1 }, bright);
 	ESFlightStripBay::Fill(dc, { area.left, area.top, area.left + 1, area.bottom }, bright);
 	ESFlightStripBay::Fill(dc, { area.left, area.bottom - 1, area.right, area.bottom }, dark);
 	ESFlightStripBay::Fill(dc, { area.right - 1, area.top, area.right, area.bottom }, dark);
-	if (thickness > 2)
-		ESFlightStripBay::Fill(dc, { area.left + thickness, area.bottom - thickness, area.right - thickness, area.bottom - thickness + 1 }, Mix(colour, RGB(255, 255, 255), 30));
+}
+
+// The name of a runway or a notice, in a red holder.
+void Painter::PaintSign(HDC dc, const View& view, const RECT& area, COLORREF face, COLORREF holder, const std::string& id)
+{
+	PaintHolder(dc, area, holder);
+	PaintPaper(dc, InnerOf(area, MetricsOf(view.size, true)), face, id);
 }
 
 const Painter::Fonts& Painter::FontsOf(Size size, Font font)
@@ -290,17 +279,16 @@ const Painter::Fonts& Painter::FontsOf(Size size, Font font)
 	Fonts& fonts = m_Fonts[static_cast<int>(size) * 8 + static_cast<int>(font)];
 	if (fonts.normal != nullptr)
 		return fonts;
-	const Metrics& metrics = MetricsOf(size);
-	const bool print = font == Font::PrintCallsign || font == Font::PrintText;
-	const bool pen = font == Font::PenCallsign || font == Font::PenText;
-	const int height = font == Font::Callsign || font == Font::PrintCallsign || font == Font::PenCallsign ? metrics.callsign
+	const bool pen = font == Font::PenText, sign = font == Font::Sign;
+	const Metrics& metrics = MetricsOf(size, pen || sign || font == Font::PrintCallsign || font == Font::PrintText);
+	const int height = font == Font::Callsign || font == Font::PrintCallsign || sign ? metrics.callsign
 		: font == Font::Tiny ? metrics.tiny : metrics.text;
 	LOGFONTW wanted = {};
-	wanted.lfHeight = -(print ? height * 104 / 100 : pen ? height * 108 / 100 : height);
-	wanted.lfWeight = font == Font::Tiny ? FW_NORMAL : FW_BOLD;
+	wanted.lfHeight = -(sign ? height * 130 / 100 : pen ? height * 128 / 100 : height);
+	wanted.lfWeight = font == Font::Tiny || font == Font::PrintText || sign ? FW_NORMAL : FW_BOLD;
 	wanted.lfQuality = CLEARTYPE_QUALITY;
-	wanted.lfPitchAndFamily = static_cast<BYTE>(print ? FIXED_PITCH | FF_MODERN : pen ? VARIABLE_PITCH | FF_SCRIPT : VARIABLE_PITCH | FF_SWISS);
-	wcscpy_s(wanted.lfFaceName, print ? L"Courier New" : pen ? L"Segoe Print" : L"Arial");
+	wanted.lfPitchAndFamily = static_cast<BYTE>(pen ? VARIABLE_PITCH | FF_SCRIPT : VARIABLE_PITCH | FF_SWISS);
+	wcscpy_s(wanted.lfFaceName, pen ? L"Segoe Print" : L"Arial");
 	fonts.normal = CreateFontIndirectW(&wanted);
 
 	// Text that is a little too long is squeezed before anything is cut off.
@@ -313,6 +301,15 @@ const Painter::Fonts& Painter::FontsOf(Size size, Font font)
 	wanted.lfWidth = std::max(1L, measured.tmAveCharWidth * 76 / 100);
 	fonts.narrow = CreateFontIndirectW(&wanted);
 	return fonts;
+}
+
+int Painter::WidthOf(HDC dc, Size size, Font font, const std::string& text)
+{
+	const HGDIOBJ old = SelectObject(dc, FontsOf(size, font).normal);
+	SIZE extent = {};
+	GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &extent);
+	SelectObject(dc, old);
+	return extent.cx;
 }
 
 void Painter::Text(HDC dc, Size size, Font font, const std::string& text, RECT area, UINT format, COLORREF colour)
@@ -338,7 +335,7 @@ void Painter::Text(HDC dc, Size size, Font font, const std::string& text, RECT a
 		ExtTextOutA(dc, x, (area.top + area.bottom - extent.cy) / 2, 0, nullptr, text.c_str(), length, nullptr);
 	}
 	else
-		DrawTextA(dc, text.c_str(), length, &area, format | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | (font == Font::PenText || font == Font::PenCallsign ? DT_NOCLIP : 0));
+		DrawTextA(dc, text.c_str(), length, &area, format | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | (font == Font::PenText ? DT_NOCLIP : 0));
 	SelectObject(dc, old);
 }
 
@@ -419,10 +416,12 @@ void Painter::PaintGroup(HDC dc, const View& view, const BayArea& bay, const Gro
 	for (const StripArea& strip : bay.strips)
 		occupied = occupied || (strip.id != view.dragged && view.desk->GroupOf(view.position, bay.bay->id, strip.id) == group.name);
 	if (view.paper)
-		PaintPaper(dc, group.area, occupied ? palette.occupied : palette.designator, group.name);
+		PaintSign(dc, view, group.area, occupied ? palette.occupied : palette.designator, kSign, group.name);
 	else
+	{
 		ESFlightStripBay::Fill(dc, group.area, occupied ? palette.occupied : palette.designator);
-	Outline(dc, group.area, occupied ? palette.occupied : palette.designatorText, 1);
+		Outline(dc, group.area, occupied ? palette.occupied : palette.designatorText, 1);
+	}
 	const COLORREF colour = occupied ? palette.occupiedText : palette.designatorText;
 	RECT text = group.area;
 	InflateRect(&text, -6, 0);
@@ -438,14 +437,14 @@ void Painter::PaintGroup(HDC dc, const View& view, const BayArea& bay, const Gro
 	right.left = text.left + width * 45 / 100;
 	if (!lapse.empty())
 		text.right = right.left;
-	Text(dc, view.size, Font::Callsign, group.name.empty() ? "RUNWAY" : (width > 180 && lapse.empty() ? "RUNWAY " : "") + group.name, text, DT_LEFT, colour);
+	Text(dc, view.size, view.paper ? Font::Sign : Font::Callsign, group.name.empty() ? "RUNWAY" : (width > 180 && lapse.empty() ? "RUNWAY " : "") + group.name, text, view.paper && lapse.empty() ? DT_CENTER : DT_LEFT, colour);
 	Text(dc, view.size, Font::Text, lapse, right, DT_RIGHT, colour);
 }
 
 void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind, int sequence)
 {
 	const Palette& palette = PaletteOf(view.paper);
-	BoxText content = ESFlightStripBay::Fill(*view.desk, view.position, flight, box.id);
+	BoxText content = view.paper ? FillPaper(*view.desk, view.position, flight, box.id) : ESFlightStripBay::Fill(*view.desk, view.position, flight, box.id);
 	if (box.id == BoxId::Sequence && sequence > 0)
 		content.text = std::to_string(sequence);
 	const COLORREF face = palette.face[static_cast<int>(kind)];
@@ -457,28 +456,22 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 			return;
 		InflateRect(&area, -2, -2);
 		const bool offered = flight.control == Control::OfferedToMe, waiting = content.tone == Tone::Caution;
-		if (view.paper && waiting)
-			Highlight(dc, area, Tone::Caution);
-		else
-			ESFlightStripBay::Fill(dc, area, waiting ? kCaution : offered ? RGB(250, 214, 60) : palette.button);
-		if (view.paper && !waiting)
-		{
-			// A label that is stuck on.
-			ESFlightStripBay::Fill(dc, { area.left + 1, area.bottom, area.right + 1, area.bottom + 1 }, RGB(150, 144, 128));
-			ESFlightStripBay::Fill(dc, { area.right, area.top + 1, area.right + 1, area.bottom }, RGB(150, 144, 128));
-			Outline(dc, area, RGB(176, 168, 148), 1);
-		}
+		// On paper it is a label that is stuck on the holder.
+		ESFlightStripBay::Fill(dc, area, waiting ? kCaution : offered ? RGB(250, 214, 60) : palette.button);
 		if (view.hover == flight.callsign && view.hoverBox == BoxId::Next && !waiting)
 			Outline(dc, area, kSelected, 1);
 		InflateRect(&area, -1, 0);
-		Text(dc, view.size, view.size == Size::Small ? Font::Tiny : Font::Text, content.text, area, DT_CENTER, waiting && !view.paper ? RGB(255, 255, 255) : offered ? RGB(16, 16, 16) : palette.buttonText);
+		Text(dc, view.size, view.size == Size::Small ? Font::Tiny : Font::Text, content.text, area, DT_CENTER, waiting ? RGB(255, 255, 255) : offered ? RGB(16, 16, 16) : palette.buttonText);
 		return;
 	}
 
+	const bool hovered = view.hover == flight.callsign && view.hoverBox == box.id && IsEditable(box.id);
 	if (view.paper)
 	{
-		if (view.hover == flight.callsign && view.hoverBox == box.id && IsEditable(box.id))
-			PaintPaper(dc, area, Mix(face, RGB(120, 170, 230), 22), flight.callsign);
+		if (hovered)
+			ESFlightStripBay::Fill(dc, area, Mix(face, RGB(120, 170, 230), 30));
+		else if (content.tone == Tone::Label)
+			return;		// nobody prints what belongs in an empty box
 	}
 	else if (box.id == BoxId::Callsign)
 	{
@@ -488,12 +481,27 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		if (!radar || flight.manual || flight.control == Control::Mine || flight.control == Control::OfferedByMe)
 			ESFlightStripBay::Fill(dc, area, palette.callsign);
 	}
-	else if (view.hover == flight.callsign && view.hoverBox == box.id && IsEditable(box.id))
+	else if (hovered)
 		ESFlightStripBay::Fill(dc, area, Mix(face, RGB(255, 255, 255), 55));
 
-	const bool leading = box.id == BoxId::Callsign || box.id == BoxId::Note || box.id == BoxId::Route || box.id == BoxId::Type;
+	const bool usual = box.id == BoxId::Callsign || box.id == BoxId::Note || box.id == BoxId::Route || box.id == BoxId::Type;
+	const bool leading = box.place == Place::Usual ? usual : box.place == Place::Left;
 	area.left += leading ? 4 : 2;
-	area.right -= 2;
+	area.right -= box.place == Place::Right ? 4 : 2;
+	if (view.paper && box.id == BoxId::Sid && box.place == Place::Left)
+	{
+		// The route follows, as far as there is room for whole points of it.
+		std::istringstream route(flight.route);
+		for (std::string point; route >> point;)
+		{
+			if (point == content.text)
+				continue;
+			const std::string longer = content.text + (content.text.empty() ? "" : " ") + point;
+			if (WidthOf(dc, view.size, Font::PrintText, longer) > area.right - area.left)
+				break;
+			content.text = longer;
+		}
+	}
 
 	const bool written = view.paper && IsWritten(box.id);
 	COLORREF colour = written ? kPen : palette.text;
@@ -553,7 +561,22 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 			area.left -= view.paper ? 1 : 0;	// the print is a little wider
 		}
 	}
-	Text(dc, view.size, font, content.text, area, leading ? DT_LEFT : DT_CENTER, colour);
+	if (view.paper && box.id == BoxId::Note && height >= 2 * MetricsOf(view.size, true).text && WidthOf(dc, view.size, font, content.text) > area.right - area.left)
+	{
+		// There is room for a second line on paper.
+		std::size_t split = std::string::npos;
+		for (std::size_t at = content.text.find(' '); at != std::string::npos; at = content.text.find(' ', at + 1))
+			if (split == std::string::npos || WidthOf(dc, view.size, font, content.text.substr(0, at)) <= area.right - area.left)
+				split = at;
+		if (split != std::string::npos)
+		{
+			const LONG middle = (area.top + area.bottom) / 2;
+			Text(dc, view.size, font, content.text.substr(0, split), { area.left, area.top, area.right, middle }, DT_LEFT, colour);
+			Text(dc, view.size, font, content.text.substr(split + 1), { area.left, middle, area.right, area.bottom }, DT_LEFT, colour);
+			return;
+		}
+	}
+	Text(dc, view.size, font, content.text, area, leading ? DT_LEFT : box.place == Place::Right ? DT_RIGHT : DT_CENTER, colour);
 }
 
 void Painter::PaintInk(HDC dc, const View& view, const RECT& area, const Stroke& stroke, bool light)
@@ -578,23 +601,20 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 	if (strip == nullptr)
 		return;
 	const Palette& palette = PaletteOf(view.paper);
-	const Metrics& metrics = MetricsOf(view.size);
+	const Metrics& metrics = MetricsOf(view.size, view.paper);
 	StripArea area = placed;
 	OffsetRect(&area.area, offset.x, offset.y);
-	RECT inner = area.area;
-	InflateRect(&inner, -metrics.holder, -metrics.holder);
+	const RECT inner = InnerOf(area.area, metrics);
 
 	const Flight* const flight = view.desk->Find(strip->id);
 	bool light = false;
 	if (strip->info || flight == nullptr)
 	{
 		const COLORREF face = InfoFace(strip->colour);
-		light = strip->colour == InfoColour::Red;
+		light = strip->colour == InfoColour::Red || (view.paper && strip->colour == InfoColour::Orange);
 		if (view.paper)
-		{
-			PaintHolder(dc, area.area, Mix(face, RGB(0, 0, 0), 35), metrics.holder);
-			PaintPaper(dc, inner, face, strip->id);
-		}
+			PaintSign(dc, view, area.area, strip->colour == InfoColour::Orange ? RGB(236, 100, 44) : face,
+				strip->colour == InfoColour::Yellow ? Mix(face, RGB(0, 0, 0), 30) : kSign, strip->id);
 		else
 		{
 			ESFlightStripBay::Fill(dc, area.area, Mix(face, RGB(0, 0, 0), 35));
@@ -602,7 +622,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		}
 		RECT text = inner;
 		InflateRect(&text, -6, 0);
-		Text(dc, view.size, view.paper ? Font::PenCallsign : Font::Callsign, strip->text, text, DT_LEFT, light ? RGB(255, 255, 255) : RGB(16, 16, 16));
+		Text(dc, view.size, view.paper ? Font::Sign : Font::Callsign, strip->text, text, view.paper ? DT_CENTER : DT_LEFT, light ? RGB(255, 255, 255) : RGB(16, 16, 16));
 	}
 	else
 	{
@@ -611,8 +631,12 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		const COLORREF line = Mix(face, RGB(0, 0, 0), view.paper ? 42 : 34);
 		if (view.paper)
 		{
-			PaintHolder(dc, area.area, palette.holder[static_cast<int>(kind)], metrics.holder);
-			PaintPaper(dc, inner, face, strip->id);
+			// The paper ends where the button is, and without one it covers all of the holder.
+			PaintHolder(dc, area.area, palette.holder[static_cast<int>(kind)]);
+			RECT paper = inner;
+			if (!area.boxes.empty() && !FillPaper(*view.desk, view.position, *flight, BoxId::Next).text.empty())
+				paper.right = area.boxes.back().area.left + offset.x;
+			PaintPaper(dc, paper, face, strip->id);
 		}
 		else
 		{
@@ -629,8 +653,15 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 			OffsetRect(&box.area, offset.x, offset.y);
 			PaintBox(dc, view, *flight, box, kind, sequence);
 		}
+		for (RECT& printed : area.lines)
+		{
+			OffsetRect(&printed, offset.x, offset.y);
+			ESFlightStripBay::Fill(dc, printed, line);
+		}
 		for (const BoxArea& box : area.boxes)
 		{
+			if (metrics.twoLines && view.paper)
+				break;		// a form has its own
 			if (box.area.right < inner.right)
 				ESFlightStripBay::Fill(dc, { box.area.right - 1, box.area.top, box.area.right, box.area.bottom }, line);
 			if (box.area.bottom < inner.bottom)
@@ -664,7 +695,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 
 	if (strip->fresh)
 	{
-		Outline(dc, area.area, kFresh, 2);
+		Outline(dc, area.area, view.paper ? kAlert : kFresh, 2);
 		POINT corner[3] = { { area.area.left, area.area.top }, { area.area.left + 11, area.area.top }, { area.area.left, area.area.top + 11 } };
 		SetDCBrushColor(dc, kAlert);
 		SetDCPenColor(dc, kAlert);
@@ -685,17 +716,31 @@ void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
 	ESFlightStripBay::Fill(dc, bay.body, palette.body);
 	if (view.paper)
 	{
-		// The rails that the holders lie on.
-		ESFlightStripBay::Fill(dc, { bay.body.left, bay.body.top, bay.body.left + 2, bay.body.bottom }, RGB(168, 170, 174));
-		ESFlightStripBay::Fill(dc, { bay.body.right - 2, bay.body.top, bay.body.right, bay.body.bottom }, RGB(168, 170, 174));
-		ESFlightStripBay::Fill(dc, { bay.header.left, bay.header.bottom - 1, bay.header.right, bay.header.bottom }, RGB(168, 170, 174));
+		// The rim of the tray, and the two rails that the holders lie on.
+		if (bay.body.bottom > bay.body.top)
+		{
+			Outline(dc, bay.body, RGB(228, 228, 220), 2);
+			const int width = bay.body.right - bay.body.left, rail = MetricsOf(view.size).text / 2;
+			for (const int at : { 20, 80 })
+			{
+				const LONG x = bay.body.left + width * at / 100 - rail / 2;
+				ESFlightStripBay::Fill(dc, { x, bay.body.top + 2, x + rail, bay.body.bottom - 2 }, RGB(222, 222, 214));
+				ESFlightStripBay::Fill(dc, { x + rail, bay.body.top + 2, x + rail + 1, bay.body.bottom - 2 }, RGB(160, 160, 152));
+			}
+		}
 	}
 	const std::size_t count = view.desk->StripsIn(view.position, *bay.bay).size();
 	RECT title = bay.header;
 	InflateRect(&title, -6, 0);
 	const LONG right = title.right;
 	title.right -= 40;
-	Text(dc, view.size, Font::Text, (bay.folded ? "+ " : "") + std::string(bay.bay->title), title, DT_LEFT, palette.headerText);
+	const std::string name = (bay.folded ? "+ " : "") + std::string(bay.bay->title);
+	if (view.paper)
+	{
+		const LONG end = std::min<LONG>(title.right, title.left + WidthOf(dc, view.size, Font::Text, name));
+		ESFlightStripBay::Fill(dc, { title.left - 4, title.top + 2, end + 4, title.bottom - 2 }, RGB(244, 244, 242));
+	}
+	Text(dc, view.size, Font::Text, name, title, DT_LEFT, palette.headerText);
 	title.left = title.right;
 	title.right = right;
 	if (count > 0)

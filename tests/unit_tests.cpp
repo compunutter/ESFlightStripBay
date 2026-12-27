@@ -1279,6 +1279,81 @@ void TestBoxes()
 	}
 }
 
+// The forms that strips of paper are printed on.
+void TestPaper()
+{
+	const auto holds = [](Position role, Kind kind, BoxId box)
+	{
+		for (const Panel& panel : FormOf(role, kind))
+			for (const Slot& slot : panel.slots)
+				if (BoxIn(slot, CellsOf(role, kind)) == box)
+					return true;
+		return false;
+	};
+	for (const Position role : { G, T, A, C })
+		for (const Kind kind : { Kind::Departure, Kind::Arrival, Kind::Local, Kind::Transit })
+		{
+			// Whatever can be changed or is worked out on an electronic strip has a place on paper. The
+			// time of the last step is that of the departure or the arrival.
+			for (const Cell& cell : CellsOf(role, kind))
+				for (const BoxId box : { cell.top, cell.bottom })
+					CHECK(box == BoxId::None || box == BoxId::StateTime || holds(role, kind, box));
+			CHECK(FormOf(role, kind).back().slots.front().box == BoxId::Next);
+			for (const Panel& panel : FormOf(role, kind))
+				for (const Slot& slot : panel.slots)
+					CHECK(slot.left >= 0 && slot.top >= 0 && slot.right <= 100 && slot.bottom <= 101 && slot.left < slot.right && slot.top < slot.bottom);
+		}
+	CHECK(!holds(T, Kind::Arrival, BoxId::Cleared) && !holds(G, Kind::Departure, BoxId::Service) && holds(A, Kind::Departure, BoxId::Level));
+
+	Table t;
+	Flight& flight = t.AddInbound("SHT4C", 9.4);
+	flight.star = "MIRSI1B";
+	flight.cruise = 18000;
+	flight.trueAirspeed = 270;
+	flight.enroute = 95;
+	t.Add("DEP1", "EGCC", "EGPF").ground = GroundState::Taxi;
+	t.Tick();
+	const auto text = [&](BoxId box) { return FillPaper(t.desk, T, *t.desk.Find("SHT4C"), box).text; };
+	CHECK(text(BoxId::Type) == "A320 /M" && text(BoxId::Rules) == "IFR" && text(BoxId::Cruise) == "F180" && text(BoxId::Star) == "MIRSI");
+	CHECK(text(BoxId::Airspeed) == "N0270" && text(BoxId::Enroute) == "0135" && text(BoxId::Distance) == "9.4nm");
+	t.Of("SHT4C").rules = 'V';
+	t.Of("SHT4C").cruise = t.Of("SHT4C").trueAirspeed = t.Of("SHT4C").enroute = 0;
+	t.Tick();
+	CHECK(text(BoxId::Rules) == "VFR" && text(BoxId::Cruise).empty() && text(BoxId::Airspeed).empty() && text(BoxId::Enroute).empty());
+
+	// Nothing overlaps or leaves the strip, and the button and the callsign are always there.
+	t.desk.SetNote("DEP1", "slot 1236");
+	for (const Size size : { Size::Small, Size::Medium, Size::Large })
+		for (const Position position : { G, T, A, TGA })
+			for (int width = 120; width < 1400; width += 40)
+			{
+				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, true);
+				for (const BayArea& bay : scene.bays)
+					for (const StripArea& strip : bay.strips)
+					{
+						const RECT inner = InnerOf(strip.area, MetricsOf(size, true));
+						bool callsign = false, note = false;
+						for (std::size_t i = 0; i < strip.boxes.size(); ++i)
+						{
+							const RECT& box = strip.boxes[i].area;
+							callsign = callsign || strip.boxes[i].id == BoxId::Callsign;
+							note = note || strip.boxes[i].id == BoxId::Note;
+							CHECK(box.left >= inner.left && box.right <= inner.right && box.top >= inner.top && box.bottom <= inner.bottom + 1);
+							for (std::size_t j = 0; j < i; ++j)
+							{
+								// Lines of print may be a little closer than the height of their boxes.
+								RECT common;
+								CHECK(!IntersectRect(&common, &box, &strip.boxes[j].area) || common.bottom - common.top <= 3);
+							}
+						}
+						for (const RECT& line : strip.lines)
+							CHECK(line.left >= inner.left && line.right <= inner.right && line.top >= inner.top && line.bottom <= inner.bottom);
+						CHECK(callsign && strip.boxes.back().id == BoxId::Next && (strip.id != "DEP1" || width < 340 || note));
+						CHECK((width < 340 || strip.lines.empty() == (size == Size::Small)));
+					}
+			}
+}
+
 // The type of service, on the strips of radar and of those who only pass.
 void TestService()
 {
@@ -1707,6 +1782,7 @@ int main()
 	TestSeveralAirports();
 	TestLevels();
 	TestBoxes();
+	TestPaper();
 	TestShare();
 	TestService();
 	TestScene();

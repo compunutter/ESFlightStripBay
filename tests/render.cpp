@@ -41,7 +41,7 @@ void Picture(Painter& painter, const Desk& desk, const std::string& path, int wi
 	const RECT client = { 0, 0, width, collapsed ? BarHeight(size) : height };
 	view.frame = Surround(desk, client, state);
 	if (!collapsed)
-		view.scene = Arrange(desk, position, view.frame.content, size, {}, {}, columns);
+		view.scene = Arrange(desk, position, view.frame.content, size, {}, {}, columns, paper);
 	if (!dragged.empty())
 	{
 		const StripArea* const strip = view.scene.Find(dragged);

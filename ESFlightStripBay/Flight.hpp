@@ -28,6 +28,8 @@ struct Flight
 	std::string departureRunway, arrivalRunway;
 	std::string departureTime;		// estimated off blocks, as "1235"
 	int cruise = 0;
+	int trueAirspeed = 0;
+	int enroute = 0;				// filed time from take-off to landing, in minutes
 
 	std::string squawk;				// assigned
 	std::string squawking;			// received
