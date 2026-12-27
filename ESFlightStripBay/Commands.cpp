@@ -149,6 +149,12 @@ bool ParseCommand(const std::string& line, Command& command)
 		command.what = Command::What::Airports;
 		command.text = Rest(words);
 	}
+	else if (word == "airlines")
+	{
+		command.what = Command::What::Airlines;
+		command.text = Rest(words);
+		command.text.erase(std::remove(command.text.begin(), command.text.end(), '"'), command.text.end());
+	}
 	else if (word == "columns")
 	{
 		const std::string count = Lower(Rest(words));
@@ -174,7 +180,7 @@ bool ParseCommand(const std::string& line, Command& command)
 
 const char* WindowUsage()
 {
-	return "Usage: .strips, or with on, off, gnd, twr, app, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, small, medium, touch, columns 1, columns auto, "
+	return "Usage: .strips, or with on, off, gnd, twr, app, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, airlines FILE, small, medium, touch, columns 1, columns auto, "
 		"paper, electronic, left, right, bottom, float, outside, detach, opacity 80, top, write, collapse, reset, new, list. For one window .strips 2, or with any of these or remove";
 }
 

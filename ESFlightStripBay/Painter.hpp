@@ -36,6 +36,7 @@ struct View
 	std::string selected;	// the aircraft that is selected in EuroScope
 	std::string hover;
 	BoxId hoverBox = BoxId::None;
+	std::string spoken;		// how the callsign under the mouse is said
 
 	std::string dragged;
 	POINT offset = { 0, 0 };	// how far it has been dragged
@@ -77,6 +78,7 @@ private:
 	void PaintGroup(HDC dc, const View& view, const BayArea& bay, const GroupArea& group);
 	void PaintStrip(HDC dc, const View& view, const BayArea& bay, const StripArea& strip, POINT offset);
 	void PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind, int sequence);
+	void PaintSpoken(HDC dc, const View& view);
 	void PaintInk(HDC dc, const View& view, const RECT& area, const Stroke& stroke, bool light);
 
 	std::map<int, Fonts> m_Fonts;

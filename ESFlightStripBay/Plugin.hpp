@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Airlines.hpp"
 #include "BayWindow.hpp"
 #include "Commands.hpp"
 #include "Desk.hpp"
@@ -53,6 +54,7 @@ private:
 	RECT RadarArea() override;
 	std::string Selected() override;
 	void Select(const std::string& callsign) override;
+	std::string RadioCallsign(const std::string& callsign) override;
 	std::vector<ESFlightStripBay::OnlineController> Controllers() override;
 	void Pass(const std::string& callsign, const std::string& controller) override;
 	std::string AirportChoice() override { return m_Airports; }
@@ -64,6 +66,8 @@ private:
 	bool IsOnly(const ESFlightStripBay::BayWindow& window) override;
 
 	void CreateWindows();
+	bool LoadAirlines();
+	void ChooseAirlines(const std::string& file);
 	std::string Login() const;
 	void FollowLogin();
 	void Refresh();
@@ -84,6 +88,9 @@ private:
 	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Removed;	// until nothing is running in them
 	std::string m_Airports;		// chosen by hand
 	std::string m_Login;
+	ESFlightStripBay::Airlines m_Airlines;
+	std::string m_AirlineFile;	// that they are from
+	bool m_AirlinesLooked = false;
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
 	std::map<std::string, std::string> m_Pressures;		// by station

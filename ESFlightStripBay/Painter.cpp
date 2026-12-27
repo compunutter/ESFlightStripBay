@@ -735,6 +735,36 @@ void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
 	RestoreDC(dc, saved);
 }
 
+// Below the callsign, so that both can be read, or above it at the lower edge of the window.
+void Painter::PaintSpoken(HDC dc, const View& view)
+{
+	for (const BayArea& bay : view.scene.bays)
+	{
+		for (const StripArea& strip : bay.strips)
+		{
+			if (strip.id != view.hover)
+				continue;
+			for (const BoxArea& box : strip.boxes)
+			{
+				RECT seen;
+				if (box.id != BoxId::Callsign || !IntersectRect(&seen, &box.area, &bay.body))
+					continue;
+				const RECT& content = view.frame.content;
+				const int text = MetricsOf(view.size).text;
+				const LONG height = text + 8;
+				const LONG width = std::min<LONG>(static_cast<LONG>(view.spoken.size()) * text * 70 / 100 + 14, content.right - content.left);
+				const LONG left = std::max(content.left, std::min(box.area.left, content.right - width));
+				const LONG top = seen.bottom + height <= content.bottom ? seen.bottom : seen.top - height;
+				const RECT tip = { left, top, left + width, top + height };
+				ESFlightStripBay::Fill(dc, tip, RGB(255, 255, 225));
+				Outline(dc, tip, RGB(16, 16, 16), 1);
+				Text(dc, view.size, Font::Text, view.spoken, tip, DT_CENTER, RGB(16, 16, 16));
+				return;
+			}
+		}
+	}
+}
+
 void Painter::Paint(HDC dc, const RECT& client, const View& view)
 {
 	const Palette& palette = PaletteOf(view.paper);
@@ -772,6 +802,8 @@ void Painter::Paint(HDC dc, const RECT& client, const View& view)
 			Text(dc, view.size, Font::Tiny, into, tag, DT_CENTER, RGB(16, 16, 16));
 		}
 	}
+	if (!view.spoken.empty() && view.dragged.empty())
+		PaintSpoken(dc, view);
 	Outline(dc, client, palette.line, 1);
 }
 
