@@ -16,6 +16,7 @@ namespace
 // is kept for this long.
 const unsigned long long kRemember = 10ULL * 60 * 1000;
 
+const int kTaxiSpeed = 5;			// knots, more than most pushbacks
 const int kPendingMinutes = 30;		// how early a sector gets its strips
 const unsigned long long kFresh = 30ULL * 1000;	// how long a strip that came by itself stands out
 const unsigned long long kAnswer = 5ULL * 1000;		// how long EuroScope may take to know what it was told
@@ -363,6 +364,9 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 	const bool outbound = !back && kind != Kind::Transit;
 	const auto within = [&](double distance, double near, BayId here) { return distance < (before == here ? near * 1.2 : near); };
 
+	// Without anyone to set ground states, what the radar has seen has to do.
+	const bool taxiing = flight.ground == GroundState::Taxi || (flight.ground == GroundState::None && marks.taxied);
+
 	switch (position)
 	{
 	case Position::Ground:
@@ -408,7 +412,7 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 			case GroundState::Push: return BayId::TowerPending;
 			case GroundState::Taxi: return BayId::TowerTaxi;
 			case GroundState::Depart: return BayId::Runway;
-			default: return BayId::Hidden;
+			default: return taxiing ? BayId::TowerTaxi : BayId::Hidden;
 			}
 		}
 		if (flight.ground == GroundState::Parked)
@@ -443,7 +447,7 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 		if (HasIt(flight))
 			return BayId::ActiveDepartures;
 		if (!air)
-			return flight.ground == GroundState::Taxi || flight.ground == GroundState::Depart ? BayId::PendingDepartures : BayId::Hidden;
+			return taxiing || flight.ground == GroundState::Depart ? BayId::PendingDepartures : BayId::Hidden;
 		return flight.tracker.empty() && within(flight.fromOrigin, 30.0, BayId::PendingDepartures) ? BayId::PendingDepartures : BayId::Hidden;
 
 	case Position::Area:
@@ -619,7 +623,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 			if (!marks.flown && (marks.grounded || marks.takeOff))
 				TookOff(flight, marks);
 			marks.flown = true;
-			marks.grounded = marks.linedUp = marks.takeOff = false;
+			marks.grounded = marks.taxied = marks.linedUp = marks.takeOff = false;
 		}
 		else if (!marks.flown)
 			marks.grounded = OnTheGround(flight) && flight.fromOrigin < 5.0;
@@ -637,6 +641,8 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 				marks.landedAt.clear();
 			}
 		}
+		if (OnTheGround(flight) && flight.groundSpeed > kTaxiSpeed && flight.fromOrigin < 5.0 && !(marks.flown && flight.toDestination < 5.0))
+			marks.taxied = true;
 		Flight& known = m_Flights[flight.callsign];
 		known = flight;
 		PlaceAll(known);

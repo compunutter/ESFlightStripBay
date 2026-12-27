@@ -33,6 +33,15 @@ Control ControlOf(const CFlightPlan& plan)
 	}
 }
 
+// EuroScope only correlates a target that squawks as it expects. The strips are also about those
+// who do not, such as a departure that has no code yet or has its transponder off.
+CRadarTarget TargetOf(const CPlugIn& euroscope, const CFlightPlan& plan)
+{
+	const CRadarTarget correlated = plan.GetCorrelatedRadarTarget();
+	const char* const callsign = plan.GetCallsign();
+	return correlated.IsValid() || callsign == nullptr ? correlated : euroscope.RadarTargetSelect(callsign);
+}
+
 Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int transition)
 {
 	Flight flight;
@@ -65,7 +74,7 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	flight.ground = ParseGroundState(Text(plan.GetGroundState()));
 	flight.clearance = plan.GetClearenceFlag();
 
-	const CRadarTarget target = plan.GetCorrelatedRadarTarget();
+	const CRadarTarget target = TargetOf(euroscope, plan);
 	const CRadarTargetPositionData position = target.IsValid() ? target.GetPosition() : CRadarTargetPositionData();
 	if (position.IsValid())
 	{
@@ -119,7 +128,7 @@ std::vector<Flight> CollectFlights(CPlugIn& euroscope, const Desk& desk)
 	for (CFlightPlan plan = euroscope.FlightPlanSelectFirst(); plan.IsValid(); plan = euroscope.FlightPlanSelectNext(plan))
 	{
 		// Most of the aircraft in sight are of no concern, and this runs every second.
-		if (plan.GetFPState() == FLIGHT_PLAN_STATE_TERMINATED && plan.GetState() == FLIGHT_PLAN_STATE_NON_CONCERNED && !plan.GetCorrelatedRadarTarget().IsValid())
+		if (plan.GetFPState() == FLIGHT_PLAN_STATE_TERMINATED && plan.GetState() == FLIGHT_PLAN_STATE_NON_CONCERNED && !TargetOf(euroscope, plan).IsValid())
 			continue;
 		const Control control = ControlOf(plan);
 		const CFlightPlanData filed = plan.GetFlightPlanData();

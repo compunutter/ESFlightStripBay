@@ -51,6 +51,7 @@ struct Marks
 	bool touchAndGo = false;
 	bool goAround = false;
 	bool grounded = false;			// has been seen on the ground before its departure
+	bool taxied = false;			// has been seen moving before its departure
 	bool flown = false;				// has been seen in the air
 	std::string runway;				// chosen here instead of EuroScope's
 	std::string airborneAt, landedAt;
