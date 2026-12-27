@@ -593,6 +593,7 @@ void TestLogin()
 	for (const auto& item : In(window)->Layout().frame.items)
 		shown = shown || item.text.find("1013") != std::string::npos;
 	CHECK(shown || In(window)->Layout().frame.items.empty());
+	CHECK(In(window)->Layout().desk->PressureAt("EGCC") == "Q1013");
 }
 
 void TestStates()

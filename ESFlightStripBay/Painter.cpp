@@ -551,6 +551,8 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		InflateRect(&badge, 1, -2);
 		if (view.paper)
 		{
+			if (box.id == BoxId::Qnh && leading)
+				badge.right = std::min<LONG>(badge.right, area.left + WidthOf(dc, view.size, font, content.text) + 4);
 			Highlight(dc, badge, content.tone);
 			break;
 		}

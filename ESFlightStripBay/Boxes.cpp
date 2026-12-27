@@ -13,17 +13,18 @@ namespace
 
 // The order of the boxes is that of CAP 493 Appendix D and of the strips in use at Bristol and
 // Manchester: time, then level, then callsign for departures and arrivals, and the callsign
-// first for those who only pass. CAP 493 has no box for the type of service, but one for local use
-// at the end.
+// first for those who only pass. CAP 493 has no box for the type of service or the QNH, but one for
+// local use at the end, and that is where the strips of Newquay have the QNH as well.
 const std::vector<Cell> kGroundOut =
 {
 	{ BoxId::Stand, BoxId::Departure, 42, 0, 3 },
-	{ BoxId::Callsign, BoxId::Type, 88, 2, 0 },
+	{ BoxId::Callsign, BoxId::Type, 84, 2, 0 },
 	{ BoxId::Squawk, BoxId::Rules, 42, 0, 4 },
-	{ BoxId::Sid, BoxId::Destination, 62, 1, 1 },
-	{ BoxId::Runway, BoxId::Cruise, 38, 0, 2 },
-	{ BoxId::Cleared, BoxId::Heading, 42, 0, 5 },
-	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Sid, BoxId::Destination, 56, 1, 1 },
+	{ BoxId::Runway, BoxId::Cruise, 36, 0, 2 },
+	{ BoxId::Cleared, BoxId::Heading, 42, 0, 6 },
+	{ BoxId::Note, BoxId::None, 46, 4, 7 },
+	{ BoxId::Qnh, BoxId::None, 32, 0, 5 },
 	{ BoxId::Next, BoxId::None, 50, 0, 0 },
 };
 
@@ -34,7 +35,8 @@ const std::vector<Cell> kGroundIn =
 	{ BoxId::Squawk, BoxId::Rules, 42, 0, 4 },
 	{ BoxId::Origin, BoxId::Distance, 48, 1, 3 },
 	{ BoxId::Runway, BoxId::StateTime, 38, 0, 2 },
-	{ BoxId::Note, BoxId::None, 46, 4, 5 },
+	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Qnh, BoxId::None, 36, 0, 5 },
 	{ BoxId::Next, BoxId::None, 50, 0, 0 },
 };
 
@@ -47,7 +49,8 @@ const std::vector<Cell> kTowerOut =
 	{ BoxId::Sid, BoxId::Destination, 62, 1, 1 },
 	{ BoxId::Runway, BoxId::Heading, 38, 0, 2 },
 	{ BoxId::State, BoxId::StateTime, 38, 0, 1 },
-	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Note, BoxId::None, 46, 4, 7 },
+	{ BoxId::Qnh, BoxId::None, 36, 0, 6 },
 	{ BoxId::Next, BoxId::None, 50, 0, 0 },
 };
 
@@ -59,7 +62,8 @@ const std::vector<Cell> kTowerIn =
 	{ BoxId::Distance, BoxId::Origin, 48, 1, 2 },
 	{ BoxId::Runway, BoxId::Stand, 38, 0, 3 },
 	{ BoxId::State, BoxId::StateTime, 38, 0, 1 },
-	{ BoxId::Note, BoxId::None, 46, 4, 6 },
+	{ BoxId::Note, BoxId::None, 46, 4, 7 },
+	{ BoxId::Qnh, BoxId::None, 36, 0, 6 },
 	{ BoxId::Next, BoxId::None, 50, 0, 0 },
 };
 
@@ -73,7 +77,7 @@ const std::vector<Cell> kRadarOut =
 	{ BoxId::Sid, BoxId::Destination, 62, 1, 1 },
 	{ BoxId::Runway, BoxId::Cruise, 38, 0, 6 },
 	{ BoxId::Note, BoxId::None, 46, 4, 7 },
-	{ BoxId::Service, BoxId::None, 32, 0, 8 },
+	{ BoxId::Service, BoxId::Qnh, 36, 0, 8 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -87,7 +91,7 @@ const std::vector<Cell> kRadarIn =
 	{ BoxId::Star, BoxId::Origin, 62, 1, 3 },
 	{ BoxId::Runway, BoxId::Distance, 46, 0, 1 },
 	{ BoxId::Note, BoxId::None, 46, 4, 6 },
-	{ BoxId::Service, BoxId::None, 32, 0, 7 },
+	{ BoxId::Service, BoxId::Qnh, 36, 0, 7 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -98,7 +102,7 @@ const std::vector<Cell> kLocal =
 	{ BoxId::Runway, BoxId::Cleared, 42, 0, 2 },
 	{ BoxId::State, BoxId::StateTime, 38, 0, 1 },
 	{ BoxId::Note, BoxId::None, 70, 6, 5 },
-	{ BoxId::Service, BoxId::None, 32, 0, 4 },
+	{ BoxId::Service, BoxId::Qnh, 36, 0, 4 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -110,7 +114,7 @@ const std::vector<Cell> kTransit =
 	{ BoxId::Heading, BoxId::Speed, 40, 0, 2 },
 	{ BoxId::Squawk, BoxId::Rules, 42, 0, 1 },
 	{ BoxId::Note, BoxId::None, 70, 6, 5 },
-	{ BoxId::Service, BoxId::None, 32, 0, 4 },
+	{ BoxId::Service, BoxId::Qnh, 36, 0, 4 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -126,7 +130,7 @@ const std::vector<Cell> kSector =
 	{ BoxId::Squawk, BoxId::Cruise, 42, 0, 7 },
 	{ BoxId::Route, BoxId::None, 80, 6, 8 },
 	{ BoxId::Note, BoxId::None, 46, 4, 6 },
-	{ BoxId::Service, BoxId::None, 32, 0, 9 },
+	{ BoxId::Service, BoxId::Qnh, 36, 0, 9 },
 	{ BoxId::Next, BoxId::None, 54, 0, 0 },
 };
 
@@ -160,14 +164,17 @@ const std::vector<Panel> kPaperOut =
 		{ BoxId::Heading, 0, 0, 100, 50, Place::Centre },
 		{ BoxId::Speed, 0, 50, 100, 100, Place::Centre } },
 		{} },
-	{ 46, 3, 6, { { BoxId::Note, 0, 0, 100, 100, Place::Left } }, {} },
-	{ 32, 0, 7, { { BoxId::Enroute, 0, 20, 100, 60, Place::Centre } }, {} },
+	{ 46, 3, 7, { { BoxId::Note, 0, 0, 100, 100, Place::Left } }, {} },
+	{ 38, 0, 6, {
+		{ BoxId::Enroute, 0, 20, 100, 58, Place::Centre },
+		{ BoxId::Qnh, 0, 58, 100, 100, Place::Centre } },
+		{} },
 	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
 };
 
 const std::vector<Panel> kPaperIn =
 {
-	{ 64, 0, 4, {
+	{ 63, 0, 4, {
 		{ BoxId::Stand, 0, 0, 100, 29, Place::Centre },
 		{ BoxId::Rules, 0, 27, 100, 55, Place::Centre },
 		{ BoxId::Runway, 0, 55, 62, 100, Place::Centre },
@@ -179,7 +186,7 @@ const std::vector<Panel> kPaperIn =
 		{ BoxId::Heading, 48, 4, 100, 52, Place::Centre },
 		{ BoxId::Speed, 48, 52, 100, 100, Place::Centre } },
 		{} },
-	{ 98, 1, 0, {
+	{ 96, 1, 0, {
 		{ BoxId::Origin, 0, 0, 42, 29, Place::Left },
 		{ BoxId::Type, 42, 0, 100, 29, Place::Right },
 		{ BoxId::Callsign, 0, 28, 100, 70, Place::Left },
@@ -193,8 +200,9 @@ const std::vector<Panel> kPaperIn =
 		{ BoxId::State, 54, 0, 77, 50, Place::Centre, BoxId::Level },
 		{ BoxId::Service, 77, 0, 100, 50, Place::Centre } },
 		{ { 0, 50, 100, 50 }, { 31, 0, 31, 100 }, { 54, 0, 54, 100 }, { 77, 0, 77, 100 } } },
-	{ 44, 3, 5, {
-		{ BoxId::Enroute, 0, 16, 100, 48, Place::Right },
+	{ 50, 3, 5, {
+		{ BoxId::Qnh, 0, 0, 70, 48, Place::Left },
+		{ BoxId::Enroute, 70, 16, 100, 48, Place::Right },
 		{ BoxId::Note, 0, 48, 100, 100, Place::Left } },
 		{} },
 	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
@@ -226,7 +234,10 @@ const std::vector<Panel> kPaperThrough =
 		{ BoxId::State, 28, 0, 52, 50, Place::Centre },
 		{ BoxId::Service, 76, 0, 100, 50, Place::Centre } },
 		{ { 0, 50, 100, 50 }, { 28, 0, 28, 100 }, { 52, 0, 52, 100 }, { 76, 0, 76, 100 } } },
-	{ 50, 4, 6, { { BoxId::Note, 0, 0, 100, 100, Place::Left } }, {} },
+	{ 50, 4, 6, {
+		{ BoxId::Qnh, 0, 0, 100, 42, Place::Left },
+		{ BoxId::Note, 0, 42, 100, 100, Place::Left } },
+		{} },
 	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
 };
 
@@ -252,15 +263,16 @@ const std::vector<Panel> kPaperSector =
 		{ BoxId::Callsign, 0, 28, 100, 70, Place::Centre },
 		{ BoxId::Squawk, 20, 69, 80, 100, Place::Centre } },
 		{} },
-	{ 132, 1, 1, {
+	{ 142, 1, 1, {
 		{ BoxId::EntryLevel, 0, 0, 24, 50, Place::Centre },
 		{ BoxId::EntryTime, 0, 50, 24, 100, Place::Centre },
-		{ BoxId::ExitFix, 24, 0, 54, 50, Place::Centre },
-		{ BoxId::ExitTime, 24, 50, 54, 100, Place::Centre },
-		{ BoxId::ExitLevel, 54, 0, 78, 50, Place::Centre },
-		{ BoxId::NextSector, 54, 50, 78, 100, Place::Centre },
-		{ BoxId::Service, 78, 0, 100, 50, Place::Centre } },
-		{ { 0, 50, 100, 50 }, { 24, 0, 24, 100 }, { 54, 0, 54, 100 }, { 78, 0, 78, 100 } } },
+		{ BoxId::ExitFix, 24, 0, 53, 50, Place::Centre },
+		{ BoxId::ExitTime, 24, 50, 53, 100, Place::Centre },
+		{ BoxId::ExitLevel, 53, 0, 76, 50, Place::Centre },
+		{ BoxId::NextSector, 53, 50, 76, 100, Place::Centre },
+		{ BoxId::Service, 76, 0, 100, 50, Place::Centre },
+		{ BoxId::Qnh, 76, 50, 100, 100, Place::Centre } },
+		{ { 0, 50, 100, 50 }, { 24, 0, 24, 100 }, { 53, 0, 53, 100 }, { 76, 0, 76, 100 } } },
 	{ 50, 6, 6, {
 		{ BoxId::Route, 0, 0, 100, 40, Place::Left },
 		{ BoxId::Note, 0, 40, 100, 100, Place::Left } },
@@ -365,6 +377,7 @@ bool IsWritten(BoxId box)
 	case BoxId::StateTime:
 	case BoxId::Note:
 	case BoxId::Service:
+	case BoxId::Qnh:
 		return true;
 	default:
 		return false;
@@ -381,6 +394,7 @@ bool IsEditable(BoxId box)
 	switch (box)
 	{
 	case BoxId::Service:
+	case BoxId::Qnh:
 	case BoxId::Squawk:
 	case BoxId::Runway:
 	case BoxId::Cleared:
@@ -443,12 +457,19 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 		if (flight.squawking == "7500" || flight.squawking == "7600" || flight.squawking == "7700")
 			return Toned(flight.squawking, Tone::Alert);
 		BoxText text = OrLabel(flight.squawk, "SSR");
-		if (!flight.squawk.empty() && flight.radar && !flight.squawking.empty())
+		if (flight.squawk.empty())
+			return text;
+		const bool received = flight.radar && !flight.squawking.empty();
+		if (received && flight.squawk != flight.squawking && flight.groundSpeed >= 60)
 		{
-			text.tick = flight.squawk == flight.squawking;
-			if (!text.tick && flight.groundSpeed >= 60)
-				text.tone = Tone::Alert;
+			text.tone = Tone::Alert;
+			return text;
 		}
+		// The code of a departure is a part of its clearance, and ticked when that has been read back.
+		// The others have none here, so theirs says that the code is being received.
+		const Kind kind = desk.KindOf(position, flight);
+		const bool leaving = position != Position::Area && (kind == Kind::Departure || kind == Kind::Local);
+		text.tick = leaving ? flight.clearance : received && flight.squawk == flight.squawking;
 		return text;
 	}
 	case BoxId::Rules: return Plain(std::string(1, flight.rules));
@@ -521,6 +542,13 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 	case BoxId::NextSector: return OrLabel(NextName(flight), "NEXT");
 	case BoxId::Note: return Plain(marks.note);
 	case BoxId::Service: return OrLabel(marks.service, "FIS");
+	case BoxId::Qnh:
+	{
+		BoxText text = OrLabel(marks.qnh, "QNH");
+		if (desk.HasOldQnh(position, flight))
+			text.tone = Tone::Caution;
+		return text;
+	}
 	case BoxId::Next:
 		if (desk.IsWaiting(position, flight.callsign))
 		{

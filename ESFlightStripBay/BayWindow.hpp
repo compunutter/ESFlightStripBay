@@ -140,6 +140,7 @@ private:
 	void AskForHeading(const std::string& id, POINT screen);
 	void AskForSpeed(const std::string& id, POINT screen);
 	void AskForSquawk(const std::string& id, POINT screen);
+	void AskForQnh(const std::string& id, POINT screen);
 	void AskForRunway(const std::string& id, POINT screen);
 	void AskForController(const std::string& title, POINT screen, const Picker::Chosen& chosen, bool release);
 	void AskForInfo(const std::string& id, POINT screen);

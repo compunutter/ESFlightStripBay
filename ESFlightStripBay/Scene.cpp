@@ -29,14 +29,14 @@ const Metrics kPaperMetrics[] =
 
 const int kSqueeze = 82;	// percent that a form may be narrowed before a panel is left out
 
-std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool service)
+std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool written)
 {
 	const int width = area.right - area.left;
 	std::vector<Cell> fitting = cells;
 	for (Cell& cell : fitting)
 	{
 		// What somebody has written has to be seen.
-		if (cell.top == BoxId::Service && service)
+		if ((cell.top == BoxId::Service || cell.top == BoxId::Qnh) && written)
 			cell.rank = 1;
 		if (cell.top != BoxId::Note || note == 0)
 			continue;
@@ -107,7 +107,7 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 }
 
 // The same for the printed form of a strip of paper.
-void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note)
+void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool oldQnh)
 {
 	struct Fitting
 	{
@@ -126,6 +126,8 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 			used = used || cell != cells.end();
 			if (cell != cells.end() && cell->rank == 0 && cell->top == box)
 				entry.rank = 0;		// a level that has to be there stays there
+			if (box == BoxId::Qnh && oldQnh)
+				entry.rank = std::min(entry.rank, 1);
 			if (box == BoxId::Note && note > 0)
 			{
 				entry.rank = std::min(entry.rank, 1);
@@ -185,6 +187,8 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 		{
 			const BoxId box = BoxIn(slot, cells);
 			const RECT place = part(slot.left, slot.top, slot.right, slot.bottom);
+			if (box == BoxId::Enroute && place.right - place.left < 5 * metrics.text / 2)
+				continue;		// the least important of what shares its panel
 			if (box != BoxId::None && place.right > place.left)
 				strip.boxes.push_back({ box, place, slot.place });
 		}
@@ -465,10 +469,11 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 					const Position role = desk.RoleIn(position, strip.bay);
 					const Kind kind = desk.KindOf(position, *flight);
 					const Marks& marks = desk.MarksOf(id);
+					const bool oldQnh = desk.HasOldQnh(position, *flight);
 					if (paper && metrics.twoLines)
-						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size());
+						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh);
 					else
-						placed.boxes = BoxesIn(inner, CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty());
+						placed.boxes = BoxesIn(inner, CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
 				}
 				entry.strips.push_back(placed);
 			};

@@ -1,5 +1,7 @@
 #include "Desk.hpp"
 
+#include "Codes.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -342,6 +344,33 @@ Kind Desk::KindOf(Position position, const Flight& flight) const
 	if (from && to)
 		return flight.fromOrigin <= flight.toDestination ? Kind::Departure : Kind::Arrival;
 	return from ? Kind::Departure : to ? Kind::Arrival : Kind::Transit;
+}
+
+std::string Desk::PressureAt(const std::string& airport) const
+{
+	const auto found = m_Pressures.find(airport);
+	return found == m_Pressures.end() ? std::string() : found->second;
+}
+
+std::string Desk::QnhFor(Position position, const Flight& flight) const
+{
+	const Kind kind = KindOf(position, flight);
+	if (kind != Kind::Transit)
+		return QnhOf(PressureAt(kind == Kind::Arrival ? flight.destination : flight.origin));
+	for (const std::string& airport : m_Airports)
+	{
+		const std::string qnh = QnhOf(PressureAt(airport));
+		if (!qnh.empty())
+			return qnh;
+	}
+	return std::string();
+}
+
+bool Desk::HasOldQnh(Position position, const Flight& flight) const
+{
+	const std::string& given = MarksOf(flight.callsign).qnh;
+	const std::string now = QnhFor(position, flight);
+	return !given.empty() && !now.empty() && given != now;
 }
 
 bool Desk::Wants(const std::string& callsign, const std::string& origin, const std::string& destination, Control control) const
@@ -1230,6 +1259,12 @@ void Desk::SetRunway(const std::string& callsign, const std::string& runway)
 void Desk::SetNote(const std::string& id, const std::string& note)
 {
 	m_Marks[id].note = note;
+	m_Marks[id].seen = m_Now.ticks;
+}
+
+void Desk::SetQnh(const std::string& id, const std::string& qnh)
+{
+	m_Marks[id].qnh = qnh;
 	m_Marks[id].seen = m_Now.ticks;
 }
 

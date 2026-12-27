@@ -319,16 +319,16 @@ void CESFlightStripBayPlugin::OnNewMetarReceived(const char* sStation, const cha
 		return;
 	const std::string pressure = PressureIn(sFullMetar);
 	if (!pressure.empty())
-		m_Pressures[sStation] = pressure;
+		m_Desk.SetPressure(sStation, pressure);
 }
 
 std::string CESFlightStripBayPlugin::Qnh()
 {
 	for (const std::string& airport : m_Desk.Airports())
 	{
-		const auto found = m_Pressures.find(airport);
-		if (found != m_Pressures.end())
-			return m_Desk.Airports().size() > 1 ? airport + " " + found->second : found->second;
+		const std::string pressure = m_Desk.PressureAt(airport);
+		if (!pressure.empty())
+			return m_Desk.Airports().size() > 1 ? airport + " " + pressure : pressure;
 	}
 	return std::string();
 }

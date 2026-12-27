@@ -96,6 +96,7 @@ inline void Fill(Desk& desk)
 {
 	desk.SetAirports({ "EGCC" });
 	desk.SetTransition(5000);
+	desk.SetPressure("EGCC", "Q1013");
 	desk.SetRunways({ { "EGCC", "23R", false, true }, { "EGCC", "23L", true, false } });
 
 	const GroundState none = GroundState::None;
@@ -205,6 +206,10 @@ inline void Fill(Desk& desk)
 	desk.SetNote("GBZNN", "circuits, right hand");
 	desk.SetNote("UAE20", "J1");
 	desk.SetService("GBZNN", "BS");
+	for (const char* const callsign : { "EXS41G", "RYR6EK", "VIR75Y", "KLM60N", "DAL65", "QTR27", "RYR9ZT", "GBZNN" })
+		desk.SetQnh(callsign, "1013");
+	for (const char* const callsign : { "SHT8L", "EIN20P", "SHT4C", "GMPS15" })
+		desk.SetQnh(callsign, "1014");		// before the last METAR
 	desk.SetService("GMPS15", "TS");
 	desk.SetNote("BAW37Z", "req start 1305");
 	desk.Cock(tower, "EIN20P");
