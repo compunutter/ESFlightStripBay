@@ -62,6 +62,7 @@ struct Host : BayHost
 	std::string Selected() override { return selected; }
 	void Select(const std::string& callsign) override { selected = callsign; }
 	std::string RadioCallsign(const std::string& callsign) override { return callsign.compare(0, 3, "EZY") == 0 ? "EASY " + callsign.substr(3) : std::string(); }
+	std::string AircraftName(const std::string& type) override { return type == "A20N" ? "AIRBUS A320 Neo" : std::string(); }
 	std::vector<OnlineController> Controllers() override { return online; }
 	void Pass(const std::string& callsign, const std::string& controller) override { passed = callsign + ">" + controller; }
 	std::string AirportChoice() override { return airports; }
@@ -252,7 +253,7 @@ void TestMouse()
 void TestRadioCallsign()
 {
 	Stage s(Position::Ground);
-	const auto spoken = [&] { return s.window->Layout().spoken; };
+	const auto spoken = [&] { return s.window->Layout().tip; };
 	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
 	CHECK(spoken() == "EASY 73KM");
 	Picture(s.window->Window(), "radio-callsign.png");
@@ -268,6 +269,25 @@ void TestRadioCallsign()
 	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
 	s.Menu(s.Box("EZY73KM", BoxId::Callsign));
 	CHECK(s.window->Popup().IsOpen() && spoken().empty());
+}
+
+void TestAircraftType()
+{
+	Stage s(Position::Ground);
+	const auto tip = [&] { return s.window->Layout().tip; };
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Type));
+	CHECK(tip() == "AIRBUS A320 Neo");
+	Picture(s.window->Window(), "aircraft-type.png");
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
+	CHECK(tip() == "EASY 73KM");
+	s.Mouse(WM_MOUSEMOVE, s.Box("RYR6EK", BoxId::Type));
+	CHECK(tip().empty());
+	s.window->SetPaper(true);
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Type));
+	CHECK(tip() == "AIRBUS A320 Neo");
+	Picture(s.window->Window(), "aircraft-type-paper.png");
+	s.Mouse(WM_MOUSELEAVE, { 0, 0 });
+	CHECK(tip().empty());
 }
 
 void TestValues()
@@ -863,6 +883,7 @@ int main(int argc, char** argv)
 		g_Folder = argv[1];
 	TestMouse();
 	TestRadioCallsign();
+	TestAircraftType();
 	TestValues();
 	TestHandoff();
 	TestService();

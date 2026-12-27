@@ -25,11 +25,36 @@ private:
 	std::map<std::string, std::string> m_Spoken;	// by the three letters
 };
 
+// What types of aircraft are called, from the file beside it.
+class AircraftTypes
+{
+public:
+	// Lines of type, category, manufacturer and model: "B738	ML2J	BOEING	B737-800 / BBJ2".
+	void Read(std::istream& file);
+	bool Load(const std::filesystem::path& path);	// as for the airlines
+	std::size_t Count() const { return m_Names.size(); }
+
+	// "BOEING B737-800 / BBJ2" for B738, also when a wake category follows. Nothing if it is not in the file.
+	std::string NameOf(const std::string& type) const;
+
+private:
+	std::map<std::string, std::string> m_Names;
+};
+
+// One of EuroScope's own data files.
+struct DataFile
+{
+	const char* name;
+	const char* setting;	// in a profile
+};
+const DataFile kAirlineFile = { "ICAO_Airlines.txt", "airlines" };
+const DataFile kAircraftFile = { "ICAO_Aircraft.txt", "aircraft" };
+
 // The file that a EuroScope profile names, or nothing. Its paths begin with a backslash when they
 // are relative to the folder of the profile.
-std::filesystem::path AirlinesInProfile(std::istream& profile, const std::filesystem::path& folder);
+std::filesystem::path PathInProfile(std::istream& profile, const std::filesystem::path& folder, const DataFile& file);
 
 // Where the file could be, the best first. Plugins are not told which one EuroScope uses.
-std::vector<std::filesystem::path> AirlineFiles();
+std::vector<std::filesystem::path> PlacesOf(const DataFile& file);
 
 } // namespace ESFlightStripBay

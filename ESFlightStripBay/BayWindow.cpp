@@ -662,7 +662,8 @@ void BayWindow::Hover(POINT point)
 		return;
 	m_View.hover = id;
 	m_View.hoverBox = box;
-	m_View.spoken = box == BoxId::Callsign ? m_Host.RadioCallsign(id) : std::string();
+	const Flight* const flight = box == BoxId::Type ? m_Host.Strips().Find(id) : nullptr;
+	m_View.tip = box == BoxId::Callsign ? m_Host.RadioCallsign(id) : flight != nullptr ? m_Host.AircraftName(flight->type) : std::string();
 	Redraw();
 }
 
@@ -692,7 +693,7 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 {
 	Abort();
 	m_Picker.Close();
-	m_View.spoken.clear();
+	m_View.tip.clear();
 	const View& view = Layout();
 	m_Source = source;
 	m_Menu = menu;
@@ -1760,7 +1761,7 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		{
 			m_View.hover.clear();
 			m_View.hoverBox = BoxId::None;
-			m_View.spoken.clear();
+			m_View.tip.clear();
 			Redraw();
 		}
 		return 0;

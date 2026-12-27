@@ -55,6 +55,7 @@ public:
 	virtual std::string Selected() = 0;
 	virtual void Select(const std::string& callsign) = 0;
 	virtual std::string RadioCallsign(const std::string& callsign) = 0;	// empty when it is not known
+	virtual std::string AircraftName(const std::string& type) = 0;			// the same
 	virtual std::vector<OnlineController> Controllers() = 0;
 	virtual void Pass(const std::string& callsign, const std::string& controller) = 0;	// the strip, not the aircraft
 	virtual std::string AirportChoice() = 0;	// empty when they follow the login

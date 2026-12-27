@@ -117,6 +117,7 @@ The button of a strip still leads through every step, and the strip moves up or 
 | Click the button | Tap | The next step |
 | Click the callsign | Tap | Select the aircraft in EuroScope |
 | Point at the callsign | Hold the pen above it | Its radio callsign, such as *SPEEDBIRD 12A* for BAW12A |
+| Point at the aircraft type | Hold the pen above it | What it is, such as *AIRBUS A320* for A320 |
 | Click the QNH | Tap | It has been read back. The strip gets the airport's current QNH, also in place of an old one. Click again to type another or clear it |
 | Click level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
 | Drag a strip | Drag it | Change the order, or move it to another bay |
@@ -141,11 +142,13 @@ Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mou
 
 **Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab.
 
-### Radio callsigns
+### Radio callsigns and aircraft types
 
 Point at a callsign to see how it is said. The names are those in EuroScope's `ICAO_Airlines.txt`. Registrations, and airlines that are not in the file, show nothing.
 
-EuroScope does not tell plugins which file it uses. The plugin takes the one in the profile that EuroScope was started with, then looks in the sector file package around the loaded plugins, such as `Data\Datafiles`, and then in EuroScope's own `DataFiles`. `.strips airlines` says which file it found, and `.strips airlines C:\...\ICAO_Airlines.txt` chooses another.
+Point at an aircraft type to see its manufacturer and model, from `ICAO_Aircraft.txt`. The **SMALL** size has no box for the type.
+
+EuroScope does not tell plugins which files it uses. The plugin takes the ones in the profile that EuroScope was started with, then looks in the sector file package around the loaded plugins, such as `Data\Datafiles`, and then in EuroScope's own `DataFiles`. `.strips airlines` says which file it found, and `.strips airlines C:\...\ICAO_Airlines.txt` chooses another. `.strips aircraft` does the same for the types.
 
 ### Flight Information Service
 
@@ -240,7 +243,8 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strips on` / `off` | Show or hide them |
 | `.strips gnd` / `twr` / `app` / `area` / `twr+gnd` / `twr+gnd+app` / `all` / `auto` | Choose the board of the first window. `topdown` is the same as `all` |
 | `.strips airports EGCC EGGP` | Choose the airports. Without any, as the login |
-| `.strips airlines C:\...\ICAO_Airlines.txt` | Take the [radio callsigns](#radio-callsigns) from that file. Without one, look for it again |
+| `.strips airlines C:\...\ICAO_Airlines.txt` | Take the [radio callsigns](#radio-callsigns-and-aircraft-types) from that file. Without one, look for it again |
+| `.strips aircraft C:\...\ICAO_Aircraft.txt` | The same for the names of aircraft types |
 | `.strips small` / `medium` / `touch` | Size |
 | `.strips columns 1` / `2` / `3` / `4` / `auto` | Keep that many columns whatever the width, or as many as there is room for |
 | `.strips paper` / `electronic` | Look |
