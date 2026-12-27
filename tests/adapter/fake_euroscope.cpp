@@ -151,6 +151,9 @@ const char* CFlightPlanData::GetStarName(void) const { return Of(HandleIn(*this)
 const char* CFlightPlanData::GetDepartureRwy(void) const { return Of(HandleIn(*this))->flight.departureRunway.c_str(); }
 const char* CFlightPlanData::GetArrivalRwy(void) const { return Of(HandleIn(*this))->flight.arrivalRunway.c_str(); }
 const char* CFlightPlanData::GetEstimatedDepartureTime(void) const { return Of(HandleIn(*this))->flight.departureTime.c_str(); }
+int CFlightPlanData::GetTrueAirspeed(void) const { return Of(HandleIn(*this))->flight.trueAirspeed; }
+const char* CFlightPlanData::GetEnrouteHours(void) const { static std::string text; return (text = std::to_string(Of(HandleIn(*this))->flight.enroute / 60)).c_str(); }
+const char* CFlightPlanData::GetEnrouteMinutes(void) const { static std::string text; return (text = std::to_string(Of(HandleIn(*this))->flight.enroute % 60)).c_str(); }
 
 int CFlightPlanExtractedRoute::GetPointsNumber(void) const { return static_cast<int>(Of(HandleIn(*this))->flight.fixes.size()); }
 int CFlightPlanExtractedRoute::GetPointsCalculatedIndex(void) const { return -1; }

@@ -13,7 +13,8 @@ enum class BoxId
 	None,
 	Callsign, Type, Squawk, Rules, Stand, Departure, Arrival, Origin, Destination, Route,
 	Runway, Sid, Star, Cleared, Level, Cruise, Heading, Speed, Sequence, Distance, State, StateTime,
-	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service
+	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service,
+	Airspeed, Enroute	// only on paper
 };
 
 // Two boxes above each other, or one of the full height. A strip is a row of these.
@@ -29,6 +30,35 @@ struct Cell
 const std::vector<Cell>& CellsOf(Position role, Kind kind);	// see Desk::RoleIn
 bool HasBox(const std::vector<Cell>& cells, BoxId box);
 
+// Strips of paper are printed as at Newquay. A form is a row of panels, and what is in one of them
+// goes by hundredths of it. Boxes that the controller fills in are left out where the electronic
+// strip of the same role does not have them, and then it is an empty box as on the real ones.
+enum class Place { Usual, Left, Centre, Right };
+
+struct Slot
+{
+	BoxId box;
+	int left, top, right, bottom;
+	Place place;
+	BoxId otherwise = BoxId::None;	// for a role that does not use the box
+};
+
+struct Line
+{
+	int left, top, right, bottom;
+};
+
+struct Panel
+{
+	int width, stretch, rank;		// as those of a cell
+	std::vector<Slot> slots;
+	std::vector<Line> lines;		// besides the one on its right
+};
+
+const std::vector<Panel>& FormOf(Position role, Kind kind);
+BoxId BoxIn(const Slot& slot, const std::vector<Cell>& cells);	// None if it stays empty
+bool IsWritten(BoxId box);		// with a pen, where the rest comes out of the printer
+
 enum class Tone { Plain, Label, Good, Caution, Alert };
 
 struct BoxText
@@ -40,6 +70,7 @@ struct BoxText
 };
 
 BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId box);
+BoxText FillPaper(const Desk& desk, Position position, const Flight& flight, BoxId box);	// as it is printed
 bool IsEditable(BoxId box);
 
 // Altitudes are written as A40 and flight levels as 070.

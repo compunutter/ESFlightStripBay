@@ -36,7 +36,7 @@ The colour is that of the holder on a real board, from CAP 493:
 | Tick beside the squawk | The aircraft is squawking the assigned code. Red: another code, or 7500, 7600 or 7700 |
 | ↑ or ↓ beside the level | Still to climb or descend to it. ILS or VIS: cleared approach |
 | **LU**, **T/O**, **L**, **T&G**, **GA** | Lined up, cleared for take-off, cleared to land, cleared touch and go, going around |
-| Red corner and white edge | Came by itself in the last 30 seconds and you have not clicked it |
+| Red corner and white edge (red on paper) | Came by itself in the last 30 seconds and you have not clicked it |
 | Light blue edge | Selected in EuroScope |
 | White callsign on Approach and Area, and in those bays of a combined board | You are tracking it |
 
@@ -163,7 +163,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → SMALL** | One line for each strip, to share the screen with the radar |
 | **MENU → MEDIUM** | Two lines |
 | **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
-| **MENU → PAPER** | Paper strips in plastic holders on a black board, instead of an electronic display. The flight plan is printed on them, and levels, headings, speeds, services and notes are written in pen |
+| **MENU → PAPER** | Paper strips in plastic holders, laid out like those of Newquay Radar, instead of an electronic display. See [below](#paper) |
 | **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
@@ -181,9 +181,19 @@ A strip moves by itself when the aircraft's state changes: another controller se
 
 ![Touch size](docs/touch.png)
 
-**PAPER**:
+#### Paper
 
 ![Paper](docs/paper.png)
+
+The forms are modelled on photographs of the strips at Newquay Radar: departures in blue holders, arrivals in buff ones, and transits on green paper. The button is on the bare end of the holder. What the controller decides is written in pen: levels, headings, speeds, services and notes.
+
+| Strip | From left to right |
+|---|---|
+| Departure | Stand, time and runway. Rules, filed level and cleared level. Type, **callsign**, squawk and filed airspeed. State or level, service, SID with the route, and destination. Heading and speed. Note. Filed time en route |
+| Arrival | Stand, rules, runway and number in sequence. Filed level, cleared level, heading and speed. Origin, type, **callsign**, squawk and filed airspeed. Estimate above the fix of the STAR, distance, state or level, and service. Filed time en route and note |
+| Transit, local | Rules, filed level and runway. Cleared level and level. Heading and speed. Type, **callsign** and squawk. Origin above destination, state and service. Note |
+
+A box that can be filled in is blank until it is, and turns blue under the mouse. A strip that is too narrow leaves out the least important boxes. **SMALL** has no room for the forms and keeps its one line.
 
 **COLUMNS → 1**, in a window that has room for more:
 

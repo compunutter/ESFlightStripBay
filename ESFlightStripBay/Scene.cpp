@@ -13,11 +13,21 @@ const int kCocked = 14;		// how far a cocked strip sticks out
 
 const Metrics kMetrics[] =
 {
-	//strip hold gap head group col  %   two    call text small
-	{ 24, 2, 2, 18, 20, 270, 88, false, 14, 12, 10 },
-	{ 42, 3, 2, 20, 26, 320, 100, true, 17, 13, 11 },
-	{ 62, 4, 3, 28, 36, 430, 140, true, 24, 18, 15 },
+	//strip hold side gap head group col  %   two    call text small
+	{ 24, 2, 2, 2, 18, 20, 270, 88, false, 14, 12, 10 },
+	{ 42, 3, 3, 2, 20, 26, 320, 100, true, 17, 13, 11 },
+	{ 62, 4, 4, 3, 28, 36, 430, 140, true, 24, 18, 15 },
 };
+
+// The holders are open at their ends and lie against each other.
+const Metrics kPaperMetrics[] =
+{
+	{ 24, 3, 1, 1, 18, 22, 270, 88, false, 13, 11, 10 },
+	{ 50, 4, 1, 1, 20, 32, 320, 100, true, 16, 11, 11 },
+	{ 74, 5, 1, 1, 28, 44, 430, 140, true, 23, 16, 15 },
+};
+
+const int kSqueeze = 82;	// percent that a form may be narrowed before a panel is left out
 
 std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool service)
 {
@@ -96,11 +106,113 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 	return boxes;
 }
 
+// The same for the printed form of a strip of paper.
+void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note)
+{
+	struct Fitting
+	{
+		const Panel* panel;
+		int width, rank;
+	};
+	std::vector<Fitting> fitting;
+	for (const Panel& panel : form)
+	{
+		Fitting entry = { &panel, panel.width, panel.rank };
+		bool used = false;
+		for (const Slot& slot : panel.slots)
+		{
+			const BoxId box = BoxIn(slot, cells);
+			const auto cell = std::find_if(cells.begin(), cells.end(), [&](const Cell& each) { return box != BoxId::None && (each.top == box || each.bottom == box); });
+			used = used || cell != cells.end();
+			if (cell != cells.end() && cell->rank == 0 && cell->top == box)
+				entry.rank = 0;		// a level that has to be there stays there
+			if (box == BoxId::Note && note > 0)
+			{
+				entry.rank = std::min(entry.rank, 1);
+				entry.width = std::max(entry.width, std::min(92, static_cast<int>(note) * 6 + 8));
+			}
+		}
+		if (!used)
+			entry.rank = 9;
+		entry.width = entry.width * metrics.percent / 100;
+		fitting.push_back(entry);
+	}
+
+	// The button keeps its width as long as the rest can give way.
+	const int width = area.right - area.left;
+	int button = fitting.back().width, others = 0;
+	for (;;)
+	{
+		others = 0;
+		for (std::size_t i = 0; i + 1 < fitting.size(); ++i)
+			others += fitting[i].width;
+		if (others * kSqueeze / 100 + button <= width)
+			break;
+		const auto worst = std::max_element(fitting.begin(), fitting.end(), [](const Fitting& left, const Fitting& right) { return left.rank < right.rank; });
+		if (worst->rank == 0)
+		{
+			button = button * width / (others + button);
+			break;
+		}
+		fitting.erase(worst);
+	}
+
+	const int room = width - button;
+	int spare = std::max(0, room - others), stretch = 0;
+	for (const Fitting& entry : fitting)
+		stretch += entry.panel->stretch;
+	int x = area.left;
+	for (std::size_t i = 0; i < fitting.size(); ++i)
+	{
+		const Panel& panel = *fitting[i].panel;
+		const bool last = i + 1 == fitting.size();
+		int right = last ? area.right : x + (others > room ? fitting[i].width * room / others : fitting[i].width);
+		if (!last && panel.stretch > 0)
+		{
+			const int more = spare * panel.stretch / stretch;
+			right += more;
+			spare -= more;
+			stretch -= panel.stretch;
+		}
+		if (i + 2 == fitting.size())
+			right = area.right - button;
+		const auto part = [&](int left, int top, int until, int bottom)
+		{
+			const int wide = right - x, high = area.bottom - area.top;
+			return RECT{ x + wide * left / 100, area.top + high * top / 100, x + wide * until / 100, area.top + high * bottom / 100 };
+		};
+		for (const Slot& slot : panel.slots)
+		{
+			const BoxId box = BoxIn(slot, cells);
+			const RECT place = part(slot.left, slot.top, slot.right, slot.bottom);
+			if (box != BoxId::None && place.right > place.left)
+				strip.boxes.push_back({ box, place, slot.place });
+		}
+		for (const Line& line : panel.lines)
+		{
+			RECT drawn = part(line.left, line.top, line.right, line.bottom);
+			drawn.right = std::max(drawn.right, drawn.left + 1);
+			drawn.bottom = std::max(drawn.bottom, drawn.top + 1);
+			strip.lines.push_back(drawn);
+		}
+		if (i + 2 < fitting.size())
+			strip.lines.push_back({ right - 1, area.top, right, area.bottom });
+		x = right;
+	}
+}
+
 } // namespace
 
-const Metrics& MetricsOf(Size size)
+const Metrics& MetricsOf(Size size, bool paper)
 {
-	return kMetrics[static_cast<int>(size)];
+	return (paper ? kPaperMetrics : kMetrics)[static_cast<int>(size)];
+}
+
+RECT InnerOf(const RECT& strip, const Metrics& metrics)
+{
+	RECT inner = strip;
+	InflateRect(&inner, -metrics.side, -metrics.holder);
+	return inner;
 }
 
 const BayArea* Scene::BayAt(POINT point) const
@@ -241,10 +353,10 @@ static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position p
 }
 
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen)
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen, bool paper)
 {
 	Scene scene;
-	const Metrics& metrics = MetricsOf(size);
+	const Metrics& metrics = MetricsOf(size, paper);
 	const int width = area.right - area.left;
 	const int height = area.bottom - area.top;
 	if (width <= 0 || height <= 0)
@@ -349,9 +461,14 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				const Flight* const flight = desk.Find(id);
 				if (!strip.info && flight != nullptr)
 				{
-					RECT inner = placed.area;
-					InflateRect(&inner, -metrics.holder, -metrics.holder);
-					placed.boxes = BoxesIn(inner, CellsOf(desk.RoleIn(position, strip.bay), desk.KindOf(position, *flight)), metrics, desk.MarksOf(id).note.size(), !desk.MarksOf(id).service.empty());
+					const RECT inner = InnerOf(placed.area, metrics);
+					const Position role = desk.RoleIn(position, strip.bay);
+					const Kind kind = desk.KindOf(position, *flight);
+					const Marks& marks = desk.MarksOf(id);
+					if (paper && metrics.twoLines)
+						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size());
+					else
+						placed.boxes = BoxesIn(inner, CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty());
 				}
 				entry.strips.push_back(placed);
 			};

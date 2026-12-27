@@ -23,7 +23,8 @@ enum class Size { Small, Medium, Large };
 struct Metrics
 {
 	int strip;		// height with its holder
-	int holder;		// the coloured edge
+	int holder;		// the coloured edge above and below
+	int side;		// and on the left and right
 	int gap;
 	int header;		// of a bay
 	int group;		// a designator strip
@@ -33,12 +34,17 @@ struct Metrics
 	int callsign, text, tiny;	// heights of the fonts
 };
 
-const Metrics& MetricsOf(Size size);
+// A strip of paper is as high as the lines that are printed on it need.
+const Metrics& MetricsOf(Size size, bool paper = false);
+
+// What the holder leaves free of a strip.
+RECT InnerOf(const RECT& strip, const Metrics& metrics);
 
 struct BoxArea
 {
 	BoxId id;
 	RECT area;
+	Place place = Place::Usual;
 };
 
 struct StripArea
@@ -46,6 +52,7 @@ struct StripArea
 	std::string id;
 	RECT area;
 	std::vector<BoxArea> boxes;	// none on an information strip
+	std::vector<RECT> lines;	// printed on paper
 };
 
 struct GroupArea
@@ -85,7 +92,7 @@ bool IsMerged(Position position, int width, Size size, int columns);
 // With no number of columns there are as many as the area has room for. A number is kept
 // whatever the area is like, up to what the board can be divided into.
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int columns = 0);
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int columns = 0, bool paper = false);
 
 // Divides a height. Everybody gets what they need if that is possible, and the shares are by
 // weight as far as it leaves a choice.

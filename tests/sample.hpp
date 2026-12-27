@@ -52,6 +52,8 @@ inline Flight Out(const char* callsign, const char* type, char wake, const char*
 	flight.squawking = ground == GroundState::None ? "2000" : squawk;
 	flight.departureTime = time;
 	flight.cruise = cruise;
+	flight.trueAirspeed = cruise > 0 ? 250 + cruise / 200 : 0;
+	flight.enroute = cruise > 0 ? 20 + cruise / 400 : 0;
 	flight.ground = ground;
 	flight.clearance = clearance;
 	flight.cleared = clearance ? 5000 : 0;
@@ -80,6 +82,8 @@ inline Flight In(const char* callsign, const char* type, char wake, const char* 
 	flight.altitude = altitude;
 	flight.cleared = cleared;
 	flight.cruise = 36000;
+	flight.trueAirspeed = 440;
+	flight.enroute = 85;
 	flight.fromOrigin = 500.0;
 	flight.toDestination = distance;
 	flight.groundSpeed = distance < 12 ? 160 : 230;
@@ -122,6 +126,7 @@ inline void Fill(Desk& desk)
 		In("SAS4603", "A20N", 'M', "ESSA", "ROSUN1M", "", "2716", 88.0, 24000, 0, Control::Notified),
 		In("EZY17JB", "A320", 'M', "EGAA", "", "7", "4622", 0.6, 250, 0, Control::NotConcerned),
 	};
+	flights[9].route = "MONTY1R MONTY UN862 MEDOG";
 	flights[14].verticalSpeed = -700;
 	flights[14].control = Control::OfferedByMe;
 	flights[14].nextController = "EGCC_TWR";
@@ -233,6 +238,8 @@ inline Flight Through(const char* callsign, const char* type, char wake, const c
 	flight.altitude = altitude;
 	flight.cleared = cleared;
 	flight.cruise = 37000;
+	flight.trueAirspeed = 450;
+	flight.enroute = 95;
 	flight.entryFix = entry;
 	flight.entryLevel = entryLevel;
 	flight.entryMinutes = in;
