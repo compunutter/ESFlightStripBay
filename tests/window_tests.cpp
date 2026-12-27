@@ -60,6 +60,7 @@ struct Host : BayHost
 	RECT RadarArea() override { return radar; }
 	std::string Selected() override { return selected; }
 	void Select(const std::string& callsign) override { selected = callsign; }
+	std::string RadioCallsign(const std::string& callsign) override { return callsign.compare(0, 3, "EZY") == 0 ? "EASY " + callsign.substr(3) : std::string(); }
 	std::vector<OnlineController> Controllers() override { return online; }
 	void Pass(const std::string& callsign, const std::string& controller) override { passed = callsign + ">" + controller; }
 	std::string AirportChoice() override { return airports; }
@@ -245,6 +246,27 @@ void TestMouse()
 	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
 	s.Click(s.Box("LOG5WF", BoxId::Callsign));
 	CHECK(!s.window->Popup().IsOpen() && s.host.selected == "LOG5WF");
+}
+
+void TestRadioCallsign()
+{
+	Stage s(Position::Ground);
+	const auto spoken = [&] { return s.window->Layout().spoken; };
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
+	CHECK(spoken() == "EASY 73KM");
+	Picture(s.window->Window(), "radio-callsign.png");
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Next));
+	CHECK(spoken().empty());
+	s.Mouse(WM_MOUSEMOVE, s.Box("RYR6EK", BoxId::Callsign));
+	CHECK(spoken().empty());
+
+	// It goes when the mouse leaves and does not cover what a click opens.
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
+	s.Mouse(WM_MOUSELEAVE, { 0, 0 });
+	CHECK(spoken().empty());
+	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Callsign));
+	s.Menu(s.Box("EZY73KM", BoxId::Callsign));
+	CHECK(s.window->Popup().IsOpen() && spoken().empty());
 }
 
 void TestValues()
@@ -738,6 +760,7 @@ int main(int argc, char** argv)
 	if (argc > 1)
 		g_Folder = argv[1];
 	TestMouse();
+	TestRadioCallsign();
 	TestValues();
 	TestHandoff();
 	TestService();

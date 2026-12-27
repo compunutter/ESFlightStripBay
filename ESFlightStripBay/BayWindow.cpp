@@ -620,6 +620,7 @@ void BayWindow::Hover(POINT point)
 		return;
 	m_View.hover = id;
 	m_View.hoverBox = box;
+	m_View.spoken = box == BoxId::Callsign ? m_Host.RadioCallsign(id) : std::string();
 	Redraw();
 }
 
@@ -651,6 +652,7 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 {
 	Abort();
 	m_Picker.Close();
+	m_View.spoken.clear();
 	const View& view = Layout();
 	m_Source = source;
 	m_Menu = menu;
@@ -1666,10 +1668,12 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		}
 		return 0;
 	case WM_MOUSELEAVE:
+	case WM_POINTERLEAVE:
 		if (m_Mode == Mode::None)
 		{
 			m_View.hover.clear();
 			m_View.hoverBox = BoxId::None;
+			m_View.spoken.clear();
 			Redraw();
 		}
 		return 0;

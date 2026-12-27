@@ -98,6 +98,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Airlines.cpp" />
     <ClCompile Include="BayWindow.cpp" />
     <ClCompile Include="Bays.cpp" />
     <ClCompile Include="Boxes.cpp" />
@@ -113,6 +114,7 @@
     <ClCompile Include="Scene.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Airlines.hpp" />
     <ClInclude Include="BayWindow.hpp" />
     <ClInclude Include="Bays.hpp" />
     <ClInclude Include="Boxes.hpp" />

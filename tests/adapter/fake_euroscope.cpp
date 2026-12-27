@@ -639,6 +639,28 @@ void TestCommands()
 	CHECK(Say(".strips off") && !IsWindowVisible(window));
 	CHECK(Say(".strips") && IsWindowVisible(window));
 
+	// Radio callsigns from a file that is chosen by hand, which is kept without the colon of its path.
+	char folder[MAX_PATH] = "";
+	GetTempPathA(MAX_PATH, folder);
+	const std::string file = std::string(folder) + "strips-test-airlines.txt";
+	if (std::FILE* const airlines = std::fopen(file.c_str(), "w"))
+	{
+		std::fputs("BAW\tBRITISH AIRWAYS\tSPEEDBIRD\tUNITED KINGDOM\n", airlines);
+		std::fclose(airlines);
+	}
+	CHECK(Say((".strips airlines " + file).c_str()) && Told("of 1 airlines from " + file));
+	CHECK(!g_World.settings["Airlines"].empty() && g_World.settings["Airlines"].find(':') == std::string::npos);
+	CHECK(Say(".strips airlines C:\\nowhere.txt") && Told("There are no airlines in"));
+	const ESFlightStripBay::StripArea* const strip = In(window)->Layout().scene.Find("BAW1387");
+	CHECK(strip != nullptr);
+	for (const ESFlightStripBay::BoxArea& box : strip == nullptr ? std::vector<ESFlightStripBay::BoxArea>() : strip->boxes)
+		if (box.id == ESFlightStripBay::BoxId::Callsign)
+			SendMessageA(window, WM_MOUSEMOVE, 0, MAKELPARAM(box.area.left + 5, box.area.top + 5));
+	CHECK(In(window)->Layout().spoken == "SPEEDBIRD 1387");
+	Picture(window, "plugin-radio-callsign.png");
+	SendMessageA(window, WM_MOUSELEAVE, 0, 0);
+	DeleteFileA(file.c_str());
+
 	// The next step of the selected aircraft, all the way to the climb.
 	g_World.asel = "VIR75B";
 	Say(".strip");

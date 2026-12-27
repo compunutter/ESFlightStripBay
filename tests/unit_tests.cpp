@@ -1,5 +1,6 @@
 // Tests of the strips, their boxes and the layout, without EuroScope.
 
+#include "../ESFlightStripBay/Airlines.hpp"
 #include "../ESFlightStripBay/Boxes.hpp"
 #include "../ESFlightStripBay/Codes.hpp"
 #include "../ESFlightStripBay/Commands.hpp"
@@ -12,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1564,6 +1566,7 @@ void TestCommands()
 	CHECK(is(".strips outside", What::Outside) && is(".strips 2 outside", What::Outside, 0, 2) && is(".strips outside now", What::Unknown));
 	CHECK(is(".strips opacity 80", What::Opacity, 80) && is(".strips opacity", What::Unknown) && is(".strips opacity lots", What::Unknown));
 	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
+	CHECK(is(".strips airlines \"C:\\My Files\\ICAO_Airlines.txt\"", What::Airlines) && command.text == "C:\\My Files\\ICAO_Airlines.txt" && is(".strips airlines", What::Airlines) && command.text.empty());
 	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
 	CHECK(is(".strip", What::StripNext) && is(".strip next", What::StripNext) && is(".strip taxi", What::StripAction, static_cast<int>(Action::Taxi)));
 	CHECK(is(".strip note", What::StripNote) && command.text.empty() && is(".strip NOTE Left turn", What::StripNote) && command.text == "Left turn");
@@ -1612,6 +1615,28 @@ void TestSettings()
 	}
 }
 
+void TestAirlines()
+{
+	std::istringstream file("; code\tname\tcallsign\tcountry\r\nBAW\tBRITISH AIRWAYS\tSPEEDBIRD\tUNITED KINGDOM\r\n"
+		"EXS\tJET2.COM\tCHANNEX\r\nXXX\tNO CALLSIGN\t\tNOWHERE\r\nBAD\r\n\r\nGAB\tGABON\tGABON\tGABON\r\n");
+	Airlines airlines;
+	CHECK(airlines.RadioCallsign("BAW12A").empty());
+	airlines.Read(file);
+	CHECK(airlines.Count() == 3);
+	CHECK(airlines.RadioCallsign("BAW12A") == "SPEEDBIRD 12A" && airlines.RadioCallsign("EXS41G") == "CHANNEX 41G");
+	CHECK(airlines.RadioCallsign("GABCD").empty() && airlines.RadioCallsign("XXX1").empty() && airlines.RadioCallsign("ZZZ1").empty());
+	CHECK(airlines.RadioCallsign("BAW").empty() && airlines.RadioCallsign("").empty() && airlines.RadioCallsign("N123AB").empty());
+	CHECK(!airlines.Load("no such file.txt") && airlines.Count() == 3);
+
+	// As the profiles of the UK controller pack have it, and with a full path.
+	std::istringstream relative("Settings\talias\t\\a.txt\r\nSettings\tairlines\t\\..\\Data\\Datafiles\\ICAO_Airlines.txt\r\n");
+	CHECK(AirlinesInProfile(relative, "C:\\UK\\Essex") == "C:\\UK\\Data\\Datafiles\\ICAO_Airlines.txt");
+	std::istringstream full("Settings\tairlines\tD:\\ES\\ICAO_Airlines.txt\r\n");
+	CHECK(AirlinesInProfile(full, "C:\\UK\\Essex") == "D:\\ES\\ICAO_Airlines.txt");
+	std::istringstream none("Settings\tairports\t\\a.txt\r\n");
+	CHECK(AirlinesInProfile(none, "C:\\UK").empty());
+}
+
 } // namespace
 
 int main()
@@ -1642,6 +1667,7 @@ int main()
 	TestAnswers();
 	TestCodes();
 	TestCommands();
+	TestAirlines();
 	TestSettings();
 	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
 	return g_Failures == 0 ? 0 : 1;

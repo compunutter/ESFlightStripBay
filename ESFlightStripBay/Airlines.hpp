@@ -1,0 +1,35 @@
+#pragma once
+
+#include <filesystem>
+#include <istream>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ESFlightStripBay
+{
+
+// What airlines are called on the radio, from the file that EuroScope has them in.
+class Airlines
+{
+public:
+	// Lines of code, name and radio callsign, with tabs between them: "BAW	BRITISH AIRWAYS	SPEEDBIRD	UNITED KINGDOM".
+	void Read(std::istream& file);
+	bool Load(const std::filesystem::path& path);	// false when there are none in it, and then those from before are kept
+	std::size_t Count() const { return m_Spoken.size(); }
+
+	// "SPEEDBIRD 12A" for BAW12A. Nothing for a registration or an airline that is not in the file.
+	std::string RadioCallsign(const std::string& callsign) const;
+
+private:
+	std::map<std::string, std::string> m_Spoken;	// by the three letters
+};
+
+// The file that a EuroScope profile names, or nothing. Its paths begin with a backslash when they
+// are relative to the folder of the profile.
+std::filesystem::path AirlinesInProfile(std::istream& profile, const std::filesystem::path& folder);
+
+// Where the file could be, the best first. Plugins are not told which one EuroScope uses.
+std::vector<std::filesystem::path> AirlineFiles();
+
+} // namespace ESFlightStripBay

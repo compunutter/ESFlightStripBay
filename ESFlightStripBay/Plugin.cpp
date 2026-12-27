@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <iterator>
 
 using namespace ESFlightStripBay;
@@ -448,6 +449,61 @@ void CESFlightStripBayPlugin::Handoff(const std::string& callsign, const std::st
 		Check(plan.InitiateHandoff(controller.c_str()), callsign, "handoff");
 }
 
+// ---- radio callsigns ---------------------------------------------------------------------
+
+// A path has a colon in it, which EuroScope separates its own fields with, so it is saved as a bar.
+bool CESFlightStripBayPlugin::LoadAirlines()
+{
+	m_AirlinesLooked = true;
+	std::vector<std::filesystem::path> files;
+	std::string chosen = LoadValue("Airlines");
+	std::replace(chosen.begin(), chosen.end(), '|', ':');
+	if (!chosen.empty())
+		files.push_back(chosen);
+	else
+		files = AirlineFiles();
+	for (const std::filesystem::path& file : files)
+	{
+		if (!m_Airlines.Load(file))
+			continue;
+		try
+		{
+			m_AirlineFile = file.string();
+		}
+		catch (const std::exception&)
+		{
+			m_AirlineFile = "ICAO_Airlines.txt";	// a folder with letters that Windows can not show here
+		}
+		return true;
+	}
+	return false;
+}
+
+void CESFlightStripBayPlugin::ChooseAirlines(const std::string& file)
+{
+	Airlines airlines;
+	if (!file.empty() && !airlines.Load(file))
+	{
+		Tell("There are no airlines in " + file);
+		return;
+	}
+	std::string saved = file;
+	std::replace(saved.begin(), saved.end(), ':', '|');
+	SaveValue("Airlines", "File with radio callsigns", saved);
+	if (LoadAirlines())
+		Tell("Radio callsigns of " + std::to_string(m_Airlines.Count()) + " airlines from " + m_AirlineFile);
+	else
+		Tell("ICAO_Airlines.txt was not found. Type .strips airlines and its full path");
+}
+
+// The file is only read once somebody wants to know, when the other plugins are there too.
+std::string CESFlightStripBayPlugin::RadioCallsign(const std::string& callsign)
+{
+	if (!m_AirlinesLooked && !LoadAirlines())
+		Tell("Radio callsigns can not be shown, because ICAO_Airlines.txt was not found. Type .strips airlines and its full path");
+	return m_Airlines.RadioCallsign(callsign);
+}
+
 // ---- other controllers and the selected aircraft -----------------------------------------
 
 std::string CESFlightStripBayPlugin::Selected()
@@ -634,6 +690,9 @@ bool CESFlightStripBayPlugin::OnCompileCommand(const char* sCommandLine)
 		return true;
 	case Command::What::Airports:
 		ChooseAirports(command.text);
+		return true;
+	case Command::What::Airlines:
+		ChooseAirlines(command.text);
 		return true;
 	default:
 		break;

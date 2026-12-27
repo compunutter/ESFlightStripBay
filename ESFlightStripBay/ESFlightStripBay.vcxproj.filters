@@ -15,6 +15,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Airlines.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="BayWindow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -56,6 +59,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Airlines.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="BayWindow.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
