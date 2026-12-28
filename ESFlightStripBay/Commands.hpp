@@ -14,7 +14,7 @@ struct Command
 	enum class What
 	{
 		Unknown, Toggle, Show, Hide, New, Remove, List, Reset, Collapse,
-		Position, Automatic, Airports, Airlines, Aircraft, Size, Columns, Paper, Dock, Outside, Opacity, Top, Write,
+		Position, Automatic, Airports, Airlines, Aircraft, Size, Columns, Paper, Dock, Outside, Opacity, Top, Write, Update,
 		StripNext, StripAction, StripNote, StripService, StripCock, StripMenu, StripRecover, StripWrite, StripInfo
 	};
 

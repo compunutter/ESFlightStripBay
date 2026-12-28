@@ -112,6 +112,7 @@
     <ClCompile Include="Picker.cpp" />
     <ClCompile Include="Plugin.cpp" />
     <ClCompile Include="Scene.cpp" />
+    <ClCompile Include="Updates.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Airlines.hpp" />
@@ -128,6 +129,7 @@
     <ClInclude Include="Picker.hpp" />
     <ClInclude Include="Plugin.hpp" />
     <ClInclude Include="Scene.hpp" />
+    <ClInclude Include="Updates.hpp" />
     <ClInclude Include="sdk\EuroScopePlugIn.h" />
   </ItemGroup>
   <ItemGroup>

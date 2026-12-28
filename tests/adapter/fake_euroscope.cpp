@@ -501,7 +501,7 @@ void TestStart(HWND main, HWND view)
 	Tick();
 	CHECK(Windows().size() == 1);
 	const HWND window = Windows()[0];
-	CHECK(IsWindowVisible(window) && GetWindow(window, GW_OWNER) == main && g_World.settings.empty());
+	CHECK(IsWindowVisible(window) && GetWindow(window, GW_OWNER) == main && g_World.settings.size() == 1);
 	CHECK(In(window)->Settings().position == Sample::Position::Tower);
 	CHECK(Strip(window, "VIR75B") != nullptr && Strip(window, "RYR9ZT") != nullptr);
 	CHECK(Strip(window, "EZY1LP") == nullptr && Strip(window, "AFR12") == nullptr);
@@ -671,6 +671,9 @@ void TestCommands()
 			SendMessageA(window, WM_MOUSEMOVE, 0, MAKELPARAM(box.area.left + 5, box.area.top + 5));
 	CHECK(In(window)->Layout().tip == "SPEEDBIRD 1387");
 	Picture(window, "plugin-radio-callsign.png");
+
+	CHECK(Say(".strips update on") && Told("look for a new version when") && g_World.settings["Updates"].empty());
+	CHECK(Say(".strips update off") && Told("no longer look") && g_World.settings["Updates"] == "off");
 
 	// The types of aircraft are found beside the airlines.
 	const std::string beside = std::string(folder) + "ICAO_Aircraft.txt";
@@ -940,6 +943,7 @@ int Main(const char* library)
 	SetFocus(line);
 
 	Traffic();
+	g_World.settings["Updates"] = "off";	// the tests do without the internet
 	DWORD left[4][2] = {};
 	HMODULE plugin = NULL;
 	for (int round = 0; round < 4; ++round)

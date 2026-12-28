@@ -5,6 +5,7 @@
 #include "Commands.hpp"
 #include "Desk.hpp"
 #include "Painter.hpp"
+#include "Updates.hpp"
 
 #include "EuroScopePlugIn.h"
 
@@ -84,6 +85,8 @@ private:
 	ESFlightStripBay::Position Board();
 	void Run(const ESFlightStripBay::Command& command, ESFlightStripBay::BayWindow& window);
 	void RunOnStrip(const ESFlightStripBay::Command& command);
+	void RunUpdate(const std::string& text);
+	void TellUpdate();
 	void Tell(const std::string& message);
 	std::string LoadValue(const std::string& variable);
 	void SaveValue(const std::string& variable, const std::string& description, const std::string& value);
@@ -101,6 +104,8 @@ private:
 	ESFlightStripBay::AircraftTypes m_Aircraft;
 	std::string m_AircraftFile;
 	bool m_AircraftLooked = false;
+	ESFlightStripBay::UpdateCheck m_Update;
+	bool m_UpdateAsked = false;	// the user wants to know, whatever the answer is
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
 	RECT m_RadarArea = { 0, 0, 0, 0 };

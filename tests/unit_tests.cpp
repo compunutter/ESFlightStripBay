@@ -8,6 +8,7 @@
 #include "../ESFlightStripBay/Frame.hpp"
 #include "../ESFlightStripBay/Painter.hpp"
 #include "../ESFlightStripBay/Scene.hpp"
+#include "../ESFlightStripBay/Updates.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -1935,6 +1936,7 @@ void TestCommands()
 	CHECK(is(".strips airports egcc eggp", What::Airports) && command.text == "egcc eggp" && is(".strips airport", What::Airports) && command.text.empty());
 	CHECK(is(".strips airlines \"C:\\My Files\\ICAO_Airlines.txt\"", What::Airlines) && command.text == "C:\\My Files\\ICAO_Airlines.txt" && is(".strips airlines", What::Airlines) && command.text.empty());
 	CHECK(is(".strips aircraft D:\\a.txt", What::Aircraft) && command.text == "D:\\a.txt");
+	CHECK(is(".strips update", What::Update) && command.text.empty() && is(".strips update OFF", What::Update) && command.text == "off" && is(".strips update now", What::Unknown));
 	CHECK(is(".strips twr app", What::Unknown) && is(".strips 1234", What::Unknown) && is(".strips x", What::Unknown));
 	CHECK(is(".strip", What::StripNext) && is(".strip next", What::StripNext) && is(".strip taxi", What::StripAction, static_cast<int>(Action::Taxi)));
 	CHECK(is(".strip note", What::StripNote) && command.text.empty() && is(".strip NOTE Left turn", What::StripNote) && command.text == "Left turn");
@@ -2021,6 +2023,16 @@ void TestAircraftTypes()
 	CHECK(!types.Load("no such file.txt") && types.Count() == 3);
 }
 
+void TestUpdates()
+{
+	CHECK(UpdateCheck::VersionIn(L"https://github.com/compunutter/ESFlightStripBay/releases/tag/v1.10.2") == "1.10.2");
+	for (const wchar_t* const wrong : { L"", L"https://github.com/login", L"/releases/tag/v", L"/releases/tag/v1.4", L"/releases/tag/v1.4.0-beta", L"/releases/tag/v1.4.0/x", L"/releases/tag/v1.-4.0" })
+		CHECK(UpdateCheck::VersionIn(wrong).empty());
+	CHECK(UpdateCheck::IsNewer("1.10.0", "1.9.9") && UpdateCheck::IsNewer("2.0.0", "1.9.9") && UpdateCheck::IsNewer("1.4.1", "1.4.0"));
+	CHECK(!UpdateCheck::IsNewer("1.4.0", "1.4.0") && !UpdateCheck::IsNewer("1.3.9", "1.4.0") && !UpdateCheck::IsNewer("", "1.4.0"));
+	CHECK(!UpdateCheck::IsNewer(kVersion, kVersion) && UpdateCheck::IsNewer(kVersion, "1.3.0"));
+}
+
 } // namespace
 
 int main()
@@ -2060,6 +2072,7 @@ int main()
 	TestAirlines();
 	TestAircraftTypes();
 	TestSettings();
+	TestUpdates();
 	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
 	return g_Failures == 0 ? 0 : 1;
 }

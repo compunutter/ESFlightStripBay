@@ -258,6 +258,8 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strips collapse` | Collapse or open |
 | `.strips reset` | Back to the first place and size, if a window is lost |
 | `.strips new`, `.strips list` | Another window, and a list of them |
+| `.strips update` | Look for a [new version](#new-versions), and open its page in your browser if there is one |
+| `.strips update off` / `on` | Whether to look when EuroScope starts |
 | `.strips 2 ...` | Any of these for window 2 only, and `.strips 2 remove` |
 
 `.strip` acts on the aircraft selected in EuroScope, so it can be used in an alias:
@@ -290,6 +292,12 @@ For tags and lists there are four functions, **Strip - next step**, **Strip - me
 EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESFlightStripBay.dll`.
 
 Other SET → Plug-ins → Load, and select `ESFlightStripBay.dll`. The window is not part of a radar screen, so there are no display types to allow.
+
+### New versions
+
+When EuroScope starts, the plugin asks GitHub in the background which version is the latest, and says so in the `ESFlightStripBay` chat tab if there is a newer one. It downloads and replaces nothing by itself, and sends nothing about you or your EuroScope. If GitHub cannot be reached, it says nothing.
+
+`.strips update off` stops that. It is kept with the profile's plug-in settings.
 
 ## Build
 
