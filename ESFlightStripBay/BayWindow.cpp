@@ -1517,6 +1517,9 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	AddHeading(content, "OPACITY");
 	for (const int percent : { 100, 90, 80, 65 })
 		Add(content, std::to_string(percent) + "%", "opacity:" + std::to_string(percent), m_Settings.opacity == percent);
+	AddHeading(content, "CLEAR SCRATCHPAD");
+	Add(content, "ON T/O, VAC", "clearpad", m_Host.Strips().ClearsNotes());
+	content.choices.back().style = Choice::Style::Tick;
 	AddHeading(content, "");
 	Add(content, "AIRPORTS", "airports", !m_Host.AirportChoice().empty());
 	Add(content, "NEW WINDOW", "new");
@@ -1546,6 +1549,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetOpacity(number);
 		else if (what == "top")
 			SetTop(!m_Settings.top);
+		else if (what == "clearpad")
+			m_Host.ChooseClearsNotes(!m_Host.Strips().ClearsNotes());
 		else if (what == "new")
 			m_Host.NewWindow(*this);
 		else if (what == "remove")

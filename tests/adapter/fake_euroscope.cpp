@@ -713,6 +713,36 @@ void TestCommands()
 	Of(HandleOf("VIR75B"))->by.clear();
 	Say(".strip note");
 	CHECK(note().empty() && Of(HandleOf("VIR75B"))->pad.empty());
+
+	// Ticked in the menu, the scratch pad is empty after the take-off clearance, but not that of another plugin.
+	RECT tick;
+	const auto choose = [&]
+	{
+		for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
+			if (each.id == ESFlightStripBay::BarId::Menu)
+			{
+				const LPARAM point = MAKELPARAM((each.area.left + each.area.right) / 2, (each.area.top + each.area.bottom) / 2);
+				SendMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
+				SendMessageA(window, WM_LBUTTONUP, 0, point);
+				break;
+			}
+		CHECK(In(window)->Popup().Find("clearpad", tick));
+		SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((tick.left + tick.right) / 2, (tick.top + tick.bottom) / 2));
+	};
+	choose();
+	CHECK(g_World.settings["ClearNotes"] == "1");
+	Say(".strip note D1");
+	Say(".strip takeoff");
+	Tick();
+	CHECK(note().empty() && Of(HandleOf("VIR75B"))->pad.empty() && Get("VIR75B").ground == GroundState::Depart);
+	Of(HandleOf("VIR75B"))->pad = "/ASP=/";
+	Say(".strip note wait");
+	Say(".strip takeoff");
+	Tick();
+	CHECK(note().empty() && Of(HandleOf("VIR75B"))->pad == "/ASP=/");
+	Of(HandleOf("VIR75B"))->pad.clear();
+	Tick();
+
 	Say(".strip note left turn 160");
 	char item[16] = "";
 	int colour = 0;
@@ -934,6 +964,7 @@ int Main(const char* library)
 			Tick(3);
 			CHECK(Windows().size() == 2 && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large && g_World.saved == 0);
 			CHECK(In(Windows()[0])->Settings().position == Sample::Position::Tower);
+			CHECK(In(Windows()[0])->Layout().desk->ClearsNotes());
 
 			LARGE_INTEGER frequency, from, to;
 			for (int i = 0; i < 1500; ++i)

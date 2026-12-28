@@ -67,6 +67,7 @@ struct Host : BayHost
 	void Pass(const std::string& callsign, const std::string& controller) override { passed = callsign + ">" + controller; }
 	std::string AirportChoice() override { return airports; }
 	void ChooseAirports(const std::string& text) override { airports = text; }
+	void ChooseClearsNotes(bool clears) override { desk.SetClearsNotes(clears); }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
 	void NewWindow(BayWindow&) override { ++created; }
@@ -770,6 +771,19 @@ void TestTop()
 	DestroyWindow(dialog);
 }
 
+void TestClearScratchpad()
+{
+	Stage s(Position::Tower);
+	for (const bool on : { true, false })
+	{
+		s.Bar(BarId::Menu);
+		CHECK(s.Pick("clearpad") && s.host.desk.ClearsNotes() == on);
+		s.Bar(BarId::Menu);
+		Picture(s.window->Popup().Window(), on ? "menu-clear-on.png" : "menu-clear-off.png");
+		s.window->Popup().Close();
+	}
+}
+
 void TestScroll()
 {
 	Stage s(Position::Tower);
@@ -893,6 +907,7 @@ int main(int argc, char** argv)
 	TestInformation();
 	TestWindow();
 	TestTop();
+	TestClearScratchpad();
 	TestScroll();
 	TestEnd();
 	TestLeaks();

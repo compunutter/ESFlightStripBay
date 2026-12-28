@@ -177,6 +177,8 @@ These are only on your own board: the order, line-up and landing clearances, a r
 
 The note of a strip and the scratch pad of the aircraft are the same text: change one and the other follows. In the scratch pad a note has a full stop in front, such as `.slot 1236`, so that EuroScope does not take it for a direct or a heading, and a colon becomes a full stop. Text from the scratch pad is shown without its first `.` or `/`. Codes that EuroScope and other plugins pass through the scratch pad do not become notes, and one that another plugin keeps there is not written over. A note that can not be put there, for instance because somebody else tracks the aircraft, stays on your own board, and the chat tab says so. Clear notes that are only about the ground, such as a stand, before you hand off a departure.
 
+With **MENU → CLEAR SCRATCHPAD → ON T/O, VAC** ticked, the note and the scratch pad are cleared for you when you press **T/O** for a departure or **VAC** for an arrival, or drag its strip to *VACATED* or, on a combined board, *TAXI IN*. It is off until you tick it and counts for all windows. **STOP** does not bring the note back. Codes of other plugins, and notes on strips written by hand, stay.
+
 A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
 
 ## The window
@@ -195,6 +197,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **ALWAYS ON TOP** | A tick box. With it, the window stays above all others, including EuroScope's dialogs and other programs. Without it, a window within EuroScope is only above the radar and goes below EuroScope's own windows, and one that is **OUTSIDE** is like any other window |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
 | **OPACITY** | See the radar through it |
+| **CLEAR SCRATCHPAD** | A tick box, **ON T/O, VAC**, for [all windows](#what-is-shared-with-other-controllers) |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
 
 **BOTTOM**, below the radar:

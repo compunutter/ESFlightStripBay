@@ -1180,6 +1180,67 @@ void TestPad()
 	CHECK(!IsPadCode("") && !IsPadCode("/D1") && !IsPadCode("HOLD") && !IsPadCode("H1"));
 }
 
+// Only with the option, and only where this controller clears it for take-off or has it vacate.
+void TestClearNotes()
+{
+	for (const bool on : { false, true })
+	{
+		for (const Position position : { T, TG, E })
+		{
+			Table t;
+			t.desk.SetClearsNotes(on);
+			t.Add("OUT1", "EGCC", "EHAM").ground = GroundState::Taxi;
+			t.AddInbound("INB1", 5.0);
+			t.AddInbound("INB2", 6.0);
+			for (Flight& flight : t.flights)
+				flight.pad = ".D1";
+			t.Tick();
+			const auto note = [&](const char* callsign) { return t.desk.MarksOf(callsign).note; };
+			const auto cleared = [&](const std::string& callsign)
+			{
+				const auto& calls = t.euroscope.calls;
+				const bool sent = std::find(calls.begin(), calls.end(), callsign + " note ") != calls.end();
+				if (sent)
+					t.Of(callsign).pad.clear();
+				t.Tick();
+				return sent && note(callsign.c_str()).empty();
+			};
+			const auto kept = [&](const char* callsign) { return !cleared(callsign) && note(callsign) == "D1"; };
+
+			t.Do(position, "OUT1", Action::HoldingPoint);
+			t.Do(position, "OUT1", Action::LineUp);
+			CHECK(kept("OUT1"));
+			t.Do(position, "OUT1", Action::TakeOff);
+			CHECK(on ? cleared("OUT1") : kept("OUT1"));
+
+			t.Do(position, "INB1", Action::Land);
+			CHECK(kept("INB1"));
+			t.Do(position, "INB1", Action::Vacated);
+			CHECK(on ? cleared("INB1") : kept("INB1"));
+			t.desk.Move(position, "INB2", position == T ? BayId::Vacated : BayId::TaxiIn, std::string());
+			CHECK(on ? cleared("INB2") : kept("INB2"));
+		}
+	}
+
+	// Ground's own step comes later, when the note may be the stand.
+	Table t;
+	t.desk.SetClearsNotes(true);
+	Flight& flight = t.AddInbound("INB1", 5.0);
+	flight.pad = ".12";
+	t.Tick();
+	t.Do(G, "INB1", Action::TaxiIn);
+	CHECK(t.desk.MarksOf("INB1").note == "12");
+
+	// Nothing to clear, and a strip written by hand.
+	t.Add("OUT1", "EGCC", "EHAM").ground = GroundState::Taxi;
+	t.Tick();
+	t.Do(T, "OUT1", Action::TakeOff);
+	CHECK(std::find(t.euroscope.calls.begin(), t.euroscope.calls.end(), "OUT1 note ") == t.euroscope.calls.end());
+	t.desk.Write(T, "GBZNN BE76 circuits");
+	t.desk.Perform(T, "GBZNN", Action::TakeOff);
+	CHECK(t.desk.MarksOf("GBZNN").takeOff && t.desk.MarksOf("GBZNN").note == "CIRCUITS");
+}
+
 void TestWritten()
 {
 	Table t;
@@ -1958,6 +2019,7 @@ int main()
 	TestSector();
 	TestByHand();
 	TestPad();
+	TestClearNotes();
 	TestWritten();
 	TestInkAndMarkers();
 	TestSeveralAirports();

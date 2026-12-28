@@ -155,6 +155,11 @@ public:
 	void SetNote(const std::string& callsign, const std::string& note);
 	void SetQnh(const std::string& callsign, const std::string& qnh);
 
+	// Whether the note, and the scratch pad with it, goes when the aircraft is cleared for take-off
+	// here or has vacated.
+	void SetClearsNotes(bool clears) { m_ClearsNotes = clears; }
+	bool ClearsNotes() const { return m_ClearsNotes; }
+
 	// Also for aircraft that have no strip, as those in EuroScope's own lists may have none. Whoever
 	// knows that they are still there has to say so, or they are forgotten. False for an unknown service.
 	bool SetService(const std::string& callsign, const std::string& code);
@@ -212,6 +217,7 @@ private:
 	void Honour(Flight& flight);
 	void SetGround(Flight& flight, GroundState state);
 	void SetClearance(Flight& flight, bool cleared);
+	void NoteDone(const Flight& flight);
 	void TookOff(const Flight& flight, Marks& marks);
 
 	Controls& m_Controls;
@@ -228,6 +234,7 @@ private:
 	Clock m_Now;
 	int m_Transition = 6000;
 	bool m_Radar = true;
+	bool m_ClearsNotes = false;
 	int m_NextInfo = 1;
 };
 

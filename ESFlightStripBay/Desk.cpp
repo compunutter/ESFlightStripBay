@@ -1040,6 +1040,13 @@ void Desk::SetClearance(Flight& flight, bool cleared)
 	m_Controls.SetClearance(flight.callsign, cleared);
 }
 
+// A strip written by hand has no scratch pad, and its note says what the flight is.
+void Desk::NoteDone(const Flight& flight)
+{
+	if (m_ClearsNotes && !flight.manual && !MarksOf(flight.callsign).note.empty())
+		SetNote(flight.callsign, std::string());
+}
+
 void Desk::Perform(Position position, const std::string& callsign, Action action, const std::string& controller)
 {
 	const auto found = m_Flights.find(callsign);
@@ -1084,6 +1091,7 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 	case Action::TakeOff:
 		marks.takeOff = true;
 		put(BayId::Runway);
+		NoteDone(flight);
 		SetGround(flight, GroundState::Depart);
 		break;
 	case Action::CancelTakeOff:
@@ -1121,6 +1129,7 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 		if (marks.landedAt.empty())
 			marks.landedAt = m_Now.Text();
 		put(combined ? BayId::TaxiIn : BayId::Vacated);
+		NoteDone(flight);
 		SetGround(flight, GroundState::TaxiIn);
 		break;
 	case Action::ToRadar:
@@ -1206,6 +1215,8 @@ void Desk::Move(Position position, const std::string& id, BayId bay, const std::
 		break;
 	case BayId::TaxiIn:
 	case BayId::Vacated:
+		if (position != Position::Ground)	// where it had vacated before
+			NoteDone(flight);
 		SetGround(flight, GroundState::TaxiIn);
 		break;
 	default:
