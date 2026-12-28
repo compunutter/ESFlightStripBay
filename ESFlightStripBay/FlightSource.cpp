@@ -125,6 +125,11 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 
 } // namespace
 
+Flight ReadFlight(CPlugIn& euroscope, const CFlightPlan& plan)
+{
+	return Read(euroscope, plan, ControlOf(plan), euroscope.GetTransitionAltitude());
+}
+
 std::vector<Flight> CollectFlights(CPlugIn& euroscope, const Desk& desk)
 {
 	std::vector<Flight> flights;

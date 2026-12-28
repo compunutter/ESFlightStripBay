@@ -1223,6 +1223,28 @@ void TestWritten()
 	t.desk.Perform(A, "RRR55", Action::Remove);
 	t.Tick();
 	CHECK(t.Bay(A, "RRR55") == BayId::Hidden && !t.desk.Wants("RRR55", "EGPF", "EGLL", Control::NotConcerned));
+
+	// A departure still on the ground elsewhere is nothing to a tower, and on no board is it a circuit.
+	Flight& away = t.Add("CPA238", "EGLL", "VHHH");
+	const auto taken = [&] { std::string by; for (const Position each : { G, T, A, TG, TGA, E }) by += t.desk.Accepts(each, away) ? '1' : '0'; return by; };
+	CHECK(taken() == "001011");
+	t.desk.Bring(TGA, "CPA238");
+	t.desk.Bring(E, "CPA238");
+	t.Tick();
+	CHECK(t.Bay(TGA, "CPA238") == BayId::Transits && t.Bay(E, "CPA238") == BayId::AreaPending && t.Bay(T, "CPA238") == BayId::Hidden);
+	away.rules = 'V';
+	CHECK(taken() == "111111");
+	away.rules = 'I';
+	away.groundSpeed = 250;
+	away.fromOrigin = 10.0;
+	CHECK(taken() == "111111");		// on its way, perhaps diverting to here
+	away.groundSpeed = 0;
+	away.destination = "EGCC";
+	CHECK(taken() == "111111");
+
+	// Written by hand it is there all the same.
+	away.destination = "VHHH";
+	CHECK(t.desk.Write(T, "CPA238") && t.Bay(T, "CPA238") != BayId::Hidden);
 }
 
 void TestInkAndMarkers()

@@ -140,7 +140,7 @@ Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mou
 
 **+STRIP** writes a strip for an aircraft without a flight plan: `GABCD PA28 circuits`. **+INFO** adds an information strip, such as *RUNWAY BLOCKED* or *WORK IN PROGRESS*. Both can be moved like any other.
 
-**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab.
+**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab. On the boards of Ground and Tower, one of an IFR flight on the ground at another airport is only mentioned in the chat tab. **+STRIP** with its callsign adds it.
 
 ### Radio callsigns and aircraft types
 

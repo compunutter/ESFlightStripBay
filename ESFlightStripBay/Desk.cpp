@@ -581,8 +581,12 @@ void Desk::Place(Position position, const Flight& flight)
 		{
 			// Brought here by hand, so there has to be some place for it.
 			if (strip.bay == BayId::Hidden)
-				Put(position, strip, position == Position::Ground ? BayId::Pending : position == Position::Approach ? BayId::Transits
-					: position == Position::Area ? BayId::AreaPending : BayId::Circuit, std::string());
+			{
+				const bool transit = KindOf(position, flight) == Kind::Transit;
+				Put(position, strip, position == Position::Ground ? BayId::Pending
+					: position == Position::Approach || (transit && position == Position::TowerGroundApproach) ? BayId::Transits
+					: position == Position::Area || (transit && position == Position::All) ? BayId::AreaPending : BayId::Circuit, std::string());
+			}
 		}
 		else
 		{
@@ -1423,6 +1427,14 @@ void Desk::SetInfo(Position position, const std::string& id, const std::string& 
 		return;
 	strip->text = text;
 	strip->colour = colour;
+}
+
+// An IFR flight on the ground at another airport is nothing to Ground or Tower. Their only bay for
+// it is the one for circuits and VFR, where it would look like traffic of theirs.
+bool Desk::Accepts(Position position, const Flight& flight) const
+{
+	const bool local = position == Position::Ground || position == Position::Tower || position == Position::TowerGround;
+	return !local || m_Airports.empty() || flight.rules == 'V' || InTheAir(flight) || KindOf(position, flight) != Kind::Transit;
 }
 
 void Desk::Bring(Position position, const std::string& callsign)
