@@ -631,6 +631,11 @@ void CESFlightStripBayPlugin::OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFl
 	if (!FlightPlan.IsValid() || sTargetController == nullptr || sSenderController == nullptr || myself != sTargetController || myself == sSenderController)
 		return;
 	const std::string callsign = FlightPlan.GetCallsign();
+	if (!m_Desk.Accepts(Board(), ReadFlight(*this, FlightPlan)))
+	{
+		Tell(std::string(sSenderController) + " passed the strip of " + callsign + ", which is on the ground at another airport. It was not added. +STRIP and its callsign adds it");
+		return;
+	}
 	m_Desk.Bring(Board(), callsign);
 	Refresh();
 	Tell(std::string(sSenderController) + " passed the strip of " + callsign);

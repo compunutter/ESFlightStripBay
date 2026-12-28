@@ -16,6 +16,7 @@ namespace ESFlightStripBay
 
 // Copies what EuroScope knows about the aircraft that this controller could have strips for.
 std::vector<Flight> CollectFlights(EuroScopePlugIn::CPlugIn& euroscope, const Desk& desk);
+Flight ReadFlight(EuroScopePlugIn::CPlugIn& euroscope, const EuroScopePlugIn::CFlightPlan& plan);
 std::vector<ActiveRunway> CollectRunways(EuroScopePlugIn::CPlugIn& euroscope);
 
 } // namespace ESFlightStripBay

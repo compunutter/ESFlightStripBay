@@ -178,6 +178,9 @@ public:
 	std::string AddInfo(Position position, BayId bay, const std::string& text, InfoColour colour);
 	void SetInfo(Position position, const std::string& id, const std::string& text, InfoColour colour);
 	void Bring(Position position, const std::string& callsign);	// sent by another controller
+
+	// Whether a strip from another controller is of any use on this board.
+	bool Accepts(Position position, const Flight& flight) const;
 	bool Recover(Position position);
 
 private:

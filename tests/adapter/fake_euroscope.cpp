@@ -815,6 +815,11 @@ void TestCommands()
 	CHECK(Strip(window, "AFR12") != nullptr && Told("MAN_E_CTR passed the strip of AFR12"));
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGCC_TWR", "MAN_E_CTR");
 	CHECK(Strip(window, "EZY1LP") == nullptr);
+
+	// One for a departure that is taxiing at another airport.
+	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGGP_GND", "EGCC_TWR");
+	Tick();
+	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is on the ground at another airport"));
 }
 
 void TestHandoffs()
