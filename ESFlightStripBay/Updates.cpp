@@ -16,7 +16,7 @@
 namespace ESFlightStripBay
 {
 
-const char kVersion[] = "1.7.0";
+const char kVersion[] = "1.8.0";
 const wchar_t kReleases[] = L"https://github.com/compunutter/ESFlightStripBay/releases/latest";
 
 namespace
@@ -59,7 +59,7 @@ bool Numbers(const std::string& version, int (&numbers)[3])
 	if (version.empty() || version.find_first_not_of("0123456789.") != std::string::npos)
 		return false;
 	int length = 0;
-	return std::sscanf(version.c_str(), "%4d.%4d.%4d%n", &numbers[0], &numbers[1], &numbers[2], &length) == 3
+	return sscanf_s(version.c_str(), "%4d.%4d.%4d%n", &numbers[0], &numbers[1], &numbers[2], &length) == 3
 		&& length == static_cast<int>(version.size());
 }
 
