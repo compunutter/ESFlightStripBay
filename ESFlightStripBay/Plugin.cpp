@@ -3,6 +3,8 @@
 #include "Codes.hpp"
 #include "FlightSource.hpp"
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -97,7 +99,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		kName,
-		"1.7.0",
+		kVersion,
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Desk(*this)
@@ -145,6 +147,8 @@ void CESFlightStripBayPlugin::CreateWindows()
 	BayHost& host = *this;
 	for (const int each : numbers)
 		m_Windows.push_back(std::make_unique<BayWindow>(each, m_Owner, FromText(LoadValue(Variable(each))), host, m_Painter));
+	if (LoadValue("Updates") != "off")
+		m_Update.Start();
 }
 
 void CESFlightStripBayPlugin::NewWindow(BayWindow& beside)
@@ -299,6 +303,7 @@ void CESFlightStripBayPlugin::OnTimer(int Counter)
 		m_RunwaysChanged = true;	// a new sector file does not announce itself
 	FollowLogin();
 	Refresh();
+	TellUpdate();
 
 	const RECT area = m_Owner == NULL ? RECT() : RadarArea();
 	if (!EqualRect(&area, &m_Docked))
@@ -781,6 +786,9 @@ bool CESFlightStripBayPlugin::OnCompileCommand(const char* sCommandLine)
 	case Command::What::Aircraft:
 		ChooseAircraft(command.text);
 		return true;
+	case Command::What::Update:
+		RunUpdate(command.text);
+		return true;
 	default:
 		break;
 	}
@@ -895,6 +903,43 @@ void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
 void CESFlightStripBayPlugin::Tell(const std::string& message)
 {
 	DisplayUserMessage(kName, kName, message.c_str(), true, true, false, false, false);
+}
+
+// ---- new versions ------------------------------------------------------------------------
+
+void CESFlightStripBayPlugin::RunUpdate(const std::string& text)
+{
+	if (text.empty())
+	{
+		m_UpdateAsked = true;
+		m_Update.Start();
+		return;
+	}
+	const bool on = text == "on";
+	SaveValue("Updates", "Look for a new version of the strips", on ? "" : "off");
+	Tell(on ? "The strips look for a new version when EuroScope starts" : "The strips no longer look for a new version. To do it by hand: .strips update");
+}
+
+void CESFlightStripBayPlugin::TellUpdate()
+{
+	std::string version;
+	if (!m_Update.Finished(version))
+		return;
+	const bool asked = m_UpdateAsked;
+	m_UpdateAsked = false;
+	const std::string name = kName;
+	std::string page;
+	for (const wchar_t* c = kReleases; *c != 0; ++c)
+		page += static_cast<char>(*c);
+	if (UpdateCheck::IsNewer(version, kVersion))
+	{
+		Tell(name + " " + version + " is available. You have " + kVersion
+			+ (asked ? ". Its page opens in your browser: " : ". Type .strips update to open its page: ") + page);
+		if (asked)
+			ShellExecuteW(m_Owner, L"open", kReleases, NULL, NULL, SW_SHOWNORMAL);
+	}
+	else if (asked)
+		Tell(version.empty() ? "GitHub could not be reached to look for a new version" : name + " " + kVersion + " is the latest version");
 }
 
 // ---- settings ----------------------------------------------------------------------------
