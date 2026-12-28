@@ -60,6 +60,7 @@ public:
 	virtual void Pass(const std::string& callsign, const std::string& controller) = 0;	// the strip, not the aircraft
 	virtual std::string AirportChoice() = 0;	// empty when they follow the login
 	virtual void ChooseAirports(const std::string& airports) = 0;
+	virtual void ChooseClearsNotes(bool clears) = 0;	// see Desk::SetClearsNotes
 	virtual void StripsChanged() = 0;
 	virtual void SettingsChanged() = 0;
 	virtual void NewWindow(BayWindow& beside) = 0;

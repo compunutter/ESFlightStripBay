@@ -61,6 +61,7 @@ private:
 	void Pass(const std::string& callsign, const std::string& controller) override;
 	std::string AirportChoice() override { return m_Airports; }
 	void ChooseAirports(const std::string& airports) override;
+	void ChooseClearsNotes(bool clears) override;
 	void StripsChanged() override;
 	void SettingsChanged() override;
 	void NewWindow(ESFlightStripBay::BayWindow& beside) override;

@@ -103,6 +103,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	, m_Desk(*this)
 	, m_Airports(LoadValue("Airports"))
 {
+	m_Desk.SetClearsNotes(LoadValue("ClearNotes") == "1");
 	RegisterTagItemFunction("Strip - next step", kFunctionNext);
 	RegisterTagItemFunction("Strip - menu", kFunctionMenu);
 	RegisterTagItemFunction("Strip - note", kFunctionNote);
@@ -349,6 +350,12 @@ void CESFlightStripBayPlugin::ChooseAirports(const std::string& airports)
 	m_RunwaysChanged = true;
 	FollowLogin();
 	Refresh();
+}
+
+void CESFlightStripBayPlugin::ChooseClearsNotes(bool clears)
+{
+	m_Desk.SetClearsNotes(clears);
+	SaveValue("ClearNotes", "Clear the scratch pad on take-off and vacating", clears ? "1" : "0");
 }
 
 // ---- what the strips change --------------------------------------------------------------
