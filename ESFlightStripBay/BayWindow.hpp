@@ -41,6 +41,9 @@ struct OnlineController
 	std::string frequency;
 };
 
+// What the UK Controller Plugin has a window or a list for.
+enum class ReleaseStep { Request, Answer, Status, Cancel };
+
 class BayWindow;
 BayId InfoBay(Position position);		// where new information strips go
 
@@ -61,6 +64,8 @@ public:
 	virtual std::string AirportChoice() = 0;	// empty when they follow the login
 	virtual void ChooseAirports(const std::string& airports) = 0;
 	virtual void ChooseClearsNotes(bool clears) = 0;	// see Desk::SetClearsNotes
+	virtual void ChooseReleases(bool releases) = 0;		// see Desk::SetReleases
+	virtual void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
 	virtual void StripsChanged() = 0;
 	virtual void SettingsChanged() = 0;
 	virtual void NewWindow(BayWindow& beside) = 0;
@@ -107,6 +112,7 @@ public:
 	void OpenStripMenu(const std::string& id, POINT screen);
 	void AskForNote(const std::string& id, POINT screen);
 	void AskForService(const std::string& id, POINT screen);
+	void AskForRelease(const std::string& id, POINT screen);
 	void AskForStrip();
 
 	// All input comes together here, in client coordinates.

@@ -984,6 +984,7 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::Runway: AskForRunway(id, screen); break;
 	case BoxId::Note: AskForNote(id, screen); break;
 	case BoxId::Service: AskForService(id, screen); break;
+	case BoxId::Release: AskForRelease(id, screen); break;
 	case BoxId::Qnh:
 	{
 		// One click when it has been read back. Another one, to change it or take it away.
@@ -1271,6 +1272,27 @@ void BayWindow::AskForService(const std::string& id, POINT screen)
 	});
 }
 
+void BayWindow::AskForRelease(const std::string& id, POINT screen)
+{
+	const Strip* const strip = m_Host.Strips().FindStrip(m_Settings.position, id);
+	if (strip == nullptr)
+		return;
+	PickerContent content;
+	content.title = "RELEASE " + id;
+	content.columns = 1;
+	if (strip->bay == BayId::PendingDepartures)
+		Add(content, "Approve or reject", std::to_string(static_cast<int>(ReleaseStep::Answer)));
+	Add(content, "Request", std::to_string(static_cast<int>(ReleaseStep::Request)));
+	Add(content, "Status", std::to_string(static_cast<int>(ReleaseStep::Status)));
+	Add(content, "Cancel request", std::to_string(static_cast<int>(ReleaseStep::Cancel)));
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		RECT place = {};
+		GetWindowRect(m_Window, &place);
+		m_Host.OpenRelease(id, static_cast<ReleaseStep>(std::atoi(value.c_str())), place);
+	});
+}
+
 void BayWindow::AskForStrip()
 {
 	PickerContent content;
@@ -1403,6 +1425,8 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			Add(content, "FIS", "service");
 		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Qnh))
 			Add(content, "QNH", "qnh");
+		if (!m_Settings.paper && desk.HasReleaseBox(position, id))
+			Add(content, "Release", "release");
 		Add(content, "Pass strip to", "pass");
 		AddHeading(content, "STRIP");
 	}
@@ -1446,6 +1470,8 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			AskForNote(id, screen);
 		else if (value == "service")
 			AskForService(id, screen);
+		else if (value == "release")
+			AskForRelease(id, screen);
 		else if (value == "info")
 			AskForInfo(id, screen);
 		else if (value == "qnh")
@@ -1520,6 +1546,9 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	AddHeading(content, "CLEAR SCRATCHPAD");
 	Add(content, "ON T/O, VAC", "clearpad", m_Host.Strips().ClearsNotes());
 	content.choices.back().style = Choice::Style::Tick;
+	AddHeading(content, "DEPARTURE RELEASES");
+	Add(content, "REL BOX", "releases", m_Host.Strips().Releases());
+	content.choices.back().style = Choice::Style::Tick;
 	AddHeading(content, "");
 	Add(content, "AIRPORTS", "airports", !m_Host.AirportChoice().empty());
 	Add(content, "NEW WINDOW", "new");
@@ -1551,6 +1580,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetTop(!m_Settings.top);
 		else if (what == "clearpad")
 			m_Host.ChooseClearsNotes(!m_Host.Strips().ClearsNotes());
+		else if (what == "releases")
+			m_Host.ChooseReleases(!m_Host.Strips().Releases());
 		else if (what == "new")
 			m_Host.NewWindow(*this);
 		else if (what == "remove")

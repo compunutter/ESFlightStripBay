@@ -14,6 +14,7 @@ enum class BoxId
 	Callsign, Type, Squawk, Rules, Stand, Departure, Arrival, Origin, Destination, Route,
 	Runway, Sid, Star, Cleared, Level, Cruise, Heading, Speed, Sequence, Distance, State, StateTime,
 	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service, Qnh,
+	Release,				// instead of the heading, see Desk::HasReleaseBox
 	Airspeed, Enroute	// only on paper
 };
 

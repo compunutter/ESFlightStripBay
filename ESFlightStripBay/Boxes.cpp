@@ -395,6 +395,7 @@ bool IsEditable(BoxId box)
 	{
 	case BoxId::Service:
 	case BoxId::Qnh:
+	case BoxId::Release:
 	case BoxId::Squawk:
 	case BoxId::Runway:
 	case BoxId::Cleared:
@@ -549,6 +550,7 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 			text.tone = Tone::Caution;
 		return text;
 	}
+	case BoxId::Release: return Plain("REL");
 	case BoxId::Next:
 		if (desk.IsWaiting(position, flight.callsign))
 		{

@@ -1650,6 +1650,36 @@ void TestClearedTick()
 	CHECK(!box(T).tick && box(T).tone == Tone::Label);
 }
 
+// Where a departure has a box for its release, and that it takes nothing but the place of the heading.
+void TestRelease()
+{
+	Table t;
+	t.Add("DEP1", "EGCC", "EGPF").ground = GroundState::Taxi;
+	t.Add("CCT1", "EGCC", "EGCC").ground = GroundState::Taxi;
+	t.AddInbound("ARR1", 6.0);
+	t.Tick();
+	const auto shows = [&](Position position, const char* callsign, BoxId box, bool paper = false, int width = 1200)
+	{
+		const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, Size::Medium, {}, {}, 0, paper);
+		const StripArea* const strip = scene.Find(callsign);
+		return strip != nullptr && std::any_of(strip->boxes.begin(), strip->boxes.end(), [&](const BoxArea& each) { return each.id == box; });
+	};
+	CHECK(!shows(T, "DEP1", BoxId::Release) && shows(T, "DEP1", BoxId::Heading) && !t.desk.HasReleaseBox(T, "DEP1"));
+	t.desk.SetReleases(true);
+	for (const Position position : { T, A, TG, TGA, E })
+	{
+		CHECK(shows(position, "DEP1", BoxId::Release) && !shows(position, "DEP1", BoxId::Heading));
+		CHECK(!shows(position, "DEP1", BoxId::Release, true) && !shows(position, "ARR1", BoxId::Release) && !shows(position, "CCT1", BoxId::Release));
+	}
+	CHECK(!shows(G, "DEP1", BoxId::Release) && !shows(C, "DEP1", BoxId::Release));
+	CHECK(Fill(t.desk, T, *t.desk.Find("DEP1"), BoxId::Release).text == "REL" && IsEditable(BoxId::Release));
+
+	t.Do(T, "DEP1", Action::LineUp);
+	CHECK(t.Bay(T, "DEP1") == BayId::Runway && shows(T, "DEP1", BoxId::Release));
+	t.Do(T, "DEP1", Action::TakeOff);
+	CHECK(!shows(T, "DEP1", BoxId::Release) && shows(T, "DEP1", BoxId::Heading));
+}
+
 void TestShare()
 {
 	CHECK((Share(100, { 1, 1 }, { 10, 10 }) == std::vector<int>{ 50, 50 }));
@@ -2064,6 +2094,7 @@ int main()
 	TestService();
 	TestQnh();
 	TestClearedTick();
+	TestRelease();
 	TestScene();
 	TestPositions();
 	TestAnswers();

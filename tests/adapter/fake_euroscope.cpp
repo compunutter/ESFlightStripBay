@@ -67,6 +67,7 @@ struct World
 	std::map<std::string, std::string> settings;
 	std::vector<std::string> messages, log, functions, items;
 	std::vector<Sent> sent;
+	POINT point = {};					// where a function of another plugin was asked for
 	std::vector<std::string> popup;		// "DS Deconfliction 5", with a * when it is the current one
 	std::string asel;
 	std::string myself = "EGCC_TWR";
@@ -345,6 +346,11 @@ bool CSectorElement::IsElementActive(bool Departure, int Index)
 }
 
 CRadarScreen::CRadarScreen(void) : m_pRadarView(NULL), m_pPlugIn(NULL) {}
+void CRadarScreen::StartTagFunction(const char* sCallsign, const char*, int, const char*, const char* sFunctionPlugInName, int FunctionId, POINT Pt, RECT)
+{
+	g_World.log.push_back(std::string(sCallsign) + " function " + sFunctionPlugInName + " " + std::to_string(FunctionId) + " with " + g_World.asel);
+	g_World.point = Pt;
+}
 RECT CRadarScreen::GetRadarArea(void) { return { 0, 0, 1599, 920 }; }
 RECT CRadarScreen::GetToolbarArea(void) { return { 0, 0, 1599, 28 }; }
 RECT CRadarScreen::GetChatArea(void) { return { 0, 800, 1599, 920 }; }
@@ -825,6 +831,74 @@ void TestCommands()
 	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is on the ground at another airport"));
 }
 
+// The UK Controller Plugin opens its own windows for the releases, on the radar and not below the strips.
+void TestReleases()
+{
+	const HWND window = Windows()[0];
+	Say(".strips twr");
+	Tick();
+	RECT area;
+	const auto press = [&](const char* value)
+	{
+		CHECK(In(window)->Popup().Find(value, area));
+		SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	};
+	for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
+		if (each.id == ESFlightStripBay::BarId::Menu)
+		{
+			const LPARAM point = MAKELPARAM((each.area.left + each.area.right) / 2, (each.area.top + each.area.bottom) / 2);
+			SendMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
+			SendMessageA(window, WM_LBUTTONUP, 0, point);
+			break;
+		}
+	press("releases");
+	CHECK(g_World.settings["Releases"] == "1");
+	const auto ask = [&](const char* step)
+	{
+		CHECK(Click(window, "LOG5WF", BoxId::Release) && In(window)->Popup().IsOpen());
+		press(step);
+	};
+	ask("0");
+	CHECK(Told("which is not loaded"));
+
+	// Any library will do, as long as it has the name.
+	char folder[MAX_PATH] = "", system[MAX_PATH] = "";
+	GetTempPathA(MAX_PATH, folder);
+	GetSystemDirectoryA(system, MAX_PATH);
+	const std::string file = std::string(folder) + "UKControllerPluginCore.dll";
+	CHECK(CopyFileA((std::string(system) + "\\version.dll").c_str(), file.c_str(), FALSE));
+	const HMODULE library = LoadLibraryA(file.c_str());
+	CHECK(library != NULL);
+	ask("0");
+	CHECK(Told("Open a radar screen first"));
+	EuroScopePlugIn::CRadarScreen* const screen = g_Plugin->OnRadarScreenCreated("Standard ES radar screen", true, true, true, true);
+	screen->OnRefresh(NULL, EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS);
+	g_World.asel = "VIR75B";
+	ask("0");
+	CHECK(Last("LOG5WF function UK Controller Plugin 9012 with LOG5WF"));
+	const auto covered = [&]
+	{
+		RECT place;
+		GetWindowRect(window, &place);
+		MapWindowPoints(NULL, GetWindow(GetWindow(window, GW_OWNER), GW_CHILD), reinterpret_cast<POINT*>(&place), 2);
+		return PtInRect(&place, g_World.point) != FALSE;
+	};
+	CHECK(!covered());
+	for (const char* const dock : { ".strips left", ".strips right", ".strips bottom", ".strips float" })
+	{
+		Say(dock);
+		ask("2");
+		CHECK(Last("LOG5WF function UK Controller Plugin 9014 with LOG5WF") && !covered());
+	}
+	ask("3");
+	CHECK(Last("LOG5WF function UK Controller Plugin 9015 with LOG5WF"));
+	screen->OnAsrContentToBeClosed();
+	ask("0");
+	CHECK(Told("Open a radar screen first"));
+	FreeLibrary(library);
+	DeleteFileA(file.c_str());
+}
+
 void TestHandoffs()
 {
 	const HWND window = Windows()[0];
@@ -962,6 +1036,7 @@ int Main(const char* library)
 			TestLogin();
 			TestStates();
 			TestCommands();
+			TestReleases();
 			TestHandoffs();
 			TestOutside(main);
 			TestWindows();
@@ -973,7 +1048,7 @@ int Main(const char* library)
 			Tick(3);
 			CHECK(Windows().size() == 2 && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large && g_World.saved == 0);
 			CHECK(In(Windows()[0])->Settings().position == Sample::Position::Tower);
-			CHECK(In(Windows()[0])->Layout().desk->ClearsNotes());
+			CHECK(In(Windows()[0])->Layout().desk->ClearsNotes() && In(Windows()[0])->Layout().desk->Releases());
 
 			LARGE_INTEGER frequency, from, to;
 			for (int i = 0; i < 1500; ++i)

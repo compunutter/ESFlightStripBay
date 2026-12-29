@@ -27,6 +27,19 @@ const Metrics kPaperMetrics[] =
 	{ 74, 5, 1, 1, 28, 44, 430, 140, true, 23, 16, 15 },
 };
 
+// The release has the place of the heading, and is not among the first to go.
+std::vector<Cell> WithRelease(std::vector<Cell> cells)
+{
+	for (Cell& cell : cells)
+	{
+		if (cell.top != BoxId::Heading && cell.bottom != BoxId::Heading)
+			continue;
+		(cell.top == BoxId::Heading ? cell.top : cell.bottom) = BoxId::Release;
+		cell.rank = std::min(cell.rank, 2);
+	}
+	return cells;
+}
+
 const int kSqueeze = 82;	// percent that a form may be narrowed before a panel is left out
 
 std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool written)
@@ -473,7 +486,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 					if (paper && metrics.twoLines)
 						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh);
 					else
-						placed.boxes = BoxesIn(inner, CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
+						placed.boxes = BoxesIn(inner, !paper && desk.HasReleaseBox(position, id) ? WithRelease(CellsOf(role, kind)) : CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
 				}
 				entry.strips.push_back(placed);
 			};

@@ -150,6 +150,21 @@ Point at an aircraft type to see its manufacturer and model, from `ICAO_Aircraft
 
 EuroScope does not tell plugins which files it uses. The plugin takes the ones in the profile that EuroScope was started with, then looks in the sector file package around the loaded plugins, such as `Data\Datafiles`, and then in EuroScope's own `DataFiles`. `.strips airlines` says which file it found, and `.strips airlines C:\...\ICAO_Airlines.txt` chooses another. `.strips aircraft` does the same for the types.
 
+### Departure releases
+
+These go through the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-controller-plugin), so the other controller needs that one but not this one. Tick **MENU → DEPARTURE RELEASES → REL BOX**, which is off until you do and counts for all windows. Electronic strips of departures then have a **REL** box in place of the heading:
+
+| Board | Where |
+|---|---|
+| Tower and the combined boards | From taxiing out until **T/O** |
+| Approach | Under **PENDING DEPARTURES**, also with **Approve or reject** |
+
+![The box on Tower with its choices, and on Approach](docs/release.png)
+
+Click it and choose **Request**, **Status** or **Cancel request**. The windows and lists of the UK Controller Plugin open on the radar, beside the strips if there is room, so a radar screen has to be open. **Release** in the menu of the strip does the same where a strip is too narrow for the box, or **SMALL**. The heading is still in that menu.
+
+The UK Controller Plugin does not tell other plugins about releases, so the box can not show whether one has been requested or given. Its **Departure Release Status Indicator** in your departure list does. Paper strips have no such box.
+
 ### Flight Information Service
 
 The **FIS** box at the right-hand end of a strip says which service the aircraft is receiving: **BS** (Basic), **TS** (Traffic), **DS** (Deconfliction) or **PS** (Procedural). Click it to choose one. The strips of Approach and Area have it, and those of VFR and transit aircraft at Tower. Where a strip is too narrow for all of its boxes, it only appears once there is a service. **FIS** in the menu of the strip works at any width.
@@ -198,6 +213,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
 | **OPACITY** | See the radar through it |
 | **CLEAR SCRATCHPAD** | A tick box, **ON T/O, VAC**, for [all windows](#what-is-shared-with-other-controllers) |
+| **DEPARTURE RELEASES** | A tick box, **REL BOX**, for [all windows](#departure-releases) |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
 
 **BOTTOM**, below the radar:

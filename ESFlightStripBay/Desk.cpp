@@ -235,6 +235,25 @@ Position Desk::RoleFor(Position position, const std::string& id) const
 	return RoleIn(position, strip == nullptr ? BayId::Hidden : strip->bay);
 }
 
+// From taxiing until the take-off clearance, and on the boards for radar before they get it. Ground
+// can not ask for a release.
+bool Desk::HasReleaseBox(Position position, const std::string& callsign) const
+{
+	const Strip* const strip = FindStrip(position, callsign);
+	const Flight* const flight = Find(callsign);
+	if (!m_Releases || strip == nullptr || flight == nullptr || flight->manual || KindOf(position, *flight) != Kind::Departure)
+		return false;
+	switch (strip->bay)
+	{
+	case BayId::TaxiOut: return position != Position::Ground;
+	case BayId::TowerTaxi:
+	case BayId::Holding:
+	case BayId::PendingDepartures: return true;
+	case BayId::Runway: return !MarksOf(callsign).takeOff;
+	default: return false;
+	}
+}
+
 bool Desk::IsHome(const std::string& airport) const
 {
 	return !airport.empty() && std::any_of(m_Airports.begin(), m_Airports.end(),

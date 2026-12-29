@@ -30,7 +30,8 @@ public:
 		char sItemString[16], int* pColorCode, COLORREF* pRGB, double* pFontSize) override;
 	EuroScopePlugIn::CRadarScreen* OnRadarScreenCreated(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated) override;
 
-	void SetRadarArea(const RECT& area);	// within the radar view
+	void SetRadarArea(EuroScopePlugIn::CRadarScreen& screen, const RECT& area);	// within the radar view
+	void ScreenClosed(const EuroScopePlugIn::CRadarScreen& screen);
 
 private:
 	void OpenServiceMenu(const std::string& callsign, const RECT& area);
@@ -63,6 +64,8 @@ private:
 	std::string AirportChoice() override { return m_Airports; }
 	void ChooseAirports(const std::string& airports) override;
 	void ChooseClearsNotes(bool clears) override;
+	void ChooseReleases(bool releases) override;
+	void OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
 	void StripsChanged() override;
 	void SettingsChanged() override;
 	void NewWindow(ESFlightStripBay::BayWindow& beside) override;
@@ -108,6 +111,8 @@ private:
 	bool m_UpdateAsked = false;	// the user wants to know, whatever the answer is
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
+	EuroScopePlugIn::CRadarScreen* m_Screen = nullptr;	// that was drawn last
+	bool m_Releasing = false;	// a window of the UK Controller Plugin may be open
 	RECT m_RadarArea = { 0, 0, 0, 0 };
 	RECT m_Docked = { 0, 0, 0, 0 };		// where the windows were docked last
 	bool m_RunwaysChanged = true;

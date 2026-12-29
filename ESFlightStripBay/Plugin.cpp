@@ -25,6 +25,11 @@ enum TagItem { kItemNote = 1, kItemService, kItemServiceOrBlank };
 
 const char kNoService[] = "--";
 
+// From docs/TAG_FUNCTIONS.md of the UK Controller Plugin, in the order of ReleaseStep.
+const char kController[] = "UK Controller Plugin";
+const wchar_t kControllerLibrary[] = L"UKControllerPluginCore.dll";
+const int kReleaseFunctions[] = { 9012, 9013, 9014, 9015 };
+
 struct Search
 {
 	HWND window;
@@ -67,13 +72,17 @@ std::string Variable(int number)
 	return "Window" + std::to_string(number);
 }
 
-// Stays with every display only to learn which part of it is the radar.
+// Stays with every display to learn which part of it is the radar, and to reach other plugins.
 class CAreaScreen : public EuroScopePlugIn::CRadarScreen
 {
 public:
 	explicit CAreaScreen(CESFlightStripBayPlugin& plugin) : m_Plugin(plugin) {}
 
-	void OnAsrContentToBeClosed(void) override { delete this; }
+	void OnAsrContentToBeClosed(void) override
+	{
+		m_Plugin.ScreenClosed(*this);
+		delete this;
+	}
 
 	void OnRefresh(HDC hDC, int Phase) override
 	{
@@ -86,7 +95,7 @@ public:
 			area.top = toolbar.bottom;
 		if (chat.top > (area.top + area.bottom) / 2 && chat.top < area.bottom)
 			area.bottom = chat.top;
-		m_Plugin.SetRadarArea(area);
+		m_Plugin.SetRadarArea(*this, area);
 	}
 
 private:
@@ -106,6 +115,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 	, m_Airports(LoadValue("Airports"))
 {
 	m_Desk.SetClearsNotes(LoadValue("ClearNotes") == "1");
+	m_Desk.SetReleases(LoadValue("Releases") == "1");
 	RegisterTagItemFunction("Strip - next step", kFunctionNext);
 	RegisterTagItemFunction("Strip - menu", kFunctionMenu);
 	RegisterTagItemFunction("Strip - note", kFunctionNote);
@@ -210,9 +220,16 @@ EuroScopePlugIn::CRadarScreen* CESFlightStripBayPlugin::OnRadarScreenCreated(con
 	return new CAreaScreen(*this);
 }
 
-void CESFlightStripBayPlugin::SetRadarArea(const RECT& area)
+void CESFlightStripBayPlugin::SetRadarArea(EuroScopePlugIn::CRadarScreen& screen, const RECT& area)
 {
+	m_Screen = &screen;
 	m_RadarArea = area;
+}
+
+void CESFlightStripBayPlugin::ScreenClosed(const EuroScopePlugIn::CRadarScreen& screen)
+{
+	if (m_Screen == &screen)
+		m_Screen = nullptr;
 }
 
 // Where a window can be docked without covering the tool bar, the chat or the command line.
@@ -296,7 +313,8 @@ void CESFlightStripBayPlugin::Refresh()
 
 void CESFlightStripBayPlugin::OnTimer(int Counter)
 {
-	m_Removed.clear();
+	if (!m_Releasing)
+		m_Removed.clear();	// one of them may have opened it
 	if (m_Windows.empty())
 		CreateWindows();
 	if (Counter % 30 == 0)
@@ -361,6 +379,55 @@ void CESFlightStripBayPlugin::ChooseClearsNotes(bool clears)
 {
 	m_Desk.SetClearsNotes(clears);
 	SaveValue("ClearNotes", "Clear the scratch pad on take-off and vacating", clears ? "1" : "0");
+}
+
+void CESFlightStripBayPlugin::ChooseReleases(bool releases)
+{
+	m_Desk.SetReleases(releases);
+	SaveValue("Releases", "Departures have a box for their release", releases ? "1" : "0");
+	StripsChanged();
+}
+
+// The UK Controller Plugin does the rest, in windows and lists of its own as if its function had been
+// clicked in a tag. They come up on the radar, where the strips do not cover it.
+void CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window)
+{
+	if (m_Releasing)
+		return;
+	if (GetModuleHandleW(kControllerLibrary) == NULL)
+	{
+		Tell("Departure releases need the UK Controller Plugin, which is not loaded");
+		return;
+	}
+	if (m_Screen == nullptr)
+	{
+		Tell("Open a radar screen first. The UK Controller Plugin shows the releases there");
+		return;
+	}
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (!plan.IsValid())
+		return;
+	SetASELAircraft(plan);	// it works on the selected one
+
+	Search search = { NULL, 0 };
+	EnumChildWindows(m_Owner, &VisitView, reinterpret_cast<LPARAM>(&search));
+	RECT free = m_RadarArea, strips = window, common;
+	MapWindowPoints(NULL, search.window == NULL ? m_Owner : search.window, reinterpret_cast<POINT*>(&strips), 2);
+	if (IntersectRect(&common, &free, &strips))
+	{
+		const RECT whole = free;
+		const RECT beside[] = { { whole.left, whole.top, common.left, whole.bottom }, { common.right, whole.top, whole.right, whole.bottom },
+			{ whole.left, whole.top, whole.right, common.top }, { whole.left, common.bottom, whole.right, whole.bottom } };
+		const auto size = [](const RECT& area) { return (area.right - area.left) * (area.bottom - area.top); };
+		const RECT* const most = std::max_element(std::begin(beside), std::end(beside), [&](const RECT& left, const RECT& right) { return size(left) < size(right); });
+		if (size(*most) > 0)
+			free = *most;
+	}
+	const POINT at = { (free.left + free.right) / 2, (free.top + free.bottom) / 2 };
+	m_Releasing = true;
+	m_Screen->StartTagFunction(callsign.c_str(), NULL, EuroScopePlugIn::TAG_ITEM_TYPE_CALLSIGN, callsign.c_str(), kController,
+		kReleaseFunctions[static_cast<int>(step)], at, { at.x, at.y, at.x + 1, at.y + 1 });
+	m_Releasing = false;
 }
 
 // ---- what the strips change --------------------------------------------------------------

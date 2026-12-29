@@ -160,6 +160,12 @@ public:
 	void SetClearsNotes(bool clears) { m_ClearsNotes = clears; }
 	bool ClearsNotes() const { return m_ClearsNotes; }
 
+	// Whether a departure has a box for its release instead of the heading, which it does not need yet.
+	// The UK Controller Plugin does the releases and does not tell how they stand.
+	void SetReleases(bool releases) { m_Releases = releases; }
+	bool Releases() const { return m_Releases; }
+	bool HasReleaseBox(Position position, const std::string& callsign) const;
+
 	// Also for aircraft that have no strip, as those in EuroScope's own lists may have none. Whoever
 	// knows that they are still there has to say so, or they are forgotten. False for an unknown service.
 	bool SetService(const std::string& callsign, const std::string& code);
@@ -238,6 +244,7 @@ private:
 	int m_Transition = 6000;
 	bool m_Radar = true;
 	bool m_ClearsNotes = false;
+	bool m_Releases = false;
 	int m_NextInfo = 1;
 };
 

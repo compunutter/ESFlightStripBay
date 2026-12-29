@@ -50,7 +50,7 @@ struct Host : BayHost
 {
 	Recorder euroscope;
 	Desk desk{ euroscope };
-	std::string selected, passed, airports;
+	std::string selected, passed, airports, release;
 	std::vector<OnlineController> online = { { "MAN_E_CTR", "MTR", "134.430" }, { "MAN_W_CTR", "MWL", "128.050" }, { "EGCC_ATIS", "ATI", "128.180" } };
 	int saved = 0, created = 0, removed = 0;
 	RECT radar = { 0, 40, 1400, 860 };
@@ -68,6 +68,8 @@ struct Host : BayHost
 	std::string AirportChoice() override { return airports; }
 	void ChooseAirports(const std::string& text) override { airports = text; }
 	void ChooseClearsNotes(bool clears) override { desk.SetClearsNotes(clears); }
+	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
+	void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
 	void NewWindow(BayWindow&) override { ++created; }
@@ -784,6 +786,34 @@ void TestClearScratchpad()
 	}
 }
 
+void TestRelease()
+{
+	Stage s(Position::Tower);
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("releases") && s.host.desk.Releases());
+	Picture(s.window->Window(), "tower-release.png");
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-release.png");
+	s.window->Popup().Close();
+	RECT area;
+	s.Click(s.Box("EZY39PB", BoxId::Release));
+	Picture(s.window->Popup().Window(), "release.png");
+	CHECK(s.host.selected == "EZY39PB" && !s.window->Popup().Find("1", area));		// nobody asks Tower for one
+	CHECK(s.Pick("0") && s.host.release == "EZY39PB 0");
+	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
+	CHECK(s.Pick("release") && s.Pick("3") && s.host.release == "EZY39PB 3");
+	s.window->SetPaper(true);
+	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
+	CHECK(s.window->Popup().IsOpen() && !s.window->Popup().Find("release", area));
+	s.window->Popup().Close();
+
+	Stage radar(Position::Approach);
+	radar.host.desk.SetReleases(true);
+	Picture(radar.window->Window(), "approach-release.png");
+	radar.Click(radar.Box("EZY39PB", BoxId::Release));
+	CHECK(radar.Pick("1") && radar.host.release == "EZY39PB 1");
+}
+
 void TestScroll()
 {
 	Stage s(Position::Tower);
@@ -908,6 +938,7 @@ int main(int argc, char** argv)
 	TestWindow();
 	TestTop();
 	TestClearScratchpad();
+	TestRelease();
 	TestScroll();
 	TestEnd();
 	TestLeaks();

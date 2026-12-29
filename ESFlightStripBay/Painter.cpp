@@ -515,6 +515,14 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	else if (hovered)
 		ESFlightStripBay::Fill(dc, area, Mix(face, RGB(255, 255, 255), 55));
 
+	if (box.id == BoxId::Release)
+	{
+		// It has nothing to say, so it looks like something to press.
+		RECT edge = area;
+		InflateRect(&edge, -2, -2);
+		Outline(dc, edge, Mix(face, palette.text, 45), 1);
+	}
+
 	const bool usual = box.id == BoxId::Callsign || box.id == BoxId::Note || box.id == BoxId::Route || box.id == BoxId::Type;
 	const bool leading = box.place == Place::Usual ? usual : box.place == Place::Left;
 	area.left += leading ? 4 : 2;
