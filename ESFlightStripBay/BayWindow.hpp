@@ -19,7 +19,7 @@ struct WindowSettings
 	bool automatic = true;		// the position follows the login
 	Size size = Size::Medium;
 	int columns = 0;			// that the bays are always in, or 0 for as many as there is room for
-	bool paper = false;
+	Look look = Look::Digital;
 	Dock dock = Dock::Free;
 	bool shown = true;
 	bool collapsed = false;
@@ -89,6 +89,7 @@ public:
 	int Number() const { return m_Number; }
 	HWND Window() const { return m_Window; }
 	const WindowSettings& Settings() const { return m_Settings; }
+	Position Board() const { return BoardFor(m_Settings.position, m_Settings.look); }	// of the desk
 	Picker& Popup() { return m_Picker; }
 
 	void Redraw() const;
@@ -97,7 +98,7 @@ public:
 	void SetPosition(Position position, bool automatic);
 	void SetSize(Size size);
 	void SetColumns(int columns);
-	void SetPaper(bool paper);
+	void SetLook(Look look);
 	void SetDock(Dock dock);	// Apart is on the other screen, if there is one
 	void SetOutside();			// also Apart, but where it was or where it comes from
 	void SetCollapsed(bool collapsed);
@@ -114,6 +115,8 @@ public:
 	void AskForService(const std::string& id, POINT screen);
 	void AskForRelease(const std::string& id, POINT screen);
 	void AskForStrip();
+	void AskForPoint(const std::string& id, POINT screen);
+	void AskForAtis(const std::string& id, POINT screen);
 
 	// All input comes together here, in client coordinates.
 	void Down(POINT point, Source source, bool menu);
@@ -153,6 +156,12 @@ private:
 	void AskForController(const std::string& title, POINT screen, const Picker::Chosen& chosen, bool release);
 	void AskForInfo(const std::string& id, POINT screen);
 	void OpenWindowMenu(POINT screen);
+	void OpenFind(POINT screen);
+	void OpenBin(POINT screen);
+	void OpenAssign(POINT screen);
+	void OpenBrightness(POINT screen);
+	void PressTime(const std::string& id);
+	bool HasSelected();
 	void OpenBayMenu(BayId bay, POINT screen);
 	POINT ToScreen(POINT point) const;
 	POINT Middle() const;

@@ -285,12 +285,91 @@ void TestAircraftType()
 	CHECK(tip() == "EASY 73KM");
 	s.Mouse(WM_MOUSEMOVE, s.Box("RYR6EK", BoxId::Type));
 	CHECK(tip().empty());
-	s.window->SetPaper(true);
+	s.window->SetLook(Look::Paper);
 	s.Mouse(WM_MOUSEMOVE, s.Box("EZY73KM", BoxId::Type));
 	CHECK(tip() == "AIRBUS A320 Neo");
 	Picture(s.window->Window(), "aircraft-type-paper.png");
 	s.Mouse(WM_MOUSELEAVE, { 0, 0 });
 	CHECK(tip().empty());
+}
+
+// The look of Jersey, with the buttons that only it has.
+void TestJersey()
+{
+	Stage s(Position::Tower);
+	Sample::FillJersey(s.host.desk);
+	const auto at = [](const RECT& area) { return POINT{ (area.left + area.right) / 2, (area.top + area.bottom) / 2 }; };
+	const auto bay = [&](const char* id) { const Strip* const strip = s.host.desk.FindStrip(s.window->Board(), id); return strip == nullptr ? BayId::Hidden : strip->bay; };
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("look:2") && s.window->Settings().look == Look::Jersey && s.window->Board() == Position::JerseyTower && s.At() == Position::Tower);
+	Picture(s.window->Window(), "jersey.png");
+
+	// The title says what the box under the mouse is.
+	s.Mouse(WM_MOUSEMOVE, s.Box("NJU644N", BoxId::Atis));
+	Picture(s.window->Window(), "jersey-hover.png");
+	s.Click(s.Box("NJU644N", BoxId::Point));
+	CHECK(s.window->Popup().IsOpen());
+	s.Type("B1\r");
+	CHECK(s.host.desk.MarksOf("NJU644N").point == "B1");
+	s.Click(s.Box("NJU644N", BoxId::Atis));
+	CHECK(s.Pick("K") && s.host.desk.MarksOf("NJU644N").atis == "K");
+	s.Click(s.Box("NJU644N", BoxId::Release));
+	CHECK(s.Pick("0") && s.host.release == "NJU644N 0");
+
+	// ATD does nothing away from the runway.
+	s.Click(s.Box("EZY38DB", BoxId::Time));
+	CHECK(bay("EZY38DB") == BayId::TaxiOut);
+	s.Click(s.Box("NJU644N", BoxId::Next));
+	CHECK(s.host.desk.MarksOf("NJU644N").takeOff);
+	s.Click(s.Box("NJU644N", BoxId::Time));
+	CHECK(bay("NJU644N") == BayId::Airborne && s.host.desk.MarksOf("NJU644N").airborneAt == "1210");
+
+	// The bin, by dragging and with the selected strip, and back out of it.
+	RECT bin = {};
+	for (const BarItem& item : s.window->Layout().frame.items)
+		if (item.id == BarId::Bin)
+			bin = item.area;
+	s.Drag(s.Box("EZY38DB", BoxId::Callsign), at(bin));
+	CHECK(bay("EZY38DB") == BayId::Hidden);
+	s.host.selected = "BAW9TK";
+	s.Bar(BarId::Bin);
+	CHECK(bay("BAW9TK") == BayId::Hidden);
+	s.Bar(BarId::ShowBin);
+	CHECK(s.Pick("EZY38DB") && bay("EZY38DB") == BayId::TaxiOut && bay("BAW9TK") == BayId::Hidden);
+	s.Bar(BarId::Bin);		// nothing on this board is selected now
+	CHECK(s.host.desk.At(Position::JerseyTower).bin.size() == 1);
+
+	s.Bar(BarId::Find);
+	s.Type("ezy38\r");
+	CHECK(s.host.selected == "EZY38DB");
+	s.Bar(BarId::Edit);
+	CHECK(s.window->Popup().IsOpen() && s.window->Popup().Content().title.compare(0, 7, "EZY38DB") == 0);
+	Picture(s.window->Popup().Window(), "jersey-menu.png");
+	s.window->Popup().Close();
+	s.host.euroscope.calls.clear();
+	s.Bar(BarId::Force);
+	CHECK(s.host.euroscope.Last("EZY38DB assume"));
+
+	// The buttons in a title do not fold the bay, and the rest of it does.
+	const BayArea taxi = *s.window->Layout().scene.FindBay(BayId::TaxiOut);
+	s.Click(at(taxi.sort));
+	CHECK(s.window->Settings().folded.empty() && !s.window->Popup().IsOpen());
+	s.Click(at(taxi.plan));
+	CHECK(s.window->Settings().folded.empty() && s.Pick("strip"));
+	s.window->Popup().Close();
+	s.Click({ taxi.header.left + 5, taxi.header.top + 5 });
+	CHECK(s.window->Settings().folded.count(BayId::TaxiOut) == 1);
+
+	s.Bar(BarId::Write);
+	CHECK(s.window->Writing());
+	s.Bar(BarId::Brightness);
+	CHECK(s.Pick("80") && s.window->Settings().opacity == 80);
+	s.Bar(BarId::Assign);
+	Picture(s.window->Popup().Window(), "jersey-assign.png");
+	CHECK(s.Pick("2") && s.At() == Position::Approach && s.window->Board() == Position::JerseyZone);
+	Picture(s.window->Window(), "jersey-zone.png");
+	s.window->SetLook(Look::Digital);
+	CHECK(s.window->Board() == Position::Approach);
 }
 
 void TestValues()
@@ -387,7 +466,7 @@ void TestQnh()
 	CHECK(s.Pick("qnh") && s.Pick("") && qnh("EZY73KM").empty());
 
 	// The same on paper, and typed when there is no METAR yet.
-	s.window->SetPaper(true);
+	s.window->SetLook(Look::Paper);
 	s.Click(s.Box("EZY73KM", BoxId::Qnh));
 	CHECK(qnh("EZY73KM") == "998");
 	s.host.desk.SetPressure("EGCC", "");
@@ -696,7 +775,7 @@ void TestWindow()
 	Picture(s.window->Popup().Window(), "menu-window.png");
 	CHECK(s.Pick("size:2") && s.window->Settings().size == Size::Large);
 	s.Bar(BarId::Menu);
-	CHECK(s.Pick("paper") && s.window->Settings().paper);
+	CHECK(s.Pick("look:1") && s.window->Settings().look == Look::Paper);
 	s.Bar(BarId::Menu);
 	CHECK(s.Pick("airports"));
 	s.window->Popup().Close();
@@ -802,7 +881,7 @@ void TestRelease()
 	CHECK(s.Pick("0") && s.host.release == "EZY39PB 0");
 	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
 	CHECK(s.Pick("release") && s.Pick("3") && s.host.release == "EZY39PB 3");
-	s.window->SetPaper(true);
+	s.window->SetLook(Look::Paper);
 	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
 	CHECK(s.window->Popup().IsOpen() && !s.window->Popup().Find("release", area));
 	s.window->Popup().Close();
@@ -884,10 +963,10 @@ void TestLeaks()
 	};
 	time("arrange", [&] { s.window->Layout(); });
 	time("draw", [&] { Picture(s.window->Window(), nullptr); });
-	s.window->SetPaper(true);
+	s.window->SetLook(Look::Paper);
 	Picture(s.window->Window(), "paper.png");
 	time("draw on paper", [&] { Picture(s.window->Window(), nullptr); });
-	s.window->SetPaper(false);
+	s.window->SetLook(Look::Digital);
 	time("open and close a menu", [&] { s.window->OpenStripMenu("RYR9ZT", { 100, 100 }); s.window->Popup().Close(); });
 	const auto round = [&]
 	{
@@ -903,7 +982,7 @@ void TestLeaks()
 	CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= gdi + 2 && GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) <= user + 2);
 
 	// The paper is made once, and not for every strip or every time. The mouse goes over every box.
-	s.window->SetPaper(true);
+	s.window->SetLook(Look::Paper);
 	const auto over = [&]
 	{
 		for (int x = 5; x < 1000; x += 12)
@@ -928,6 +1007,7 @@ int main(int argc, char** argv)
 	TestMouse();
 	TestRadioCallsign();
 	TestAircraftType();
+	TestJersey();
 	TestValues();
 	TestHandoff();
 	TestService();

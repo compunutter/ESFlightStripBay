@@ -280,6 +280,64 @@ const std::vector<Panel> kPaperSector =
 	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
 };
 
+// The strip of Jersey, from the photograph of a departure: the time and who has it, then the callsign
+// with speed, rules, type and squawk around it, where it goes, a large box for the holding point, the
+// levels, the next controller above the release, and at the end what the pilot is told, with the
+// button. Those of arrivals and transits are worked out from it. The line below the button is the note.
+const std::vector<Line> kThirds = { { 0, 34, 100, 34 }, { 0, 67, 100, 67 } };
+
+const Panel kJerseyFlight = { 80, 2, 0, {
+	{ BoxId::Airspeed, 0, 0, 62, 30, Place::Centre },
+	{ BoxId::Rules, 62, 0, 100, 30, Place::Centre },
+	{ BoxId::Callsign, 0, 30, 100, 70, Place::Centre },
+	{ BoxId::Type, 0, 70, 56, 100, Place::Centre },
+	{ BoxId::Squawk, 56, 70, 100, 100, Place::Centre } },
+	{ { 0, 30, 100, 30 }, { 0, 70, 100, 70 }, { 62, 0, 62, 30 }, { 56, 70, 56, 100 } } };
+
+const Panel kJerseyEnd = { 98, 1, 0, {
+	{ BoxId::Atis, 0, 0, 20, 34, Place::Centre },
+	{ BoxId::Qnh, 20, 0, 59, 34, Place::Centre },
+	{ BoxId::Frequency, 0, 34, 59, 67, Place::Centre },
+	{ BoxId::Next, 59, 0, 100, 67, Place::Centre },
+	{ BoxId::Note, 0, 67, 100, 100, Place::Left } },
+	{ { 0, 34, 59, 34 }, { 0, 67, 100, 67 }, { 20, 0, 20, 34 }, { 59, 0, 59, 67 } } };
+
+Panel Three(int width, int stretch, int rank, BoxId top, BoxId middle, BoxId bottom)
+{
+	return { width, stretch, rank, { { top, 0, 0, 100, 34, Place::Centre }, { middle, 0, 34, 100, 67, Place::Centre }, { bottom, 0, 67, 100, 100, Place::Centre } }, kThirds };
+}
+
+Panel Two(int width, int stretch, int rank, BoxId top, BoxId bottom)
+{
+	return { width, stretch, rank, { { top, 0, 0, 100, 50, Place::Centre }, { bottom, 0, 50, 100, 100, Place::Centre } }, { { 0, 50, 100, 50 } } };
+}
+
+const Panel kJerseyPoint = { 40, 4, 4, { { BoxId::Point, 0, 0, 100, 100, Place::Centre } }, {} };
+
+const std::vector<Panel> kJerseyOut = { Three(36, 0, 3, BoxId::Time, BoxId::State, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Runway), kJerseyPoint,
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Heading, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Release), kJerseyEnd };
+
+const std::vector<Panel> kJerseyIn = { Three(36, 0, 3, BoxId::Time, BoxId::State, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Origin, BoxId::Star, BoxId::Runway), kJerseyPoint,
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Speed, BoxId::Distance), Two(38, 0, 5, BoxId::NextSector, BoxId::Arrival), kJerseyEnd };
+
+const std::vector<Panel> kJerseyThrough = { Three(36, 0, 3, BoxId::State, BoxId::Service, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Origin, BoxId::Destination, BoxId::Runway), kJerseyPoint,
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Heading), kJerseyEnd };
+
+const std::vector<Panel> kJerseyRadarOut = { Three(36, 0, 4, BoxId::Departure, BoxId::Service, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Runway), Two(38, 3, 3, BoxId::Heading, BoxId::Speed),
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Release), kJerseyEnd };
+
+const std::vector<Panel> kJerseyRadarIn = { Three(36, 0, 4, BoxId::Arrival, BoxId::Service, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Origin, BoxId::Star, BoxId::Runway), Two(38, 3, 3, BoxId::Heading, BoxId::Speed),
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Distance), kJerseyEnd };
+
+const std::vector<Panel> kJerseyRadarThrough = { Three(36, 0, 4, BoxId::EntryTime, BoxId::Service, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Origin, BoxId::Destination, BoxId::ExitFix), Two(38, 3, 3, BoxId::Heading, BoxId::Speed),
+	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::ExitTime), kJerseyEnd };
+
 std::string NextName(const Flight& flight)
 {
 	return flight.nextId.empty() ? flight.nextController.substr(0, flight.nextController.rfind('_')) : flight.nextId;
@@ -344,6 +402,61 @@ const std::vector<Panel>& FormOf(Position role, Kind kind)
 	return kind == Kind::Arrival ? kPaperIn : kPaperOut;
 }
 
+const std::vector<Panel>& JerseyFormOf(Position role, Kind kind)
+{
+	const bool radar = role == Position::Approach || role == Position::Area;
+	if (kind == Kind::Transit || role == Position::Area || (kind == Kind::Local && role != Position::Ground))
+		return radar ? kJerseyRadarThrough : kJerseyThrough;
+	if (kind == Kind::Arrival)
+		return radar ? kJerseyRadarIn : kJerseyIn;
+	return radar ? kJerseyRadarOut : kJerseyOut;
+}
+
+bool IsButton(BoxId box)
+{
+	return box == BoxId::Next || box == BoxId::Release || box == BoxId::Time;
+}
+
+const char* FieldName(BoxId box)
+{
+	switch (box)
+	{
+	case BoxId::Callsign: return "CALLSIGN";
+	case BoxId::Type: return "TYPE / WAKE";
+	case BoxId::Squawk: return "SSR";
+	case BoxId::Rules: return "FLIGHT RULES";
+	case BoxId::Airspeed: return "TAS";
+	case BoxId::Departure: return "ETD / ATD";
+	case BoxId::Arrival: return "ETA";
+	case BoxId::Origin: return "ADEP";
+	case BoxId::Destination: return "ADES";
+	case BoxId::Runway: return "RUNWAY";
+	case BoxId::Sid: return "SID";
+	case BoxId::Star: return "STAR";
+	case BoxId::Cleared: return "CLEARED LEVEL";
+	case BoxId::Level: return "LEVEL";
+	case BoxId::Cruise: return "RFL";
+	case BoxId::Heading: return "HEADING";
+	case BoxId::Speed: return "SPEED";
+	case BoxId::Distance: return "DISTANCE";
+	case BoxId::State: return "STATE";
+	case BoxId::EntryTime: return "ENTRY TIME";
+	case BoxId::ExitFix: return "EXIT POINT";
+	case BoxId::ExitTime: return "EXIT TIME";
+	case BoxId::NextSector: return "NEXT UNIT";
+	case BoxId::Note: return "REMARKS";
+	case BoxId::Service: return "SERVICE";
+	case BoxId::Qnh: return "QNH";
+	case BoxId::Release: return "RELEASE";
+	case BoxId::Time: return "TIME";
+	case BoxId::Unit: return "CJS";
+	case BoxId::Point: return "STAND / HOLD";
+	case BoxId::Atis: return "ATIS";
+	case BoxId::Frequency: return "FREQUENCY";
+	default: return "";
+	}
+}
+
 BoxId BoxIn(const Slot& slot, const std::vector<Cell>& cells)
 {
 	switch (slot.box)
@@ -403,6 +516,8 @@ bool IsEditable(BoxId box)
 	case BoxId::Speed:
 	case BoxId::Note:
 	case BoxId::NextSector:
+	case BoxId::Point:
+	case BoxId::Atis:
 		return true;
 	default:
 		return false;
@@ -597,6 +712,39 @@ BoxText FillPaper(const Desk& desk, Position position, const Flight& flight, Box
 		break;
 	}
 	return text;
+}
+
+BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, BoxId box)
+{
+	const Marks& marks = desk.MarksOf(flight.callsign);
+	const Kind kind = desk.KindOf(position, flight);
+	switch (box)
+	{
+	case BoxId::Type:
+	case BoxId::Star:
+	case BoxId::Rules: return Fill(desk, position, flight, box);
+	case BoxId::Time:
+	{
+		// It is a button until there is a time.
+		const bool back = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
+		const std::string& at = back ? marks.landedAt : marks.airborneAt;
+		return Toned(at.empty() ? back ? "ATA" : "ATD" : at, at.empty() ? Tone::Label : Tone::Plain);
+	}
+	case BoxId::Unit:
+	{
+		if (!flight.tracker.empty() && flight.control != Control::Mine && flight.control != Control::OfferedByMe)
+			return Plain(flight.tracker);
+		if (position == Position::JerseyZone)
+			return Plain("ZONE");
+		const Position role = desk.RoleFor(position, flight.callsign);
+		return Plain(position == Position::JerseyTower || role == Position::Tower ? "TWR" : role == Position::Ground ? "GMC" : role == Position::Approach ? "APP" : "CTL");
+	}
+	case BoxId::Point: return Plain(marks.point.empty() ? flight.stand : marks.point);
+	case BoxId::Atis: return Plain(marks.atis);
+	case BoxId::Frequency: return Plain(flight.nextFrequency);
+	case BoxId::Release: return Plain(desk.MayRelease(position, flight.callsign) ? "REL" : "");
+	default: return FillPaper(desk, position, flight, box);
+	}
 }
 
 } // namespace ESFlightStripBay

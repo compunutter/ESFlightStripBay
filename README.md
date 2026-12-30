@@ -16,6 +16,8 @@ The pictures here are drawn by the plugin with made-up traffic.
 
 The tabs **GND TWR APP AREA TWR+GND TWR+GND+APP ALL** change the board at any time. All of them are kept up to date, so nothing is lost by changing. The last three are for [top-down cover](#several-positions-together) and are never chosen for you. A narrow window leaves out the longest tabs, and **MENU** has them all. **MENU → AS LOGIN** goes back to following the login.
 
+These are the usual digital strips. There are two other looks, [paper](#paper) and [those of Jersey](#digital-as-at-jersey).
+
 ## The strips
 
 The colour is that of the holder on a real board, from CAP 493:
@@ -152,7 +154,7 @@ EuroScope does not tell plugins which files it uses. The plugin takes the ones i
 
 ### Departure releases
 
-These go through the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-controller-plugin), so the other controller needs that one but not this one. Tick **MENU → DEPARTURE RELEASES → REL BOX**, which is off until you do and counts for all windows. Electronic strips of departures then have a **REL** box in place of the heading:
+These go through the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-controller-plugin), so the other controller needs that one but not this one. Tick **MENU → DEPARTURE RELEASES → REL BOX**, which is off until you do and counts for all windows. Digital strips of departures then have a **REL** box in place of the heading:
 
 | Board | Where |
 |---|---|
@@ -203,7 +205,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **MENU → SMALL** | One line for each strip, to share the screen with the radar |
 | **MENU → MEDIUM** | Two lines |
 | **MENU → TOUCH** | Two large lines and an on-screen keyboard, for fingers and pens |
-| **MENU → PAPER** | Paper strips in plastic holders, laid out like those of Newquay Radar, instead of an electronic display. See [below](#paper) |
+| **MENU → LOOK** | **DIGITAL**, **DIGITAL JERSEY** with the bays and strips of the [system at Jersey](#digital-as-at-jersey), or **PAPER**, strips in plastic holders like those of [Newquay Radar](#paper). Each window can have its own |
 | **MENU → COLUMNS** | **AUTO** has as many columns as there is room for. **1** keeps a single column however wide the window is, with [fewer bays](#several-positions-together) on the combined boards, and **2**, **3** or **4** keep that many |
 | **LEFT**, **RIGHT**, **BOTTOM** | Dock it to an edge of the radar. Drag its inner edge to change the size |
 | **FLOATING** | Drag its top bar to move it, or an edge to change the size. It stays within EuroScope's window and above it |
@@ -223,6 +225,46 @@ A strip moves by itself when the aircraft's state changes: another controller se
 **TOUCH**, for a second screen, with a heading written on QTR27 by pen:
 
 ![Touch size](docs/touch.png)
+
+#### Digital as at Jersey
+
+**MENU → LOOK → DIGITAL JERSEY** copies photographs of the electronic strips at Jersey. **TWR** is the board of the tower controller:
+
+![Tower at Jersey](docs/jersey-tower.png)
+
+**APP** is that of the radar controller, *Jersey Zone*, with a bay for each side that traffic comes from and leaves by:
+
+![Jersey Zone](docs/jersey-zone.png)
+
+Departures are blue, arrivals yellow and overflights green. **GND**, **AREA** and the combined boards keep their own bays, in these colours. It works at any airport, but the bays are made for Jersey.
+
+| On the strip, from left to right | Meaning |
+|---|---|
+| **ATD**, **ATA** | Click it on the runway to note the time and move the strip on. The state, such as **LU**, and the position are below it |
+| Callsign | With filed airspeed and rules above it, and type and squawk below it |
+| Airport | With the SID or STAR and the runway |
+| Large box | The holding point, or else the stand. Click it to type one |
+| Levels | Still to climb or descend to, level now or heading, and filed level |
+| Next controller | With **REL** for a [departure release](#departure-releases), also without the tick in the menu, or else a time or distance |
+| Orange letter | The ATIS that the pilot has. Click it to choose |
+| **QNH**, frequency | As on the other strips, and the frequency of the next controller. The note is below them |
+| Grey button | The usual next step |
+
+| Elsewhere | Meaning |
+|---|---|
+| Title of a bay | Shows the name of the box under the mouse in yellow, and is blue while a strip is dragged from that bay |
+| Two arrows in the title | Sort the bay again, after sorting by hand |
+| **FPL** | A strip for an aircraft without a flight plan |
+| **Edit Strip**, **Forced Assume**, **BIN** | For the aircraft selected in EuroScope: its menu, start tracking it, and remove its strip. A strip can be dragged to **BIN** too |
+| **Show BIN** | Choose one that was removed, to bring it back |
+| **Find** | Select an aircraft by a part of its callsign |
+| **Assign CJS** | Choose the board |
+| **Draw** | The same as **WRITE** |
+| **Brightness** | The same as **OPACITY** |
+
+The photographs do not show how everything works, so parts of this are assumptions. Those are listed in [issue 15](https://github.com/compunutter/ESFlightStripBay/issues/15). Buttons for systems that EuroScope does not have, such as **AFTN** and **ATS**, are left out, and **INFO** and **MENU** are added.
+
+The order of the strips and handwriting on Tower and Approach are kept apart from those of the other two looks.
 
 #### Paper
 
@@ -266,7 +308,7 @@ The place, size and look of every window are kept with the profile's plug-in set
 | `.strips aircraft C:\...\ICAO_Aircraft.txt` | The same for the names of aircraft types |
 | `.strips small` / `medium` / `touch` | Size |
 | `.strips columns 1` / `2` / `3` / `4` / `auto` | Keep that many columns whatever the width, or as many as there is room for |
-| `.strips paper` / `electronic` | Look |
+| `.strips digital` / `jersey` / `paper` | Look. `electronic` is the same as `digital` |
 | `.strips left` / `right` / `bottom` / `float` / `outside` / `detach` | Where the first window is. `outside` is a window of its own, and `detach` puts that on a second screen |
 | `.strips opacity 80` | 30 to 100 |
 | `.strips top` | Always on top, or no longer |
@@ -301,7 +343,7 @@ For tags and lists there are four functions, **Strip - next step**, **Strip - me
 - The strip has the ground states of EuroScope. If you use another plugin that keeps its own, such as a departure list, it only follows those it also sets in EuroScope.
 - An aircraft gets its strip even when EuroScope has not correlated it, such as with its transponder off or on another code.
 - The times on an arrival are worked out from its distance and speed at that moment.
-- The strips are made to resemble the real ones from photographs and CAP 493. They are not a copy of EFPS, EXCDS or any other system.
+- The strips are made to resemble the real ones from photographs and CAP 493. They do not work exactly like EFPS, EXCDS, the system at Jersey or any other.
 
 ## Install
 

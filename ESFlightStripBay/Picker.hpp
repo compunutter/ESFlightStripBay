@@ -45,7 +45,7 @@ public:
 
 	// Next to a point on the screen. What has been chosen comes after the popup has gone, so
 	// it is fine to open the next one from there.
-	void Open(HWND owner, POINT at, Size size, bool paper, const PickerContent& content, const Chosen& chosen);
+	void Open(HWND owner, POINT at, Size size, Look look, const PickerContent& content, const Chosen& chosen);
 	void Close();
 	bool IsOpen() const { return m_Window != nullptr; }
 	HWND Window() const { return m_Window; }
@@ -78,7 +78,7 @@ private:
 	HWND m_Before = nullptr;	// had the keyboard
 	HHOOK m_Hook = nullptr;
 	Size m_Size = Size::Medium;
-	bool m_Paper = false;
+	Look m_Look = Look::Digital;
 	PickerContent m_Content;
 	Chosen m_Chosen;
 	std::string m_Text;

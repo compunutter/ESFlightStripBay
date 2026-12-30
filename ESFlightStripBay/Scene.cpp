@@ -27,6 +27,14 @@ const Metrics kPaperMetrics[] =
 	{ 74, 5, 1, 1, 28, 44, 430, 140, true, 23, 16, 15 },
 };
 
+// Those of Jersey have no holders.
+const Metrics kJerseyMetrics[] =
+{
+	{ 24, 1, 1, 1, 18, 20, 270, 88, false, 13, 11, 10 },
+	{ 48, 1, 1, 1, 21, 24, 320, 100, true, 14, 11, 10 },
+	{ 80, 1, 1, 2, 32, 38, 470, 150, true, 22, 16, 14 },
+};
+
 // The release has the place of the heading, and is not among the first to go.
 std::vector<Cell> WithRelease(std::vector<Cell> cells)
 {
@@ -120,7 +128,7 @@ std::vector<BoxArea> BoxesIn(const RECT& area, const std::vector<Cell>& cells, c
 }
 
 // The same for the printed form of a strip of paper.
-void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool oldQnh)
+void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form, const std::vector<Cell>& cells, const Metrics& metrics, std::size_t note, bool oldQnh, bool all)
 {
 	struct Fitting
 	{
@@ -131,9 +139,11 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 	for (const Panel& panel : form)
 	{
 		Fitting entry = { &panel, panel.width, panel.rank };
-		bool used = false;
+		bool used = all;
 		for (const Slot& slot : panel.slots)
 		{
+			if (all)
+				break;
 			const BoxId box = BoxIn(slot, cells);
 			const auto cell = std::find_if(cells.begin(), cells.end(), [&](const Cell& each) { return box != BoxId::None && (each.top == box || each.bottom == box); });
 			used = used || cell != cells.end();
@@ -198,7 +208,7 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 		};
 		for (const Slot& slot : panel.slots)
 		{
-			const BoxId box = BoxIn(slot, cells);
+			const BoxId box = all ? slot.box : BoxIn(slot, cells);
 			const RECT place = part(slot.left, slot.top, slot.right, slot.bottom);
 			if (box == BoxId::Enroute && place.right - place.left < 5 * metrics.text / 2)
 				continue;		// the least important of what shares its panel
@@ -212,7 +222,7 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 			drawn.bottom = std::max(drawn.bottom, drawn.top + 1);
 			strip.lines.push_back(drawn);
 		}
-		if (i + 2 < fitting.size())
+		if (i + (all ? 1 : 2) < fitting.size())
 			strip.lines.push_back({ right - 1, area.top, right, area.bottom });
 		x = right;
 	}
@@ -220,9 +230,9 @@ void FillForm(StripArea& strip, const RECT& area, const std::vector<Panel>& form
 
 } // namespace
 
-const Metrics& MetricsOf(Size size, bool paper)
+const Metrics& MetricsOf(Size size, Look look)
 {
-	return (paper ? kPaperMetrics : kMetrics)[static_cast<int>(size)];
+	return (look == Look::Paper ? kPaperMetrics : look == Look::Jersey ? kJerseyMetrics : kMetrics)[static_cast<int>(size)];
 }
 
 RECT InnerOf(const RECT& strip, const Metrics& metrics)
@@ -370,10 +380,12 @@ static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position p
 }
 
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen, bool paper)
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen, Look look)
 {
 	Scene scene;
-	const Metrics& metrics = MetricsOf(size, paper);
+	const Metrics& metrics = MetricsOf(size, look);
+	const bool jersey = look == Look::Jersey;
+	const int rail = jersey ? metrics.text * 3 / 4 : 0;
 	const int width = area.right - area.left;
 	const int height = area.bottom - area.top;
 	if (width <= 0 || height <= 0)
@@ -416,7 +428,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 		for (const int each : needs)
 			need += each;
 		for (std::size_t i = 0; i < bays.size(); ++i)
-			if (need > room && bays[i].bay->grouping == Grouping::Runway)
+			if (need > room && bays[i].bay->id == BayId::Runway)
 				weights[i] *= 10;
 
 		// The strips of a sector have the most on them.
@@ -444,6 +456,21 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 				scene.bays.push_back(entry);
 				continue;
 			}
+			if (jersey)
+			{
+				// The buttons are at the end of the title, and a narrow one has no room for the longer.
+				entry.rail = { left, entry.body.top, left + rail, entry.body.bottom };
+				const unsigned style = StyleOf(bay);
+				const int button = metrics.header - 4;
+				int end = right - metrics.header;
+				if ((style & kPlans) != 0 && right - left > 14 * metrics.header)
+				{
+					entry.plan = { end - 5 * button / 2, y - heights[i] + 2, end, y - heights[i] + 2 + button };
+					end = entry.plan.left - 4;
+				}
+				if ((style & kSorts) != 0 && right - left > 11 * metrics.header)
+					entry.sort = { end - button, y - heights[i] + 2, end, y - heights[i] + 2 + button };
+			}
 
 			const int inside = entry.body.bottom - entry.body.top - 2 * kMargin;
 			const auto wanted = scroll.find(bay.id);
@@ -453,7 +480,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			int along = kMargin - entry.scroll;
 			const auto next = [&](int tall)
 			{
-				RECT box = { left + kMargin, 0, right - kMargin, 0 };
+				RECT box = { left + (jersey ? rail + 1 : kMargin), 0, right - (jersey ? 1 : kMargin), 0 };
 				if (bay.fromBottom)
 				{
 					box.bottom = entry.body.bottom - along;
@@ -483,10 +510,12 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 					const Kind kind = desk.KindOf(position, *flight);
 					const Marks& marks = desk.MarksOf(id);
 					const bool oldQnh = desk.HasOldQnh(position, *flight);
-					if (paper && metrics.twoLines)
-						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh);
+					if (look == Look::Paper && metrics.twoLines)
+						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh, false);
+					else if (jersey && metrics.twoLines)
+						FillForm(placed, inner, JerseyFormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh, true);
 					else
-						placed.boxes = BoxesIn(inner, !paper && desk.HasReleaseBox(position, id) ? WithRelease(CellsOf(role, kind)) : CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
+						placed.boxes = BoxesIn(inner, look == Look::Digital && desk.HasReleaseBox(position, id) ? WithRelease(CellsOf(role, kind)) : CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
 				}
 				entry.strips.push_back(placed);
 			};

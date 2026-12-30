@@ -1464,11 +1464,11 @@ void TestPaper()
 		for (const Position position : { G, T, A, TGA })
 			for (int width = 120; width < 1400; width += 40)
 			{
-				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, true);
+				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, Look::Paper);
 				for (const BayArea& bay : scene.bays)
 					for (const StripArea& strip : bay.strips)
 					{
-						const RECT inner = InnerOf(strip.area, MetricsOf(size, true));
+						const RECT inner = InnerOf(strip.area, MetricsOf(size, Look::Paper));
 						bool callsign = false, note = false;
 						for (std::size_t i = 0; i < strip.boxes.size(); ++i)
 						{
@@ -1589,7 +1589,7 @@ void TestQnh()
 	// One that is out of date is seen however narrow the strip is, unless it is a single line of radar.
 	const auto shown = [&](int width, bool paper)
 	{
-		const Scene scene = Arrange(t.desk, A, { 0, 0, width, 900 }, Size::Medium, {}, {}, 1, paper);
+		const Scene scene = Arrange(t.desk, A, { 0, 0, width, 900 }, Size::Medium, {}, {}, 1, paper ? Look::Paper : Look::Digital);
 		const std::vector<BoxArea>& boxes = scene.Find("ARR1")->boxes;
 		return std::any_of(boxes.begin(), boxes.end(), [](const BoxArea& each) { return each.id == BoxId::Qnh; });
 	};
@@ -1604,7 +1604,7 @@ void TestQnh()
 		for (const Position position : { G, T, A, C, E })
 			for (int width = size == Size::Large ? 500 : 380; width < 1400; width += 20)
 			{
-				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, true);
+				const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, Look::Paper);
 				for (const BayArea& bay : scene.bays)
 					for (const StripArea& strip : bay.strips)
 						for (const BoxArea& each : strip.boxes)
@@ -1660,7 +1660,7 @@ void TestRelease()
 	t.Tick();
 	const auto shows = [&](Position position, const char* callsign, BoxId box, bool paper = false, int width = 1200)
 	{
-		const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, Size::Medium, {}, {}, 0, paper);
+		const Scene scene = Arrange(t.desk, position, { 0, 0, width, 900 }, Size::Medium, {}, {}, 0, paper ? Look::Paper : Look::Digital);
 		const StripArea* const strip = scene.Find(callsign);
 		return strip != nullptr && std::any_of(strip->boxes.begin(), strip->boxes.end(), [&](const BoxArea& each) { return each.id == box; });
 	};
@@ -1836,7 +1836,7 @@ void TestPositions()
 	CHECK(PositionFor("EGCC_N_APP", position) && position == A);
 	CHECK(std::string(TabOf(E)) == "ALL" && std::string(TabOf(TG)) == "TWR+GND" && std::string(TabOf(TGA)) == "TWR+GND+APP");
 	CHECK(IsCombined(E) && IsCombined(TG) && IsCombined(TGA) && !IsCombined(T) && !IsCombined(C));
-	CHECK((std::set<Position>(std::begin(kPositionOrder), std::end(kPositionOrder)).size() == kPositions));
+	CHECK((std::set<Position>(std::begin(kPositionOrder), std::end(kPositionOrder)).size() == kChoices));
 
 	// When there is no room for all tabs, the long ones go first and the one in use never does.
 	Table t;
@@ -1955,7 +1955,7 @@ void TestCommands()
 	const auto service = [](const char* line) { Command c; return ParseCommand(line, c) && c.what == What::StripService ? c.text : std::string("no"); };
 	CHECK(service(".strip fis ds") == "DS" && service(".STRIP FIS Basic") == "BS" && service(".strip fis  procedural ") == "PS");
 	CHECK(service(".strip fis").empty() && service(".strip fis none").empty() && service(".strip fis xs") == "no" && service(".strip fis ds ts") == "no");
-	CHECK(is(".strips paper", What::Paper, 1) && is(".strips electronic", What::Paper, 0) && is(".strips touch", What::Size, 2));
+	CHECK(is(".strips paper", What::Look, 1) && is(".strips electronic", What::Look, 0) && is(".strips touch", What::Size, 2));
 	CHECK(is(".strips bottom", What::Dock, static_cast<int>(Dock::Bottom)) && is(".strips detach", What::Dock, static_cast<int>(Dock::Apart)));
 	CHECK(is(".strips TWR+GND", What::Position, 5) && is(".strips gnd+twr", What::Position, 5) && is(".strips 2 twr+gnd+app", What::Position, 6, 2));
 	CHECK(is(".strips columns 1", What::Columns, 1) && is(".strips columns 4", What::Columns, 4) && is(".strips 2 columns AUTO", What::Columns, 0, 2));
@@ -1979,7 +1979,7 @@ void TestSettings()
 	WindowSettings settings;
 	const auto same = [](const WindowSettings& a, const WindowSettings& b)
 	{
-		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.columns == b.columns && a.paper == b.paper && a.dock == b.dock && a.shown == b.shown
+		return a.position == b.position && a.automatic == b.automatic && a.size == b.size && a.columns == b.columns && a.look == b.look && a.dock == b.dock && a.shown == b.shown
 			&& a.collapsed == b.collapsed && a.maximized == b.maximized && a.top == b.top && EqualRect(&a.place, &b.place) && EqualRect(&a.apart, &b.apart)
 			&& a.extent == b.extent && a.opacity == b.opacity && a.folded == b.folded;
 	};
@@ -1988,7 +1988,7 @@ void TestSettings()
 	settings.automatic = false;
 	settings.size = Size::Large;
 	settings.columns = 1;
-	settings.paper = true;
+	settings.look = Look::Paper;
 	settings.dock = Dock::Apart;
 	settings.shown = false;
 	settings.collapsed = true;
@@ -2063,6 +2063,211 @@ void TestUpdates()
 	CHECK(!UpdateCheck::IsNewer(kVersion, kVersion) && UpdateCheck::IsNewer(kVersion, "1.3.0"));
 }
 
+const Position JT = Position::JerseyTower, JZ = Position::JerseyZone;
+
+// The boards of Tower and of the radar controller at Jersey.
+void TestJersey()
+{
+	CHECK(BoardFor(T, Look::Jersey) == JT && BoardFor(A, Look::Jersey) == JZ && BoardFor(G, Look::Jersey) == G && BoardFor(E, Look::Jersey) == E);
+	for (int position = 0; position < kChoices; ++position)
+		CHECK(BoardFor(static_cast<Position>(position), Look::Digital) == static_cast<Position>(position) && BoardFor(static_cast<Position>(position), Look::Paper) == static_cast<Position>(position));
+	CHECK(BaysOf(JT).size() == 9 && BaysOf(JZ).size() == 13 && ColumnsOf(JT) == 3 && ColumnsOf(JZ) == 3);
+	CHECK(std::string(FindBay(JT, BayId::Runway)->title) == "Active Runway" && StyleOf(*FindBay(JT, BayId::Runway)) == (kRed | kSorts | kPlans));
+	CHECK((StyleOf(*FindBay(JZ, BayId::North)) & (kLight | kSorts | kPlans)) == 0);
+
+	// A departure, by its button only.
+	Table t("EGJJ");
+	t.desk.SetRunways({ { "EGJJ", "26", true, true, 49.2, -2.2 } });
+	CHECK(t.desk.Home() != nullptr && t.desk.Home()->name == "26");
+	Flight& out = t.Add("DEP1", "EGJJ", "EGBB");
+	out.sid = "ORIST2C";
+	t.Tick();
+	CHECK(t.Bay(JT, "DEP1") == BayId::Pending && t.Bay(T, "DEP1") == BayId::Hidden);
+	const struct { Action action; BayId bay; } steps[] = { { Action::Clear, BayId::Cleared }, { Action::Start, BayId::Cleared }, { Action::Push, BayId::Cleared },
+		{ Action::Taxi, BayId::TaxiOut }, { Action::HoldingPoint, BayId::Holding }, { Action::LineUp, BayId::Runway }, { Action::TakeOff, BayId::Runway } };
+	for (const auto& step : steps)
+	{
+		CHECK(t.desk.Next(JT, "DEP1") == step.action);
+		t.Do(JT, "DEP1", step.action);
+		t.Tick();
+		CHECK(t.Bay(JT, "DEP1") == step.bay);
+	}
+	CHECK(t.Bay(JZ, "DEP1") == BayId::PendingDepartures && t.desk.Next(JZ, "DEP1") == Action::None);
+	CHECK(FillJersey(t.desk, JT, out, BoxId::Time).text == "ATD" && t.desk.MayRelease(JZ, "DEP1") && !t.desk.MayRelease(JT, "DEP1"));
+	t.desk.Perform(JT, "DEP1", Action::Airborne);
+	CHECK(t.Bay(JT, "DEP1") == BayId::Airborne && FillJersey(t.desk, JT, out, BoxId::Time).text == "1200");
+	out.groundSpeed = 180;
+	out.verticalSpeed = 1500;
+	out.fromOrigin = 4.0;
+	t.Tick();
+	CHECK(t.Bay(JZ, "DEP1") == BayId::FromTower && t.desk.Next(JZ, "DEP1") == Action::Assume);
+	out.control = Control::Mine;
+	t.Tick();
+	CHECK(t.Bay(JZ, "DEP1") == BayId::North && t.desk.Next(JZ, "DEP1") == Action::Handoff);
+
+	// Who has been handed on does not come back, unless offered again.
+	out.control = Control::NotConcerned;
+	out.tracker = "LS";
+	t.Tick();
+	CHECK(t.Bay(JZ, "DEP1") == BayId::Hidden);
+	out.control = Control::OfferedToMe;
+	t.Tick();
+	CHECK(t.Bay(JZ, "DEP1") == BayId::FromTower);
+
+	// Arrivals by the side that they come from, which they keep however they are turned.
+	const struct { int bearing; BayId pending, active; } sides[] = { { 350, BayId::InNorth, BayId::North }, { 44, BayId::InNorth, BayId::North }, { 90, BayId::InEast, BayId::East },
+		{ 180, BayId::InSouth, BayId::South }, { 270, BayId::InWest, BayId::West }, { -1, BayId::InNorth, BayId::North } };
+	for (const auto& side : sides)
+	{
+		Table z("EGJJ");
+		Flight& in = z.AddInbound("ARR1", 60.0);
+		in.destination = "EGJJ";
+		in.bearing = side.bearing;
+		z.Tick();
+		CHECK(z.Bay(JZ, "ARR1") == side.pending && z.desk.Next(JZ, "ARR1") == Action::Assume);
+		in.control = Control::Mine;
+		in.bearing = 130;
+		z.Tick();
+		CHECK(z.Bay(JZ, "ARR1") == side.active);
+	}
+	Table z("EGJJ");
+	Flight& in = z.AddInbound("ARR1", 60.0);
+	in.destination = "EGJJ";
+	in.bearing = 0;
+	z.Tick();
+	z.desk.Move(JZ, "ARR1", BayId::InWest, "");
+	in.control = Control::Mine;
+	z.Tick();
+	CHECK(z.Bay(JZ, "ARR1") == BayId::West);	// the side that was chosen by hand
+
+	// The other islands belong to the zone but not to Tower, and VFR has a bay of its own.
+	CHECK(z.desk.Wants("X", "EGJB", "EGKK", Control::NotConcerned) && !t.desk.Wants("X", "EGHI", "EGKK", Control::NotConcerned) && !Table().desk.Wants("X", "EGJB", "EGKK", Control::NotConcerned));
+	z.Add("GUR1", "EGJB", "EGKK").ground = GroundState::Taxi;
+	z.Add("DOM1", "EGJJ", "EGJB").ground = GroundState::Taxi;
+	Flight& vfr = z.AddInbound("GVFR", 30.0);
+	vfr.destination = "EGJJ";
+	vfr.rules = 'V';
+	Flight& over = z.Add("OVER", "EIDW", "LEMD");
+	over.control = Control::Mine;
+	over.bearing = 200;
+	over.fromOrigin = 200.0;
+	z.Tick();
+	CHECK(z.Bay(JZ, "GUR1") == BayId::GuernseyDepartures && z.Bay(JZ, "DOM1") == BayId::Domestic && z.Bay(JZ, "GVFR") == BayId::NonAirways && z.Bay(JZ, "OVER") == BayId::South);
+	CHECK(z.desk.KindOf(JZ, z.Of("GUR1")) == Kind::Departure && z.desk.KindOf(JZ, z.Of("OVER")) == Kind::Transit);
+	for (const Position other : { G, T, A, JT, TG, TGA, E })
+		CHECK(z.Bay(other, "GUR1") == BayId::Hidden);
+
+	// Circuits have no bay, so they are with the others that fly. Nothing is ever put in a bay that is not there.
+	Table c("EGJJ");
+	Flight& circuit = c.Add("GCCT", "EGJJ", "EGJJ");
+	circuit.toDestination = 0.4;
+	circuit.ground = GroundState::Taxi;
+	c.Tick();
+	c.Do(JT, "GCCT", Action::TakeOff);
+	c.desk.Perform(JT, "GCCT", Action::Airborne);
+	CHECK(c.Bay(JT, "GCCT") == BayId::Airborne && c.desk.Next(JT, "GCCT") == Action::Land);
+	circuit.groundSpeed = 90;
+	circuit.verticalSpeed = 500;
+	c.Tick();
+	CHECK(c.Bay(JT, "GCCT") == BayId::Airborne);
+	for (const Action action : { Action::Land, Action::CancelLanding, Action::TouchAndGo, Action::Airborne, Action::Land, Action::GoAround })
+	{
+		c.desk.Perform(JT, "GCCT", action);
+		CHECK(FindBay(JT, c.Bay(JT, "GCCT")) != nullptr);
+	}
+	CHECK(c.desk.Write(T, "GHAND PA28") && c.Bay(JT, "GHAND") == BayId::Pending);		// also after changing the look
+	CHECK(c.desk.Write(JZ, "GZONE PA28") && c.Bay(A, "GZONE") == BayId::Transits && c.Bay(JZ, "GZONE") == BayId::NonAirways);
+
+	// The bin gives back the one that is chosen, and the button in a title undoes sorting by hand.
+	Table b("EGJJ");
+	for (const char* const callsign : { "AAA1", "AAA2", "AAA3" })
+	{
+		b.Add(callsign, "EGJJ", "EGBB").ground = GroundState::Taxi;
+		b.Tick();
+	}
+	b.desk.Move(JT, "AAA3", BayId::TaxiOut, "AAA1");
+	CHECK(b.desk.At(JT).In(BayId::TaxiOut).front() == "AAA3");
+	b.Tick();
+	b.desk.Perform(JT, "AAA1", Action::Remove);
+	b.desk.Perform(JT, "AAA2", Action::Remove);
+	CHECK(b.desk.Recover(JT, "AAA1") && !b.desk.Recover(JT, "AAA1") && b.Bay(JT, "AAA1") == BayId::TaxiOut && b.desk.At(JT).bin.size() == 1);
+	Flight& late = b.AddInbound("ARR1", 20.0), &soon = b.AddInbound("ARR2", 15.0);
+	late.destination = soon.destination = "EGJJ";
+	b.Tick();
+	b.desk.Move(JT, "ARR1", BayId::Inbound, "ARR2");
+	b.Tick();
+	CHECK(b.desk.At(JT).In(BayId::Inbound).front() == "ARR1");
+	b.desk.Resort(JT, *FindBay(JT, BayId::Inbound));
+	CHECK(b.desk.At(JT).In(BayId::Inbound).front() == "ARR2");
+
+	// Who is offered to the next controller waits on every board but those of Tower.
+	for (const bool radar : { true, false })
+	{
+		Table w;
+		w.desk.SetRadar(radar);
+		Flight& offered = w.AddInbound("OFF1", 8.0);
+		offered.control = Control::OfferedByMe;
+		w.Tick();
+		CHECK(w.desk.IsWaiting(E, "OFF1") && w.desk.IsWaiting(A, "OFF1") && w.desk.IsWaiting(JZ, "OFF1") && !w.desk.IsWaiting(JT, "OFF1") && !w.desk.IsWaiting(TG, "OFF1") && !w.desk.IsWaiting(T, "OFF1"));
+	}
+
+	// What the strip says, as on the photograph.
+	Flight& strip = b.Of("AAA3");
+	strip.trueAirspeed = 351;
+	strip.cruise = 15000;
+	strip.stand = "11";
+	strip.nextFrequency = "125.205";
+	b.Tick();
+	const auto text = [&](BoxId box) { return FillJersey(b.desk, JT, strip, box).text; };
+	CHECK(text(BoxId::Airspeed) == "N0351" && text(BoxId::Cruise) == "F150" && text(BoxId::Type) == "A320/M" && text(BoxId::Point) == "11" && text(BoxId::Unit) == "TWR");
+	CHECK(text(BoxId::Frequency) == "125.205" && text(BoxId::Release) == "REL" && text(BoxId::Rules) == "I");
+	b.desk.SetPoint("AAA3", "a1");
+	b.desk.SetAtis("AAA3", "I");
+	CHECK(text(BoxId::Point) == "A1" && text(BoxId::Atis) == "I");
+
+	// Nothing overlaps or leaves the strip, at any width, and what is needed most is always there.
+	b.desk.SetNote("AAA3", "A04DT");
+	for (const Size size : { Size::Small, Size::Medium, Size::Large })
+		for (const Position position : { G, JT, JZ, TGA, C })
+			for (int width = 120; width < 1400; width += 40)
+			{
+				const Scene scene = Arrange(b.desk, position, { 0, 0, width, 900 }, size, {}, {}, 1, Look::Jersey);
+				for (const BayArea& bay : scene.bays)
+				{
+					CHECK(bay.sort.left >= 0 && bay.plan.right <= bay.header.right && (bay.sort.right == 0 || bay.plan.right == 0 || bay.sort.right <= bay.plan.left));
+					for (const StripArea& placed : bay.strips)
+					{
+						const RECT inner = InnerOf(placed.area, MetricsOf(size, Look::Jersey));
+						int found = 0;
+						for (std::size_t i = 0; i < placed.boxes.size(); ++i)
+						{
+							const RECT& box = placed.boxes[i].area;
+							found += placed.boxes[i].id == BoxId::Callsign || placed.boxes[i].id == BoxId::Next;
+							CHECK(box.left >= inner.left && box.right <= inner.right && box.top >= inner.top && box.bottom <= inner.bottom);
+							for (std::size_t j = 0; j < i; ++j)
+							{
+								RECT common;
+								CHECK(!IntersectRect(&common, &box, &placed.boxes[j].area));
+							}
+						}
+						CHECK(found == 2 && placed.area.left >= bay.rail.right);
+					}
+				}
+			}
+	for (const Position role : { G, T, A, C })
+		for (const Kind kind : { Kind::Departure, Kind::Arrival, Kind::Local, Kind::Transit })
+			for (const Panel& panel : JerseyFormOf(role, kind))
+				for (const Slot& slot : panel.slots)
+					CHECK(*FieldName(slot.box) != '\0' || slot.box == BoxId::Next);
+
+	WindowSettings settings;
+	settings.look = Look::Jersey;
+	CHECK(FromText(ToText(settings)).look == Look::Jersey && FromText("paper=1").look == Look::Paper && FromText("paper=0").look == Look::Digital && FromText("look=9").look == Look::Digital);
+	Command command;
+	CHECK(ParseCommand(".strips jersey", command) && command.what == Command::What::Look && command.number == static_cast<int>(Look::Jersey));
+	CHECK(ParseCommand(".strips digital", command) && command.what == Command::What::Look && command.number == static_cast<int>(Look::Digital));
+}
+
 } // namespace
 
 int main()
@@ -2090,6 +2295,7 @@ int main()
 	TestLevels();
 	TestBoxes();
 	TestPaper();
+	TestJersey();
 	TestShare();
 	TestService();
 	TestQnh();

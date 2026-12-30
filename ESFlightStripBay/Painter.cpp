@@ -51,6 +51,23 @@ const Palette kPaper =
 	RGB(255, 132, 0), true,
 };
 
+// The electronic strips in use at Jersey, from three photographs: a grey desktop of raised buttons,
+// light bays for what is pending and dark ones for what is active, and flat strips.
+const Palette kJersey =
+{
+	RGB(222, 218, 210), RGB(60, 63, 66), RGB(206, 202, 193), RGB(48, 48, 48), RGB(48, 48, 48),
+	RGB(222, 218, 210), RGB(44, 44, 44), RGB(120, 118, 112), RGB(62, 148, 210), RGB(255, 255, 255), RGB(150, 146, 138),
+	{ RGB(166, 218, 244), RGB(250, 234, 122), RGB(166, 218, 244), RGB(158, 220, 150) },
+	{ RGB(70, 100, 116), RGB(122, 112, 50), RGB(70, 100, 116), RGB(66, 106, 62) },
+	RGB(22, 30, 36), RGB(110, 124, 130), RGB(166, 218, 244),
+	RGB(196, 192, 182), RGB(40, 40, 40),
+	RGB(206, 202, 193), RGB(48, 48, 48), RGB(176, 24, 24), RGB(255, 255, 255),
+	RGB(62, 148, 210), false,
+};
+const COLORREF kLightBay = RGB(206, 202, 193);
+const COLORREF kRedBay = RGB(184, 96, 110);
+const COLORREF kAtis = RGB(232, 178, 138);
+
 const COLORREF kGood = RGB(22, 122, 50);
 const COLORREF kCaution = RGB(214, 140, 0);
 const COLORREF kAlert = RGB(206, 24, 24);
@@ -93,6 +110,47 @@ void Highlight(HDC dc, const RECT& area, Tone tone)
 	graphics.FillPolygon(&brush, corners, 4);
 }
 
+// From above to below, as the titles and buttons of Jersey are.
+void Shade(HDC dc, const RECT& area, COLORREF from, COLORREF to)
+{
+	const int height = area.bottom - area.top;
+	for (int y = 0; y < height; ++y)
+		ESFlightStripBay::Fill(dc, { area.left, area.top + y, area.right, area.top + y + 1 }, Mix(from, to, 100 * y / height));
+}
+
+// The clock of Jersey has figures of seven bars.
+void Segments(HDC dc, const std::string& text, const RECT& area, COLORREF colour)
+{
+	static const int figures[] = { 0x77, 0x24, 0x5D, 0x6D, 0x2E, 0x6B, 0x7B, 0x25, 0x7F, 0x6F };	// top, left, right, middle, left, right, bottom
+	const int height = (area.bottom - area.top) * 40 / 100, half = height / 2, wide = height / 2, step = wide * 3 / 2;
+	int width = 0;
+	for (const char c : text)
+		width += c == ':' ? step * 2 / 3 : step;
+	int x = (area.left + area.right - width) / 2;
+	const int top = (area.top + area.bottom - height) / 2;
+	const int thick = std::max(1, height / 9);
+	const auto bar = [&](int left, int above, int right, int below) { ESFlightStripBay::Fill(dc, { left, above, right, below }, colour); };
+	for (const char c : text)
+	{
+		if (c < '0' || c > '9')
+		{
+			bar(x + thick, top + half / 2, x + 2 * thick + 1, top + half / 2 + thick + 1);
+			bar(x + thick, top + half * 3 / 2, x + 2 * thick + 1, top + half * 3 / 2 + thick + 1);
+			x += step * 2 / 3;
+			continue;
+		}
+		const int on = figures[c - '0'];
+		if (on & 0x01) bar(x, top, x + wide, top + thick);
+		if (on & 0x02) bar(x, top, x + thick, top + half);
+		if (on & 0x04) bar(x + wide - thick, top, x + wide, top + half);
+		if (on & 0x08) bar(x, top + half, x + wide, top + half + thick);
+		if (on & 0x10) bar(x, top + half, x + thick, top + height);
+		if (on & 0x20) bar(x + wide - thick, top + half, x + wide, top + height);
+		if (on & 0x40) bar(x, top + height - thick, x + wide, top + height);
+		x += step;
+	}
+}
+
 std::string Lapse(unsigned long long ms)
 {
 	char text[16];
@@ -102,9 +160,9 @@ std::string Lapse(unsigned long long ms)
 
 } // namespace
 
-const Palette& PaletteOf(bool paper)
+const Palette& PaletteOf(Look look)
 {
-	return paper ? kPaper : kElectronic;
+	return look == Look::Paper ? kPaper : look == Look::Jersey ? kJersey : kElectronic;
 }
 
 Canvas::Canvas(HDC target, int width, int height)
@@ -150,6 +208,18 @@ void Outline(HDC dc, RECT area, COLORREF colour, int thickness)
 		FrameRect(dc, &area, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 		InflateRect(&area, -1, -1);
 	}
+}
+
+void PaintRaised(HDC dc, const RECT& area, COLORREF colour, bool pressed)
+{
+	const COLORREF light = Mix(colour, RGB(255, 255, 255), 55), dark = Mix(colour, RGB(0, 0, 0), 45);
+	Shade(dc, area, Mix(colour, RGB(255, 255, 255), pressed ? 0 : 30), Mix(colour, RGB(0, 0, 0), pressed ? 0 : 8));
+	const int edge = area.bottom - area.top > 26 ? 2 : 1;
+	const COLORREF above = pressed ? dark : light, below = pressed ? light : dark;
+	ESFlightStripBay::Fill(dc, { area.left, area.top, area.right, area.top + edge }, above);
+	ESFlightStripBay::Fill(dc, { area.left, area.top, area.left + edge, area.bottom }, above);
+	ESFlightStripBay::Fill(dc, { area.left, area.bottom - edge, area.right, area.bottom }, below);
+	ESFlightStripBay::Fill(dc, { area.right - edge, area.top, area.right, area.bottom }, below);
 }
 
 Painter::Painter()
@@ -272,24 +342,25 @@ void Painter::PaintHolder(HDC dc, const RECT& area, COLORREF colour)
 void Painter::PaintSign(HDC dc, const View& view, const RECT& area, COLORREF face, COLORREF holder, const std::string& id)
 {
 	PaintHolder(dc, area, holder);
-	PaintPaper(dc, InnerOf(area, MetricsOf(view.size, true)), face, id);
+	PaintPaper(dc, InnerOf(area, MetricsOf(view.size, Look::Paper)), face, id);
 }
 
 const Painter::Fonts& Painter::FontsOf(Size size, Font font)
 {
-	Fonts& fonts = m_Fonts[static_cast<int>(size) * 8 + static_cast<int>(font)];
+	Fonts& fonts = m_Fonts[static_cast<int>(size) * 16 + static_cast<int>(font)];
 	if (fonts.normal != nullptr)
 		return fonts;
 	const bool pen = font == Font::PenText, sign = font == Font::Sign;
-	const Metrics& metrics = MetricsOf(size, pen || sign || font == Font::PrintCallsign || font == Font::PrintText);
-	const int height = font == Font::Callsign || font == Font::PrintCallsign || sign ? metrics.callsign
+	const bool plain = font == Font::PlainCallsign || font == Font::Plain;
+	const Metrics& metrics = MetricsOf(size, plain ? Look::Jersey : pen || sign || font == Font::PrintCallsign || font == Font::PrintText ? Look::Paper : Look::Digital);
+	const int height = font == Font::Callsign || font == Font::PrintCallsign || font == Font::PlainCallsign || sign ? metrics.callsign
 		: font == Font::Tiny ? metrics.tiny : metrics.text;
 	LOGFONTW wanted = {};
 	wanted.lfHeight = -(sign ? height * 130 / 100 : pen ? height * 128 / 100 : height);
-	wanted.lfWeight = font == Font::Tiny || font == Font::PrintText || sign ? FW_NORMAL : FW_BOLD;
+	wanted.lfWeight = font == Font::Tiny || font == Font::PrintText || font == Font::Plain || sign ? FW_NORMAL : FW_BOLD;
 	wanted.lfQuality = CLEARTYPE_QUALITY;
 	wanted.lfPitchAndFamily = static_cast<BYTE>(pen ? VARIABLE_PITCH | FF_SCRIPT : VARIABLE_PITCH | FF_SWISS);
-	wcscpy_s(wanted.lfFaceName, pen ? L"Segoe Print" : L"Arial");
+	wcscpy_s(wanted.lfFaceName, pen ? L"Segoe Print" : plain ? L"Tahoma" : L"Arial");
 	fonts.normal = CreateFontIndirectW(&wanted);
 
 	// Text that is a little too long is squeezed before anything is cut off.
@@ -372,12 +443,17 @@ void Painter::Text(HDC dc, Size size, Font font, const std::string& text, RECT a
 
 void Painter::PaintBar(HDC dc, const View& view)
 {
-	const Palette& palette = PaletteOf(view.paper);
+	const Palette& palette = PaletteOf(view.look);
 	ESFlightStripBay::Fill(dc, view.frame.top, palette.bar);
 	ESFlightStripBay::Fill(dc, view.frame.bottom, palette.bar);
 	for (const BarItem& item : view.frame.items)
 	{
 		RECT area = item.area;
+		if (view.Jersey() && area.top >= view.frame.bottom.top && item.area.bottom > view.frame.top.bottom)
+		{
+			PaintJerseyBar(dc, view, item);
+			continue;
+		}
 		COLORREF colour = palette.barText;
 		switch (item.id)
 		{
@@ -400,7 +476,7 @@ void Painter::PaintBar(HDC dc, const View& view)
 		case BarId::Qnh:
 		case BarId::Clock:
 			colour = item.id == BarId::Runways ? palette.designatorText : palette.barText;
-			if (view.paper && item.id == BarId::Runways)
+			if (view.Paper() && item.id == BarId::Runways)
 				colour = RGB(255, 110, 100);	// the red of the designator does not show on black
 			if (item.id == BarId::Title)
 				colour = palette.barDim;	// not one of the tabs
@@ -427,13 +503,125 @@ void Painter::PaintBar(HDC dc, const View& view)
 	}
 }
 
+// One or two lines on something to press.
+void Painter::PaintButton(HDC dc, const View& view, const RECT& area, const std::string& text, COLORREF face, COLORREF ink, bool pressed)
+{
+	PaintRaised(dc, area, face, pressed);
+	RECT inner = area;
+	InflateRect(&inner, -2, -2);
+	const std::size_t line = text.find('\n');
+	if (line == std::string::npos)
+	{
+		Text(dc, view.size, Font::Plain, text, inner, DT_CENTER, ink);
+		return;
+	}
+	const LONG middle = (inner.top + inner.bottom) / 2;
+	Text(dc, view.size, Font::Plain, text.substr(0, line), { inner.left, inner.top, inner.right, middle }, DT_CENTER, ink);
+	Text(dc, view.size, Font::Plain, text.substr(line + 1), { inner.left, middle, inner.right, inner.bottom }, DT_CENTER, ink);
+}
+
+void Painter::PaintJerseyBar(HDC dc, const View& view, const BarItem& item)
+{
+	const Palette& palette = kJersey;
+	RECT area = item.area;
+	InflateRect(&area, -1, -2);
+	switch (item.id)
+	{
+	case BarId::Clock:
+		Segments(dc, item.text, area, palette.barText);
+		return;
+	case BarId::Unit:
+		Text(dc, view.size, Font::PlainCallsign, item.text, area, DT_CENTER, palette.barText);
+		return;
+	case BarId::Runways:
+	{
+		Outline(dc, area, palette.line, 1);
+		const std::size_t line = item.text.find('\n');
+		const LONG middle = (area.top + area.bottom) / 2;
+		if (line == std::string::npos)
+			Text(dc, view.size, Font::Plain, item.text, area, DT_CENTER, palette.barText);
+		else
+		{
+			Text(dc, view.size, Font::Plain, item.text.substr(0, line), { area.left, area.top, area.right, middle }, DT_CENTER, palette.barText);
+			Text(dc, view.size, Font::PlainCallsign, item.text.substr(line + 1), { area.left, middle, area.right, area.bottom }, DT_CENTER, palette.barText);
+		}
+		return;
+	}
+	default:
+	{
+		const bool pressed = item.id == BarId::Write && item.on;
+		const bool grey = item.id != BarId::Write && !item.on;
+		const bool target = item.id == BarId::Bin && !view.dragged.empty();		// a strip can be let go here
+		PaintButton(dc, view, area, item.text, target ? RGB(150, 205, 236) : pressed ? RGB(168, 164, 154) : palette.button, grey ? RGB(146, 142, 134) : palette.buttonText, pressed);
+		break;
+	}
+	}
+}
+
+// The title is blue for the bay that a strip is being taken from. At its left it says what the box
+// under the mouse is.
+void Painter::PaintJerseyTitle(HDC dc, const View& view, const BayArea& bay)
+{
+	const auto has = [&](const std::string& id) { return !id.empty() && std::any_of(bay.strips.begin(), bay.strips.end(), [&](const StripArea& strip) { return strip.id == id; }); };
+	const bool from = has(view.dragged);
+	const COLORREF colour = from ? RGB(62, 148, 210) : kJersey.header;
+	Shade(dc, bay.header, Mix(colour, RGB(255, 255, 255), 45), Mix(colour, RGB(0, 0, 0), 14));
+	ESFlightStripBay::Fill(dc, { bay.header.left, bay.header.bottom - 1, bay.header.right, bay.header.bottom }, Mix(colour, RGB(0, 0, 0), 40));
+	const COLORREF ink = from ? RGB(255, 255, 255) : kJersey.headerText;
+	RECT title = bay.header;
+	InflateRect(&title, -4, 0);
+	const LONG buttons = bay.sort.right > 0 ? bay.sort.left : bay.plan.right > 0 ? bay.plan.left : bay.header.right;
+
+	const char* const field = has(view.hover) && view.dragged.empty() ? FieldName(view.hoverBox) : "";
+	const std::string name = (bay.folded ? "+ " : "") + std::string(bay.bay->title);
+	const LONG width = WidthOf(dc, view.size, Font::Plain, name), middle = (bay.header.left + bay.header.right) / 2;
+	const LONG left = std::max<LONG>(title.left, std::min(middle - width / 2, buttons - 4 - width));
+	if (*field != '\0')
+	{
+		// Yellow does not show on a light title, so there it has a dark ground.
+		const LONG end = title.left + WidthOf(dc, view.size, Font::Plain, field);
+		if (end + 8 < left)
+		{
+			ESFlightStripBay::Fill(dc, { title.left - 3, title.top + 2, end + 3, title.bottom - 3 }, RGB(92, 94, 92));
+			Text(dc, view.size, Font::Plain, field, { title.left, title.top, end + 1, title.bottom }, DT_LEFT, RGB(255, 240, 110));
+		}
+	}
+	Text(dc, view.size, Font::Plain, name, { left, title.top, std::min<LONG>(left + width + 1, buttons - 2), title.bottom }, DT_LEFT, ink);
+
+	if (bay.sort.right > 0)
+	{
+		PaintRaised(dc, bay.sort, kJersey.button, false);
+		// Two arrows that chase each other.
+		Gdiplus::Graphics graphics(dc);
+		graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+		const float size = (bay.sort.bottom - bay.sort.top) * 0.5f, x = (bay.sort.left + bay.sort.right) / 2.0f, y = (bay.sort.top + bay.sort.bottom) / 2.0f;
+		Gdiplus::Pen pen(Plus(kJersey.buttonText), view.size == Size::Large ? 2.4f : 1.6f);
+		pen.SetEndCap(Gdiplus::LineCapArrowAnchor);
+		graphics.DrawArc(&pen, x - size / 2, y - size / 2, size, size, 170.0f, 140.0f);
+		graphics.DrawArc(&pen, x - size / 2, y - size / 2, size, size, 350.0f, 140.0f);
+	}
+	if (bay.plan.right > 0)
+	{
+		PaintRaised(dc, bay.plan, kJersey.button, false);
+		const LONG mark = (bay.plan.bottom - bay.plan.top) / 3;
+		RECT word = bay.plan;
+		InflateRect(&word, -2, -2);
+		word.right -= mark + 2;
+		Text(dc, view.size, Font::Plain, "FPL", word, DT_CENTER, kJersey.buttonText);
+		// A small arrow, because it opens a list.
+		const LONG half = std::max<LONG>(2, mark / 2), centre = word.right + half - 1, top = (word.top + word.bottom - half) / 2;
+		for (LONG row = 0; row <= half; ++row)
+			ESFlightStripBay::Fill(dc, { centre - half + row, top + row, centre + half - row + 1, top + row + 1 }, kJersey.buttonText);
+	}
+}
+
 void Painter::PaintGroup(HDC dc, const View& view, const BayArea& bay, const GroupArea& group)
 {
-	const Palette& palette = PaletteOf(view.paper);
+	const Palette& palette = PaletteOf(view.look);
 	if (bay.bay->grouping == Grouping::ExitFix)
 	{
 		// The tan headings of the area control strip displays at Swanwick.
-		if (view.paper)
+		if (view.Paper())
 			PaintPaper(dc, group.area, RGB(186, 164, 124), group.name);
 		else
 			ESFlightStripBay::Fill(dc, group.area, RGB(186, 164, 124));
@@ -446,7 +634,7 @@ void Painter::PaintGroup(HDC dc, const View& view, const BayArea& bay, const Gro
 	bool occupied = false;
 	for (const StripArea& strip : bay.strips)
 		occupied = occupied || (strip.id != view.dragged && view.desk->GroupOf(view.position, bay.bay->id, strip.id) == group.name);
-	if (view.paper)
+	if (view.Paper())
 		PaintSign(dc, view, group.area, occupied ? palette.occupied : palette.designator, kSign, group.name);
 	else
 	{
@@ -468,19 +656,31 @@ void Painter::PaintGroup(HDC dc, const View& view, const BayArea& bay, const Gro
 	right.left = text.left + width * 45 / 100;
 	if (!lapse.empty())
 		text.right = right.left;
-	Text(dc, view.size, view.paper ? Font::Sign : Font::Callsign, group.name.empty() ? "RUNWAY" : (width > 180 && lapse.empty() ? "RUNWAY " : "") + group.name, text, view.paper && lapse.empty() ? DT_CENTER : DT_LEFT, colour);
+	Text(dc, view.size, view.Paper() ? Font::Sign : Font::Callsign, group.name.empty() ? "RUNWAY" : (width > 180 && lapse.empty() ? "RUNWAY " : "") + group.name, text, view.Paper() && lapse.empty() ? DT_CENTER : DT_LEFT, colour);
 	Text(dc, view.size, Font::Text, lapse, right, DT_RIGHT, colour);
 }
 
 void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind, int sequence)
 {
-	const Palette& palette = PaletteOf(view.paper);
-	BoxText content = view.paper ? FillPaper(*view.desk, view.position, flight, box.id) : ESFlightStripBay::Fill(*view.desk, view.position, flight, box.id);
+	const Palette& palette = PaletteOf(view.look);
+	BoxText content = view.Paper() ? FillPaper(*view.desk, view.position, flight, box.id) : view.Jersey() ? FillJersey(*view.desk, view.position, flight, box.id) : ESFlightStripBay::Fill(*view.desk, view.position, flight, box.id);
 	if (box.id == BoxId::Sequence && sequence > 0)
 		content.text = std::to_string(sequence);
 	const COLORREF face = palette.face[static_cast<int>(kind)];
 	RECT area = box.area;
 
+	if (view.Jersey() && (box.id == BoxId::Next || box.id == BoxId::Release || (box.id == BoxId::Time && content.tone == Tone::Label)))
+	{
+		if (content.text.empty())
+			return;
+		InflateRect(&area, -1, -1);
+		const bool offered = box.id == BoxId::Next && flight.control == Control::OfferedToMe, waiting = content.tone == Tone::Caution;
+		const COLORREF colour = waiting ? RGB(236, 178, 84) : offered ? RGB(250, 214, 60) : palette.button;
+		PaintButton(dc, view, area, content.text, colour, palette.buttonText, waiting);
+		if (view.hover == flight.callsign && view.hoverBox == box.id && !waiting)
+			Outline(dc, area, palette.tab, 1);
+		return;
+	}
 	if (box.id == BoxId::Next)
 	{
 		if (content.text.empty())
@@ -497,8 +697,10 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	}
 
 	const bool hovered = view.hover == flight.callsign && view.hoverBox == box.id && IsEditable(box.id);
-	if (view.paper)
+	if (view.Paper() || view.Jersey())
 	{
+		if (view.Jersey() && box.id == BoxId::Atis && !content.text.empty())
+			ESFlightStripBay::Fill(dc, area, kAtis);
 		if (hovered)
 			ESFlightStripBay::Fill(dc, area, Mix(face, RGB(120, 170, 230), 30));
 		else if (content.tone == Tone::Label)
@@ -527,7 +729,7 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	const bool leading = box.place == Place::Usual ? usual : box.place == Place::Left;
 	area.left += leading ? 4 : 2;
 	area.right -= box.place == Place::Right ? 4 : 2;
-	if (view.paper && box.id == BoxId::Sid && box.place == Place::Left)
+	if (view.Paper() && box.id == BoxId::Sid && box.place == Place::Left)
 	{
 		// The route follows, as far as there is room for whole points of it.
 		std::istringstream route(flight.route);
@@ -542,14 +744,14 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		}
 	}
 
-	const bool written = view.paper && IsWritten(box.id);
+	const bool written = view.Paper() && IsWritten(box.id);
 	COLORREF colour = written ? kPen : palette.text;
-	Font font = box.id == BoxId::Callsign ? view.paper ? Font::PrintCallsign : Font::Callsign : written ? Font::PenText : view.paper ? Font::PrintText : Font::Text;
+	Font font = view.Jersey() ? box.id == BoxId::Callsign || box.id == BoxId::Point ? Font::PlainCallsign : Font::Plain : box.id == BoxId::Callsign ? view.Paper() ? Font::PrintCallsign : Font::Callsign : written ? Font::PenText : view.Paper() ? Font::PrintText : Font::Text;
 	switch (content.tone)
 	{
 	case Tone::Label:
-		colour = Mix(face, palette.text, view.paper ? 34 : 38);
-		font = Font::Tiny;
+		colour = Mix(face, palette.text, view.Paper() ? 34 : 38);
+		font = view.Jersey() ? Font::Plain : Font::Tiny;
 		break;
 	case Tone::Good:
 	case Tone::Caution:
@@ -557,7 +759,7 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	{
 		RECT badge = area;
 		InflateRect(&badge, 1, -2);
-		if (view.paper)
+		if (view.Paper())
 		{
 			if (box.id == BoxId::Qnh && leading)
 				badge.right = std::min<LONG>(badge.right, area.left + WidthOf(dc, view.size, font, content.text) + 4);
@@ -598,11 +800,11 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 			const float x = static_cast<float>(area.right - symbol * 8 / 10);
 			graphics.DrawLine(&pen, x, middle, x + symbol * 0.28f, middle + half * 0.7f);
 			graphics.DrawLine(&pen, x + symbol * 0.28f, middle + half * 0.7f, x + symbol * 0.75f, middle - half * 0.8f);
-			area.right -= symbol * 8 / 10 + (view.paper ? 0 : 1);
-			area.left -= view.paper ? 1 : 0;	// the print is a little wider
+			area.right -= symbol * 8 / 10 + (view.Paper() ? 0 : 1);
+			area.left -= view.Paper() ? 1 : 0;	// the print is a little wider
 		}
 	}
-	if (view.paper && box.id == BoxId::Note && height >= 2 * MetricsOf(view.size, true).text && WidthOf(dc, view.size, font, content.text) > area.right - area.left)
+	if (view.Paper() && box.id == BoxId::Note && height >= 2 * MetricsOf(view.size, Look::Paper).text && WidthOf(dc, view.size, font, content.text) > area.right - area.left)
 	{
 		// There is room for a second line on paper.
 		std::size_t split = std::string::npos;
@@ -641,8 +843,8 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 	const Strip* const strip = view.desk->FindStrip(view.position, placed.id);
 	if (strip == nullptr)
 		return;
-	const Palette& palette = PaletteOf(view.paper);
-	const Metrics& metrics = MetricsOf(view.size, view.paper);
+	const Palette& palette = PaletteOf(view.look);
+	const Metrics& metrics = MetricsOf(view.size, view.look);
 	StripArea area = placed;
 	OffsetRect(&area.area, offset.x, offset.y);
 	const RECT inner = InnerOf(area.area, metrics);
@@ -652,8 +854,8 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 	if (strip->info || flight == nullptr)
 	{
 		const COLORREF face = InfoFace(strip->colour);
-		light = strip->colour == InfoColour::Red || (view.paper && strip->colour == InfoColour::Orange);
-		if (view.paper)
+		light = strip->colour == InfoColour::Red || (view.Paper() && strip->colour == InfoColour::Orange);
+		if (view.Paper())
 			PaintSign(dc, view, area.area, strip->colour == InfoColour::Orange ? RGB(236, 100, 44) : face,
 				strip->colour == InfoColour::Yellow ? Mix(face, RGB(0, 0, 0), 30) : kSign, strip->id);
 		else
@@ -663,14 +865,14 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		}
 		RECT text = inner;
 		InflateRect(&text, -6, 0);
-		Text(dc, view.size, view.paper ? Font::Sign : Font::Callsign, strip->text, text, view.paper ? DT_CENTER : DT_LEFT, light ? RGB(255, 255, 255) : RGB(16, 16, 16));
+		Text(dc, view.size, view.Paper() ? Font::Sign : Font::Callsign, strip->text, text, view.Paper() ? DT_CENTER : DT_LEFT, light ? RGB(255, 255, 255) : RGB(16, 16, 16));
 	}
 	else
 	{
 		const Kind kind = view.desk->KindOf(view.position, *flight);
 		const COLORREF face = palette.face[static_cast<int>(kind)];
-		const COLORREF line = Mix(face, RGB(0, 0, 0), view.paper ? 42 : 34);
-		if (view.paper)
+		const COLORREF line = Mix(face, RGB(0, 0, 0), view.Paper() ? 42 : 34);
+		if (view.Paper())
 		{
 			// The paper ends where the button is, and without one it covers all of the holder.
 			PaintHolder(dc, area.area, palette.holder[static_cast<int>(kind)]);
@@ -701,7 +903,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		}
 		for (const BoxArea& box : area.boxes)
 		{
-			if (metrics.twoLines && view.paper)
+			if (metrics.twoLines && view.look != Look::Digital)
 				break;		// a form has its own
 			if (box.area.right < inner.right)
 				ESFlightStripBay::Fill(dc, { box.area.right - 1, box.area.top, box.area.right, box.area.bottom }, line);
@@ -714,7 +916,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		{
 			const int middle = (inner.top + inner.bottom) / 2;
 			const LONG end = area.boxes.empty() ? inner.right : area.boxes.back().area.left - 2;
-			if (view.paper)
+			if (view.Paper())
 			{
 				// By hand, so not quite straight.
 				Gdiplus::Graphics graphics(dc);
@@ -736,7 +938,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 
 	if (strip->fresh)
 	{
-		Outline(dc, area.area, view.paper ? kAlert : kFresh, 2);
+		Outline(dc, area.area, view.Paper() ? kAlert : kFresh, 2);
 		POINT corner[3] = { { area.area.left, area.area.top }, { area.area.left + 11, area.area.top }, { area.area.left, area.area.top + 11 } };
 		SetDCBrushColor(dc, kAlert);
 		SetDCPenColor(dc, kAlert);
@@ -747,15 +949,26 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		SelectObject(dc, pen);
 	}
 	if (!strip->info && view.selected == strip->id)
-		Outline(dc, area.area, kSelected, metrics.holder);
+		Outline(dc, area.area, kSelected, view.Jersey() ? 2 : metrics.holder);
 }
 
 void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
 {
-	const Palette& palette = PaletteOf(view.paper);
-	ESFlightStripBay::Fill(dc, bay.header, palette.header);
-	ESFlightStripBay::Fill(dc, bay.body, palette.body);
-	if (view.paper)
+	const Palette& palette = PaletteOf(view.look);
+	if (view.Jersey())
+	{
+		const unsigned style = StyleOf(*bay.bay);
+		ESFlightStripBay::Fill(dc, bay.body, (style & kRed) != 0 ? kRedBay : (style & kLight) != 0 ? kLightBay : palette.body);
+		for (int x = bay.rail.left; x < bay.rail.right; ++x)
+			ESFlightStripBay::Fill(dc, { x, bay.rail.top, x + 1, bay.rail.bottom }, Mix(RGB(118, 114, 112), RGB(38, 37, 38), 100 * (x - bay.rail.left) / (bay.rail.right - bay.rail.left)));
+		PaintJerseyTitle(dc, view, bay);
+	}
+	else
+	{
+		ESFlightStripBay::Fill(dc, bay.header, palette.header);
+		ESFlightStripBay::Fill(dc, bay.body, palette.body);
+	}
+	if (view.Paper())
 	{
 		// The rim of the tray, and the two rails that the holders lie on.
 		if (bay.body.bottom > bay.body.top)
@@ -770,22 +983,25 @@ void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
 			}
 		}
 	}
-	const std::size_t count = view.desk->StripsIn(view.position, *bay.bay).size();
-	RECT title = bay.header;
-	InflateRect(&title, -6, 0);
-	const LONG right = title.right;
-	title.right -= 40;
-	const std::string name = (bay.folded ? "+ " : "") + std::string(bay.bay->title);
-	if (view.paper)
+	if (!view.Jersey())
 	{
-		const LONG end = std::min<LONG>(title.right, title.left + WidthOf(dc, view.size, Font::Text, name));
-		ESFlightStripBay::Fill(dc, { title.left - 4, title.top + 2, end + 4, title.bottom - 2 }, RGB(244, 244, 242));
+		const std::size_t count = view.desk->StripsIn(view.position, *bay.bay).size();
+		RECT title = bay.header;
+		InflateRect(&title, -6, 0);
+		const LONG right = title.right;
+		title.right -= 40;
+		const std::string name = (bay.folded ? "+ " : "") + std::string(bay.bay->title);
+		if (view.Paper())
+		{
+			const LONG end = std::min<LONG>(title.right, title.left + WidthOf(dc, view.size, Font::Text, name));
+			ESFlightStripBay::Fill(dc, { title.left - 4, title.top + 2, end + 4, title.bottom - 2 }, RGB(244, 244, 242));
+		}
+		Text(dc, view.size, Font::Text, name, title, DT_LEFT, palette.headerText);
+		title.left = title.right;
+		title.right = right;
+		if (count > 0)
+			Text(dc, view.size, Font::Text, std::to_string(count), title, DT_RIGHT, palette.count);
 	}
-	Text(dc, view.size, Font::Text, name, title, DT_LEFT, palette.headerText);
-	title.left = title.right;
-	title.right = right;
-	if (count > 0)
-		Text(dc, view.size, Font::Text, std::to_string(count), title, DT_RIGHT, palette.count);
 	if (bay.folded || bay.body.bottom <= bay.body.top)
 		return;
 
@@ -841,7 +1057,7 @@ void Painter::PaintTip(HDC dc, const View& view)
 				const LONG height = text + 8;
 				const LONG width = std::min<LONG>(static_cast<LONG>(view.tip.size()) * text * 70 / 100 + 14, content.right - content.left);
 				const LONG left = std::max(content.left, std::min(box.area.left, content.right - width));
-				const bool above = seen.bottom + height > content.bottom || (view.paper && box.id == BoxId::Type && seen.top - height >= content.top);
+				const bool above = seen.bottom + height > content.bottom || (view.Paper() && box.id == BoxId::Type && seen.top - height >= content.top);
 				const LONG top = above ? seen.top - height : seen.bottom;
 				const RECT area = { left, top, left + width, top + height };
 				ESFlightStripBay::Fill(dc, area, RGB(255, 255, 225));
@@ -855,7 +1071,7 @@ void Painter::PaintTip(HDC dc, const View& view)
 
 void Painter::Paint(HDC dc, const RECT& client, const View& view)
 {
-	const Palette& palette = PaletteOf(view.paper);
+	const Palette& palette = PaletteOf(view.look);
 	ESFlightStripBay::Fill(dc, client, palette.board);
 	if (view.desk == nullptr)
 		return;

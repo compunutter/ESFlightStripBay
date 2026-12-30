@@ -35,7 +35,7 @@ struct Metrics
 };
 
 // A strip of paper is as high as the lines that are printed on it need.
-const Metrics& MetricsOf(Size size, bool paper = false);
+const Metrics& MetricsOf(Size size, Look look = Look::Digital);
 
 // What the holder leaves free of a strip.
 RECT InnerOf(const RECT& strip, const Metrics& metrics);
@@ -65,6 +65,8 @@ struct BayArea
 {
 	const Bay* bay;
 	RECT area, header, body;
+	RECT rail = { 0, 0, 0, 0 };		// the dark edge beside the strips at Jersey
+	RECT sort = { 0, 0, 0, 0 }, plan = { 0, 0, 0, 0 };	// and the buttons in its title
 	bool folded = false;
 	int content = 0;	// height that all strips need
 	int scroll = 0;		// how far they are scrolled away from the front
@@ -92,7 +94,7 @@ bool IsMerged(Position position, int width, Size size, int columns);
 // With no number of columns there are as many as the area has room for. A number is kept
 // whatever the area is like, up to what the board can be divided into.
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
-	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int columns = 0, bool paper = false);
+	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int columns = 0, Look look = Look::Digital);
 
 // Divides a height. Everybody gets what they need if that is possible, and the shares are by
 // weight as far as it leaves a choice.

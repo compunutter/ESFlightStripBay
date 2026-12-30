@@ -21,7 +21,7 @@ struct Palette
 	bool paper;
 };
 
-const Palette& PaletteOf(bool paper);
+const Palette& PaletteOf(Look look);
 
 // Everything there is to see in a strip bay window.
 struct View
@@ -29,7 +29,7 @@ struct View
 	const Desk* desk = nullptr;
 	Position position = Position::Tower;
 	Size size = Size::Medium;
-	bool paper = false;
+	Look look = Look::Digital;
 	Frame frame;
 	Scene scene;
 
@@ -46,6 +46,9 @@ struct View
 	Stroke stroke;
 
 	std::string hint;		// shown while there is nothing else
+
+	bool Paper() const { return look == Look::Paper; }
+	bool Jersey() const { return look == Look::Jersey; }
 };
 
 class Painter
@@ -59,7 +62,7 @@ public:
 	void Paint(HDC dc, const RECT& client, const View& view);
 
 	// Strips of paper are printed, and what the controller decides is written on them.
-	enum class Font { Callsign, Text, Tiny, PrintCallsign, PrintText, PenText, Sign };
+	enum class Font { Callsign, Text, Tiny, PrintCallsign, PrintText, PenText, Sign, PlainCallsign, Plain };	// the last two are those of Jersey
 	void Text(HDC dc, Size size, Font font, const std::string& text, RECT area, UINT format, COLORREF colour);
 	bool Fits(HDC dc, Size size, Font font, const std::string& text, int width);	// without cutting anything off
 
@@ -84,6 +87,9 @@ private:
 	void PaintStrip(HDC dc, const View& view, const BayArea& bay, const StripArea& strip, POINT offset);
 	void PaintBox(HDC dc, const View& view, const Flight& flight, const BoxArea& box, Kind kind, int sequence);
 	void PaintTip(HDC dc, const View& view);
+	void PaintJerseyBar(HDC dc, const View& view, const BarItem& item);
+	void PaintJerseyTitle(HDC dc, const View& view, const BayArea& bay);
+	void PaintButton(HDC dc, const View& view, const RECT& area, const std::string& text, COLORREF face, COLORREF ink, bool pressed);
 	void PaintInk(HDC dc, const View& view, const RECT& area, const Stroke& stroke, bool light);
 
 	std::map<int, Fonts> m_Fonts;
@@ -113,5 +119,6 @@ private:
 
 void Fill(HDC dc, const RECT& area, COLORREF colour);
 void Outline(HDC dc, RECT area, COLORREF colour, int thickness);
+void PaintRaised(HDC dc, const RECT& area, COLORREF colour, bool pressed);	// a button of Jersey
 
 } // namespace ESFlightStripBay

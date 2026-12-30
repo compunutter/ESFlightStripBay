@@ -177,7 +177,7 @@ void CESFlightStripBayPlugin::NewWindow(BayWindow& beside)
 
 	WindowSettings settings = beside.Settings();
 	const Position* const now = std::find(std::begin(kPositionOrder), std::end(kPositionOrder), settings.position);
-	settings.position = kPositionOrder[(now - kPositionOrder + 1) % kPositions];
+	settings.position = kPositionOrder[(now - kPositionOrder + 1) % kChoices];
 	settings.automatic = false;		// two windows with the same strips would be no use
 	settings.dock = settings.dock == Dock::Apart && !settings.maximized ? Dock::Apart : Dock::Free;		// also outside EuroScope
 	settings.collapsed = false;
@@ -744,7 +744,7 @@ void CESFlightStripBayPlugin::OnFunctionCall(int FunctionId, const char* sItemSt
 	POINT cursor = {};
 	GetCursorPos(&cursor);
 	if (FunctionId == kFunctionNext)
-		window->Do(callsign, m_Desk.Next(window->Settings().position, callsign));
+		window->Do(callsign, m_Desk.Next(window->Board(), callsign));
 	else if (FunctionId == kFunctionMenu)
 		window->OpenStripMenu(callsign, cursor);
 	else if (FunctionId == kFunctionNote)
@@ -791,8 +791,8 @@ Position CESFlightStripBayPlugin::Board()
 	const bool known = PositionFor(m_Login, position);
 	for (const auto& window : m_Windows)
 		if (known && window->Settings().position == position)
-			return position;
-	return m_Windows.empty() ? position : m_Windows.front()->Settings().position;
+			return window->Board();
+	return m_Windows.empty() ? position : m_Windows.front()->Board();
 }
 
 // A window that has the strip, if possible the one for the login and one that can be seen.
@@ -804,8 +804,8 @@ BayWindow* CESFlightStripBayPlugin::WindowWith(const std::string& callsign)
 	for (const auto& window : m_Windows)
 	{
 		const WindowSettings& settings = window->Settings();
-		const Strip* const strip = m_Desk.FindStrip(settings.position, callsign);
-		const int value = (settings.shown ? 2 : 0) + (settings.position == first ? 1 : 0);
+		const Strip* const strip = m_Desk.FindStrip(window->Board(), callsign);
+		const int value = (settings.shown ? 2 : 0) + (window->Board() == first ? 1 : 0);
 		if (callsign.empty() || strip == nullptr || strip->bay == BayId::Hidden || value <= most)
 			continue;
 		best = window.get();
@@ -897,7 +897,7 @@ void CESFlightStripBayPlugin::Run(const Command& command, BayWindow& window)
 	case Command::What::Automatic: window.SetPosition(window.Settings().position, true); break;
 	case Command::What::Size: window.SetSize(static_cast<Size>(command.number)); break;
 	case Command::What::Columns: window.SetColumns(command.number); break;
-	case Command::What::Paper: window.SetPaper(command.number != 0); break;
+	case Command::What::Look: window.SetLook(static_cast<Look>(command.number)); break;
 	case Command::What::Dock: window.SetDock(static_cast<Dock>(command.number)); break;
 	case Command::What::Outside: window.SetOutside(); break;
 	case Command::What::Opacity: window.SetOpacity(command.number); break;
@@ -940,7 +940,7 @@ void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
 			m_Desk.SetService(callsign, command.text);
 		else if (BayWindow* const window = WindowWith(callsign))
 		{
-			const Position position = window->Settings().position;
+			const Position position = window->Board();
 			if (command.what == Command::What::StripNext)
 				window->Do(callsign, m_Desk.Next(position, callsign));
 			else if (command.what == Command::What::StripAction)

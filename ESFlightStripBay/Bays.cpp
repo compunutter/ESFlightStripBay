@@ -109,6 +109,41 @@ const std::vector<Bay> kTowerGroundApproach =
 	{ BayId::Transits, "TRANSITS", "TRN", 3, 3, true, Order::Queue, Grouping::None, 1 },
 };
 
+const unsigned kNoButtons = 16;		// only so that it is not 0, which stands for unknown
+
+// As photographed at Jersey. Tower has the ground as well. The weights are the heights on the screen,
+// and every bay fills from the bottom.
+const std::vector<Bay> kJerseyTower =
+{
+	{ BayId::Pending, "Pending Departures", "PEND", 0, 43, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts | kPlans },
+	{ BayId::Cleared, "Contact Clearance", "CLR", 0, 28, true, Order::Queue, Grouping::None, 2, false, {}, kSorts },
+	{ BayId::TaxiOut, "Taxi 1", "TX1", 0, 29, true, Order::Queue, Grouping::None, 4, false, {}, kSorts | kPlans },
+	{ BayId::Final, "Arrival Sequence", "ARR", 1, 48, true, Order::Time, Grouping::None, 4, false, {}, kSorts },
+	{ BayId::Runway, "Active Runway", "RWY", 1, 25, true, Order::Queue, Grouping::None, 6, false, {}, kRed | kSorts | kPlans },
+	{ BayId::Holding, "Holding Point", "HP", 1, 27, true, Order::Queue, Grouping::None, 5, false, {}, kSorts | kPlans },
+	{ BayId::Inbound, "Pending Arrivals", "INB", 2, 35, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::Airborne, "Airborne", "AIR", 2, 36, true, Order::Queue, Grouping::None, 7, false, {}, kSorts },
+	{ BayId::TaxiIn, "Taxi 2", "TX2", 2, 29, true, Order::Queue, Grouping::None, 7, false, {}, kSorts | kPlans },
+};
+
+// The radar controller, "Jersey Zone". The bays are by the side that the traffic comes from or goes to.
+const std::vector<Bay> kJerseyZone =
+{
+	{ BayId::Domestic, "Domestic Bay", "DOM", 0, 9, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts | kPlans },
+	{ BayId::InWest, "Pending Inbounds Western", "PW", 0, 13, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::West, "Active Bay Western", "W", 0, 39, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::NonAirways, "Pending In NON airways", "NON", 0, 39, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::InNorth, "Pending Inbounds Northern", "PN", 1, 23, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::North, "Active Bay Northern", "N", 1, 55, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::FromTower, "Transfer from App/Twr", "XFER", 1, 22, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::InEast, "Pending Inbounds Eastern", "PE", 2, 13, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::East, "Active Bay Eastern", "E", 2, 19, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::InSouth, "Pending Inbounds Southern", "PS", 2, 13, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::South, "Active Bay Southern", "S", 2, 18, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::GuernseyDepartures, "Guernsey Departures", "GUR", 2, 15, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::PendingDepartures, "Pending Departures", "DEP", 2, 22, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+};
+
 // In one column a combined board would have more bays than anyone can read. What flies is above
 // the runway and what is on the ground below it, and the closer to the runway the sooner it acts.
 std::vector<Bay> Merge(Position position)
@@ -125,7 +160,15 @@ std::vector<Bay> Merge(Position position)
 		*FindBay(position, BayId::TaxiIn),
 	};
 	for (Bay& bay : merged)
+	{
 		bay.parts.erase(std::remove_if(bay.parts.begin(), bay.parts.end(), [&](BayId part) { return FindBay(position, part) == nullptr; }), bay.parts.end());
+		if (position == Position::JerseyTower && !bay.parts.empty())
+		{
+			bay.title = bay.id == BayId::MergedAirborne ? "Airborne" : bay.id == BayId::MergedArrivals ? "Arrivals" : "Departures";
+			bay.fromBottom = true;
+			bay.style = kSorts | kPlans;
+		}
+	}
 	return merged;
 }
 
@@ -133,7 +176,33 @@ std::vector<Bay> Merge(Position position)
 
 bool IsCombined(Position position)
 {
-	return position == Position::All || position == Position::TowerGround || position == Position::TowerGroundApproach;
+	return position == Position::All || position == Position::TowerGround || position == Position::TowerGroundApproach || position == Position::JerseyTower;
+}
+
+Position BoardFor(Position position, Look look)
+{
+	if (look != Look::Jersey)
+		return position;
+	return position == Position::Tower ? Position::JerseyTower : position == Position::Approach ? Position::JerseyZone : position;
+}
+
+unsigned StyleOf(const Bay& bay)
+{
+	if (bay.style != 0)
+		return bay.style;
+	switch (bay.id)
+	{
+	case BayId::Runway: return kRed | kSorts | kPlans;
+	case BayId::Pending:
+	case BayId::Arrivals:
+	case BayId::TowerPending:
+	case BayId::Inbound:
+	case BayId::PendingArrivals:
+	case BayId::PendingDepartures:
+	case BayId::Offered:
+	case BayId::AreaPending: return kLight | kSorts | kPlans;
+	default: return kSorts | kPlans;
+	}
 }
 
 const std::vector<Bay>& BaysOf(Position position)
@@ -146,6 +215,8 @@ const std::vector<Bay>& BaysOf(Position position)
 	case Position::Area: return kArea;
 	case Position::TowerGround: return kTowerGround;
 	case Position::TowerGroundApproach: return kTowerGroundApproach;
+	case Position::JerseyTower: return kJerseyTower;
+	case Position::JerseyZone: return kJerseyZone;
 	default: return kAll;
 	}
 }
@@ -163,7 +234,8 @@ const std::vector<Bay>& MergedBaysOf(Position position)
 	static const std::vector<Bay> kTowerGroundMerged = Merge(Position::TowerGround);
 	static const std::vector<Bay> kTowerGroundApproachMerged = Merge(Position::TowerGroundApproach);
 	static const std::vector<Bay> kAllMerged = Merge(Position::All);
-	return position == Position::TowerGround ? kTowerGroundMerged : position == Position::TowerGroundApproach ? kTowerGroundApproachMerged : kAllMerged;
+	static const std::vector<Bay> kJerseyTowerMerged = Merge(Position::JerseyTower);
+	return position == Position::JerseyTower ? kJerseyTowerMerged : position == Position::TowerGround ? kTowerGroundMerged : position == Position::TowerGroundApproach ? kTowerGroundApproachMerged : kAllMerged;
 }
 
 int ColumnsOf(Position position)
@@ -173,13 +245,13 @@ int ColumnsOf(Position position)
 
 const char* NameOf(Position position)
 {
-	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS", "TOWER AND GROUND", "TOWER, GROUND AND APPROACH" };
+	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS", "TOWER AND GROUND", "TOWER, GROUND AND APPROACH", "TOWER", "ZONE" };
 	return names[static_cast<int>(position)];
 }
 
 const char* TabOf(Position position)
 {
-	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL", "TWR+GND", "TWR+GND+APP" };
+	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL", "TWR+GND", "TWR+GND+APP", "TWR", "ZONE" };
 	return names[static_cast<int>(position)];
 }
 

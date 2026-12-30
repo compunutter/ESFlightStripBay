@@ -53,11 +53,14 @@ struct Marks
 	bool grounded = false;			// has been seen on the ground before its departure
 	bool taxied = false;			// has been seen moving before its departure
 	bool flown = false;				// has been seen in the air
+	bool worked = false;			// this controller has tracked it
 	std::string runway;				// chosen here instead of EuroScope's
 	std::string airborneAt, landedAt;
 	std::string note;
 	std::string service;			// one of kServices, or none
 	std::string qnh;				// that the pilot has read back, such as 1013
+	std::string point;				// holding point, or whatever takes the place of the stand
+	std::string atis;				// the letter that the pilot has
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
 };
 
@@ -154,6 +157,9 @@ public:
 	void SetRunway(const std::string& callsign, const std::string& runway);
 	void SetNote(const std::string& callsign, const std::string& note);
 	void SetQnh(const std::string& callsign, const std::string& qnh);
+	void SetPoint(const std::string& callsign, const std::string& point);
+	void SetAtis(const std::string& callsign, const std::string& letter);
+	void SetLanded(const std::string& callsign);	// now
 
 	// Whether the note, and the scratch pad with it, goes when the aircraft is cleared for take-off
 	// here or has vacated.
@@ -165,6 +171,8 @@ public:
 	void SetReleases(bool releases) { m_Releases = releases; }
 	bool Releases() const { return m_Releases; }
 	bool HasReleaseBox(Position position, const std::string& callsign) const;
+	bool MayRelease(Position position, const std::string& callsign) const;		// whatever the user has chosen
+	const ActiveRunway* Home() const;	// a runway of the controller's airport, for where that is
 
 	// Also for aircraft that have no strip, as those in EuroScope's own lists may have none. Whoever
 	// knows that they are still there has to say so, or they are forgotten. False for an unknown service.
@@ -188,6 +196,8 @@ public:
 	// Whether a strip from another controller is of any use on this board.
 	bool Accepts(Position position, const Flight& flight) const;
 	bool Recover(Position position);
+	bool Recover(Position position, const std::string& callsign);
+	void Resort(Position position, const Bay& bay);	// as it was before anyone moved strips
 
 private:
 	// What EuroScope has been told but may not know yet, as it comes back from the server.
@@ -210,6 +220,8 @@ private:
 	Board& BoardOf(Position position) { return m_Boards[static_cast<int>(position)]; }
 	Strip* Get(Position position, const std::string& id);
 	bool IsHome(const std::string& airport) const;
+	bool IsNear(const std::string& airport) const;
+	BayId AutomaticZone(const Flight& flight, const Marks& marks, BayId before) const;
 	BayId Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const;
 	BayId AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const;
 	bool WithRadar(Position position) const;
