@@ -291,4 +291,104 @@ inline void FillSector(Desk& desk)
 	desk.Update(flights, At(12, 30, 25));
 }
 
+// Jersey as in the photographs, for its Tower and for its radar controller.
+inline void FillJersey(Desk& desk)
+{
+	desk.SetAirports({ "EGJJ" });
+	desk.SetTransition(6000);
+	desk.SetPressure("EGJJ", "Q1024");
+	desk.SetRunways({ { "EGJJ", "26", true, true, 49.21, -2.18 } });
+	const GroundState none = GroundState::None;
+	const auto out = [](const char* callsign, const char* type, char wake, const char* to, const char* sid, const char* stand, const char* squawk, const char* time, int cruise, GroundState ground, bool clearance, int towards)
+	{
+		Flight flight = Out(callsign, type, wake, to, sid, stand, squawk, time, cruise, ground, clearance);
+		flight.origin = "EGJJ";
+		flight.departureRunway = "26";
+		flight.towards = towards;
+		flight.nextController = "EGJJ_C_APP";
+		flight.nextId = "JJC";
+		flight.nextFrequency = "125.205";
+		return flight;
+	};
+	const auto in = [](const char* callsign, const char* type, char wake, const char* from, const char* star, const char* squawk, double distance, int altitude, int cleared, Control control, int bearing)
+	{
+		Flight flight = In(callsign, type, wake, from, star, "", squawk, distance, altitude, cleared, control);
+		flight.destination = "EGJJ";
+		flight.arrivalRunway = "26";
+		flight.bearing = bearing;
+		flight.nextController = "EGJJ_APP";
+		flight.nextId = "JJR";
+		flight.nextFrequency = "120.305";
+		return flight;
+	};
+	std::vector<Flight> flights =
+	{
+		out("NJU644N", "C56X", 'L', "EGBB", "RST2C", "", "1206", "1210", 15000, GroundState::Taxi, true, 10),
+		out("EZY38DB", "A320", 'M', "EGKK", "ORTAC2C", "11", "5241", "1225", 23000, GroundState::Taxi, true, 40),
+		out("BAW9TK", "A319", 'M', "EGLL", "ORTAC2C", "8", "5243", "1235", 23000, GroundState::Push, true, 40),
+		out("LOG41CJ", "AT76", 'M', "EGHI", "ORTAC2C", "4", "5246", "1240", 9000, none, true, 20),
+		out("EZY61PV", "A320", 'M', "EGGP", "SKERY2C", "10", "", "1255", 32000, none, false, 350),
+		out("GJSYA", "PA28", 'L', "LFRD", "", "", "", "1300", 0, none, false, 180),
+		in("BAW2773", "A320", 'M', "EGLL", "ORTAC1J", "5230", 4.1, 1300, kClearedIls, Control::NotConcerned, 90),
+		in("EXS1EA", "B738", 'M', "EGCC", "SKERY1J", "5233", 9.4, 3000, 3000, Control::NotConcerned, 60),
+		in("EZY74NG", "A20N", 'M', "EGNT", "SKERY1J", "5235", 22.0, 7000, 6000, Control::NotConcerned, 340),
+		in("NFA81R", "DA62", 'L', "LFRD", "", "5237", 27.0, 5000, 4000, Control::OfferedToMe, 170),
+		in("BAW45KM", "A319", 'M', "EGLL", "ORTAC1J", "5250", 48.0, 16000, 9000, Control::Mine, 20),
+		in("EZY19XA", "A320", 'M', "EGGW", "ORTAC1J", "5252", 66.0, 20000, 0, Control::Notified, 25),
+		in("VJT773", "GLEX", 'M', "LFMN", "", "5254", 70.0, 24000, 0, Control::Notified, 110),
+		in("DLH4RX", "E190", 'M', "EDDL", "", "5256", 44.0, 15000, 10000, Control::Mine, 80),
+		in("RYR3CP", "B738", 'M', "LEPA", "", "5258", 52.0, 17000, 11000, Control::Mine, 175),
+		in("GOJSY", "C172", 'L', "EGTE", "", "7010", 40.0, 2000, 0, Control::Notified, 330),
+	};
+	flights[15].rules = flights[5].rules = 'V';
+	flights[15].cruise = 0;
+	flights[3].cleared = 5000;
+
+	Flight away = out("LOG66EK", "AT76", 'M', "EGHI", "ORTAC2C", "", "5247", "1200", 9000, GroundState::Depart, true, 20);
+	away.groundSpeed = 180;
+	away.altitude = 3100;
+	away.verticalSpeed = 1400;
+	away.fromOrigin = 5.0;
+	flights.push_back(away);
+	Flight guernsey = out("AUR2DH", "AT76", 'M', "EGKK", "ORTAC1W", "", "5261", "1220", 17000, GroundState::Taxi, true, 40);
+	guernsey.origin = "EGJB";
+	guernsey.departureRunway = "27";
+	flights.push_back(guernsey);
+	Flight domestic = out("AUR521", "D228", 'L', "EGJB", "", "", "1203", "1158", 2000, GroundState::Depart, true, 310);
+	domestic.groundSpeed = 160;
+	domestic.altitude = 2000;
+	domestic.fromOrigin = 11.0;
+	domestic.toDestination = 14.0;
+	domestic.control = Control::Mine;
+	flights.push_back(domestic);
+	Flight over = Through("RYR8GK", "B738", 'M', "EIDW", "LEMD", "2217", 19000, 19000, "SKERY", 19000, -1, "DIN", 19000, 9, "LFRR_CTR", Control::Mine, "SKERY DIN");
+	over.nextFrequency = "125.500";
+	over.bearing = 300;
+	flights.push_back(over);
+	Flight west = Through("EIN44M", "A320", 'M', "EICK", "LFPG", "2231", 21000, 0, "TUNIT", 21000, 6, "LUSIT", 21000, 17, "LFRR_CTR", Control::Notified, "TUNIT LUSIT");
+	west.bearing = 275;
+	flights.push_back(west);
+
+	std::vector<Flight> before = flights;
+	before[16].groundSpeed = 0;
+	before[16].verticalSpeed = 0;
+	before[16].fromOrigin = 0.4;
+	desk.Update(before, At(12, 6, 10));
+	desk.Perform(Position::JerseyTower, "LOG66EK", Action::TakeOff);
+	desk.Update(flights, At(12, 8, 30));
+	const Position tower = Position::JerseyTower;
+	desk.Perform(tower, "NJU644N", Action::HoldingPoint);
+	desk.Perform(tower, "NJU644N", Action::LineUp);
+	desk.SetPoint("NJU644N", "A1");
+	desk.SetNote("NJU644N", "A04DT");
+	desk.SetAtis("NJU644N", "I");
+	desk.SetQnh("NJU644N", "1024");
+	desk.SetPoint("EZY38DB", "A");
+	desk.SetAtis("EZY38DB", "I");
+	desk.SetQnh("EZY38DB", "1023");
+	desk.SetQnh("BAW45KM", "1024");
+	desk.SetService("GOJSY", "BS");
+	desk.Update(flights, At(12, 10, 25));
+}
+
 } // namespace Sample

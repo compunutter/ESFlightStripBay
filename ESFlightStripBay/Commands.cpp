@@ -36,7 +36,8 @@ const Word kWindowWords[] =
 	{ "auto", Command::What::Automatic, 0 },
 	{ "small", Command::What::Size, static_cast<int>(Size::Small) }, { "medium", Command::What::Size, static_cast<int>(Size::Medium) },
 	{ "touch", Command::What::Size, static_cast<int>(Size::Large) }, { "large", Command::What::Size, static_cast<int>(Size::Large) },
-	{ "paper", Command::What::Paper, 1 }, { "electronic", Command::What::Paper, 0 },
+	{ "paper", Command::What::Look, static_cast<int>(Look::Paper) }, { "electronic", Command::What::Look, static_cast<int>(Look::Digital) },
+	{ "digital", Command::What::Look, static_cast<int>(Look::Digital) }, { "jersey", Command::What::Look, static_cast<int>(Look::Jersey) },
 	{ "float", Command::What::Dock, static_cast<int>(Dock::Free) }, { "left", Command::What::Dock, static_cast<int>(Dock::Left) },
 	{ "right", Command::What::Dock, static_cast<int>(Dock::Right) }, { "bottom", Command::What::Dock, static_cast<int>(Dock::Bottom) },
 	{ "detach", Command::What::Dock, static_cast<int>(Dock::Apart) }, { "attach", Command::What::Dock, static_cast<int>(Dock::Free) },
@@ -187,7 +188,7 @@ bool ParseCommand(const std::string& line, Command& command)
 const char* WindowUsage()
 {
 	return "Usage: .strips, or with on, off, gnd, twr, app, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, airlines FILE, aircraft FILE, small, medium, touch, columns 1, columns auto, "
-		"paper, electronic, left, right, bottom, float, outside, detach, opacity 80, top, write, collapse, reset, new, list, update. For one window .strips 2, or with any of these or remove";
+		"digital, jersey, paper, left, right, bottom, float, outside, detach, opacity 80, top, write, collapse, reset, new, list, update. For one window .strips 2, or with any of these or remove";
 }
 
 const char* StripUsage()
@@ -200,7 +201,7 @@ std::string ToText(const WindowSettings& settings)
 {
 	std::ostringstream text;
 	text << "position=" << static_cast<int>(settings.position) << " auto=" << settings.automatic << " size=" << static_cast<int>(settings.size)
-		<< " paper=" << settings.paper << " dock=" << static_cast<int>(settings.dock) << " shown=" << settings.shown << " collapsed=" << settings.collapsed
+		<< " paper=" << (settings.look == Look::Paper) << " look=" << static_cast<int>(settings.look) << " dock=" << static_cast<int>(settings.dock) << " shown=" << settings.shown << " collapsed=" << settings.collapsed
 		<< " max=" << settings.maximized << " columns=" << settings.columns << " top=" << settings.top;
 	const auto place = [&](const char* name, const RECT& area)
 		{ text << ' ' << name << '=' << area.left << ',' << area.top << ',' << area.right - area.left << ',' << area.bottom - area.top; };
@@ -242,15 +243,17 @@ WindowSettings FromText(const std::string& text)
 				area = { values[0], values[1], values[0] + values[2], values[1] + values[3] };
 		};
 		if (name == "position")
-			choose(settings.position, kPositions);
+			choose(settings.position, kChoices);
 		else if (name == "auto")
 			settings.automatic = number != 0;
 		else if (name == "size")
 			choose(settings.size, 3);
 		else if (name == "columns")
 			choose(settings.columns, kMostColumns + 1);
-		else if (name == "paper")
-			settings.paper = number != 0;
+		else if (name == "paper")		// all that versions before 1.10 have
+			settings.look = number != 0 ? Look::Paper : Look::Digital;
+		else if (name == "look")
+			choose(settings.look, kLooks);
 		else if (name == "dock")
 			choose(settings.dock, 5);
 		else if (name == "shown")
@@ -271,7 +274,7 @@ WindowSettings FromText(const std::string& text)
 			settings.opacity = number;
 		else if (name == "folded")
 			for (const int bay : values)
-				if (bay > static_cast<int>(BayId::Hidden) && bay <= static_cast<int>(BayId::MergedDepartures))
+				if (bay > static_cast<int>(BayId::Hidden) && bay <= static_cast<int>(kLastBay))
 					settings.folded.insert(static_cast<BayId>(bay));
 	}
 	return settings;

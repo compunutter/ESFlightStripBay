@@ -87,7 +87,9 @@ BayId InfoBay(Position position)
 	{
 	case Position::Ground: return BayId::TaxiOut;
 	case Position::Tower:
+	case Position::JerseyTower:
 	case Position::TowerGround: return BayId::Runway;
+	case Position::JerseyZone: return BayId::North;
 	case Position::Approach:
 	case Position::TowerGroundApproach: return BayId::Transits;
 	default: return BayId::AreaPending;
@@ -435,7 +437,7 @@ void BayWindow::Reset()
 	WindowSettings fresh;
 	fresh.position = m_Settings.position;
 	fresh.automatic = m_Settings.automatic;
-	fresh.paper = m_Settings.paper;
+	fresh.look = m_Settings.look;
 	m_Settings = fresh;
 	m_Scroll.clear();
 	Create();
@@ -473,9 +475,14 @@ void BayWindow::SetColumns(int columns)
 	m_Host.SettingsChanged();
 }
 
-void BayWindow::SetPaper(bool paper)
+void BayWindow::SetLook(Look look)
 {
-	m_Settings.paper = paper;
+	if (look == m_Settings.look)
+		return;
+	Abort();
+	m_Picker.Close();	// what it is about may not be on the other board
+	m_Scroll.clear();
+	m_Settings.look = look;
 	Redraw();
 	m_Host.SettingsChanged();
 }
@@ -604,19 +611,21 @@ const View& BayWindow::Layout()
 	FrameState state;
 	state.position = m_Settings.position;
 	state.size = m_Settings.size;
+	state.look = m_Settings.look;
+	state.selected = HasSelected();
 	state.collapsed = m_Settings.collapsed;
-	state.merged = IsMerged(m_Settings.position, client.right, m_Settings.size, m_Settings.columns);
+	state.merged = IsMerged(Board(), client.right, m_Settings.size, m_Settings.columns);
 	state.floating = m_Settings.dock != Dock::Apart;
 	state.writing = m_Writing;
 	state.qnh = m_Host.Qnh();
 	m_View.desk = &desk;
-	m_View.position = m_Settings.position;
+	m_View.position = Board();
 	m_View.size = m_Settings.size;
-	m_View.paper = m_Settings.paper;
+	m_View.look = m_Settings.look;
 	m_View.frame = Surround(desk, client, state);
-	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, m_Settings.position, m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns, m_Settings.paper);
+	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, Board(), m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns, m_Settings.look);
 	m_View.selected = m_Host.Selected();
-	m_View.hint = desk.At(m_Settings.position).strips.empty() ? m_Host.Hint() : std::string();
+	m_View.hint = desk.At(Board()).strips.empty() ? m_Host.Hint() : std::string();
 	return m_View;
 }
 
@@ -672,7 +681,7 @@ void BayWindow::AddPoint(POINT point)
 	const StripArea* const strip = m_View.scene.Find(m_Id);
 	if (strip == nullptr)
 		return;
-	const RECT inner = InnerOf(strip->area, MetricsOf(m_Settings.size, m_Settings.paper));
+	const RECT inner = InnerOf(strip->area, MetricsOf(m_Settings.size, m_Settings.look));
 	const float width = static_cast<float>(std::max(1L, inner.right - inner.left)), height = static_cast<float>(std::max(1L, inner.bottom - inner.top));
 	const auto part = [](float value) { return std::max(0.0f, std::min(1.0f, value)); };
 	m_View.stroke.push_back({ part((point.x - inner.left) / width), part((point.y - inner.top) / height) });
@@ -685,7 +694,7 @@ void BayWindow::Erase(POINT point)
 		return;
 	const float width = static_cast<float>(std::max(1L, strip->area.right - strip->area.left)), height = static_cast<float>(std::max(1L, strip->area.bottom - strip->area.top));
 	const InkPoint at = { (point.x - strip->area.left) / width, (point.y - strip->area.top) / height };
-	if (m_Host.Strips().EraseInk(m_Settings.position, strip->id, at, 9.0f / width, 11.0f / height))
+	if (m_Host.Strips().EraseInk(Board(), strip->id, at, 9.0f / width, 11.0f / height))
 		Redraw();
 }
 
@@ -726,7 +735,7 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 		return;
 	m_Id = strip->id;
 	m_Box = BoxAt(*strip, point);
-	m_Host.Strips().Look(m_Settings.position, m_Id);
+	m_Host.Strips().Look(Board(), m_Id);
 
 	// With WRITE on, the pen and the mouse write, except where they take hold of the strip or press the button.
 	const bool writes = m_Writing && (source == Source::Pen || source == Source::Mouse);
@@ -775,7 +784,7 @@ void BayWindow::Track(POINT point)
 	{
 	case Mode::Drag:
 		m_View.offset = { point.x - m_Start.x, point.y - m_Start.y };
-		m_View.target = TargetAt(Layout().scene, m_Host.Strips(), m_Settings.position, point, m_Id);
+		m_View.target = TargetAt(Layout().scene, m_Host.Strips(), Board(), point, m_Id);
 		Redraw();
 		break;
 	case Mode::Ink:
@@ -808,8 +817,13 @@ void BayWindow::Up(POINT point)
 	switch (mode)
 	{
 	case Mode::Drag:
-		if (target.valid)
-			m_Host.Strips().Move(m_Settings.position, id, target.bay, target.before, target.group);
+		if (const BarItem* const item = Layout().frame.ItemAt(point))
+		{
+			if (item->id == BarId::Bin)
+				m_Host.Strips().Perform(Board(), id, Action::Remove);
+		}
+		else if (target.valid)
+			m_Host.Strips().Move(Board(), id, target.bay, target.before, target.group);
 		Done();
 		return;
 	case Mode::Ink:
@@ -817,7 +831,7 @@ void BayWindow::Up(POINT point)
 		// A dot is a tap, so the pen can press what a finger can.
 		if (std::abs(point.x - m_Start.x) > 3 || std::abs(point.y - m_Start.y) > 3 || stroke.size() > 6)
 		{
-			m_Host.Strips().AddInk(m_Settings.position, id, stroke);
+			m_Host.Strips().AddInk(Board(), id, stroke);
 			Done();
 		}
 		else
@@ -851,6 +865,13 @@ void BayWindow::Up(POINT point)
 	else if (m_Bay != BayId::Hidden)
 	{
 		if (m_Menu)
+			OpenBayMenu(m_Bay, ToScreen(point));
+		else if (const BayArea* const pressed = m_Header ? Layout().scene.BayAt(point) : nullptr; pressed != nullptr && pressed->bay->id == m_Bay && PtInRect(&pressed->sort, point))
+		{
+			m_Host.Strips().Resort(Board(), *pressed->bay);
+			Done();
+		}
+		else if (pressed != nullptr && pressed->bay->id == m_Bay && PtInRect(&pressed->plan, point))
 			OpenBayMenu(m_Bay, ToScreen(point));
 		else if (m_Header)
 		{
@@ -915,6 +936,7 @@ void BayWindow::Scroll(BayId id, int pixels)
 void BayWindow::ClickBar(const BarItem& item, POINT point)
 {
 	const POINT screen = ToScreen({ point.x, m_View.frame.content.top });
+	const POINT low = ToScreen({ point.x - 40, std::max(m_View.frame.content.top, m_View.frame.content.bottom - 260) });	// above the buttons of Jersey
 	switch (item.id)
 	{
 	case BarId::Tab:
@@ -939,7 +961,7 @@ void BayWindow::ClickBar(const BarItem& item, POINT point)
 		AskForInfo(std::string(), Middle());
 		break;
 	case BarId::Recover:
-		if (m_Host.Strips().Recover(m_Settings.position))
+		if (m_Host.Strips().Recover(Board()))
 			Done();
 		break;
 	case BarId::Write:
@@ -955,6 +977,30 @@ void BayWindow::ClickBar(const BarItem& item, POINT point)
 	case BarId::Title:
 		OpenWindowMenu(screen);
 		break;
+	case BarId::Brightness:
+		OpenBrightness(low);
+		break;
+	case BarId::Edit:
+		if (HasSelected())
+			OpenStripMenu(m_Host.Selected(), Middle());
+		break;
+	case BarId::Find:
+		OpenFind(low);
+		break;
+	case BarId::Force:
+		if (HasSelected())
+			Do(m_Host.Selected(), Action::Assume);
+		break;
+	case BarId::Assign:
+		OpenAssign(low);
+		break;
+	case BarId::Bin:
+		if (HasSelected())
+			Do(m_Host.Selected(), Action::Remove);
+		break;
+	case BarId::ShowBin:
+		OpenBin(low);
+		break;
 	default:
 		break;
 	}
@@ -963,7 +1009,7 @@ void BayWindow::ClickBar(const BarItem& item, POINT point)
 void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 {
 	Desk& desk = m_Host.Strips();
-	const Strip* const strip = desk.FindStrip(m_Settings.position, id);
+	const Strip* const strip = desk.FindStrip(Board(), id);
 	if (strip == nullptr)
 		return;
 	const POINT screen = ToScreen({ point.x + 8, point.y + 12 });
@@ -976,7 +1022,7 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 		m_Host.Select(id);
 	switch (box)
 	{
-	case BoxId::Next: Do(id, desk.Next(m_Settings.position, id)); break;
+	case BoxId::Next: Do(id, desk.Next(Board(), id)); break;
 	case BoxId::Cleared: AskForLevel(id, screen); break;
 	case BoxId::Heading: AskForHeading(id, screen); break;
 	case BoxId::Speed: AskForSpeed(id, screen); break;
@@ -984,12 +1030,18 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::Runway: AskForRunway(id, screen); break;
 	case BoxId::Note: AskForNote(id, screen); break;
 	case BoxId::Service: AskForService(id, screen); break;
-	case BoxId::Release: AskForRelease(id, screen); break;
+	case BoxId::Release:
+		if (m_Settings.look != Look::Jersey || desk.MayRelease(Board(), id))
+			AskForRelease(id, screen);
+		break;
+	case BoxId::Point: AskForPoint(id, screen); break;
+	case BoxId::Atis: AskForAtis(id, screen); break;
+	case BoxId::Time: PressTime(id); break;
 	case BoxId::Qnh:
 	{
 		// One click when it has been read back. Another one, to change it or take it away.
 		const Flight* const flight = desk.Find(id);
-		const std::string now = flight == nullptr ? std::string() : desk.QnhFor(m_Settings.position, *flight);
+		const std::string now = flight == nullptr ? std::string() : desk.QnhFor(Board(), *flight);
 		if (now.empty() || now == desk.MarksOf(id).qnh)
 			AskForQnh(id, screen);
 		else
@@ -1002,7 +1054,7 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::NextSector:
 		AskForController("HANDOFF " + id, screen, [this, id](const std::string& callsign)
 		{
-			m_Host.Strips().Perform(m_Settings.position, id, Action::Handoff, callsign);
+			m_Host.Strips().Perform(Board(), id, Action::Handoff, callsign);
 			Done();
 		}, false);
 		break;
@@ -1019,7 +1071,7 @@ void BayWindow::Do(const std::string& id, Action action)
 		return;
 	if (flight == nullptr || (action != Action::Handoff && action != Action::ToRadar))
 	{
-		desk.Perform(m_Settings.position, id, action);
+		desk.Perform(Board(), id, action);
 		Done();
 		return;
 	}
@@ -1028,23 +1080,23 @@ void BayWindow::Do(const std::string& id, Action action)
 	const bool online = std::any_of(controllers.begin(), controllers.end(), [&](const OnlineController& controller) { return controller.callsign == flight->nextController; });
 	if (online || action == Action::ToRadar)
 	{
-		desk.Perform(m_Settings.position, id, action, online ? flight->nextController : std::string());
+		desk.Perform(Board(), id, action, online ? flight->nextController : std::string());
 		Done();
 		return;
 	}
 	AskForController("HANDOFF " + id, Middle(), [this, id](const std::string& callsign)
 	{
 		if (callsign == "release")
-			m_Host.Strips().Perform(m_Settings.position, id, Action::Release);
+			m_Host.Strips().Perform(Board(), id, Action::Release);
 		else
-			m_Host.Strips().Perform(m_Settings.position, id, Action::Handoff, callsign);
+			m_Host.Strips().Perform(Board(), id, Action::Handoff, callsign);
 		Done();
 	}, true);
 }
 
 void BayWindow::Ask(POINT screen, const PickerContent& content, const Picker::Chosen& chosen)
 {
-	m_Picker.Open(m_Window, screen, m_Settings.size == Size::Small ? Size::Medium : m_Settings.size, m_Settings.paper, content, chosen);
+	m_Picker.Open(m_Window, screen, m_Settings.size == Size::Small ? Size::Medium : m_Settings.size, m_Settings.look, content, chosen);
 }
 
 void BayWindow::AskForLevel(const std::string& id, POINT screen)
@@ -1052,8 +1104,8 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
-	const Position role = m_Host.Strips().RoleFor(m_Settings.position, id);
-	const int most = m_Settings.position == Position::All ? 40000 : 28000;	// all the way up
+	const Position role = m_Host.Strips().RoleFor(Board(), id);
+	const int most = Board() == Position::All ? 40000 : 28000;	// all the way up
 	const int transition = m_Host.Strips().Transition();
 	PickerContent content;
 	content.title = "LEVEL " + id;
@@ -1151,8 +1203,8 @@ void BayWindow::AskForSpeed(const std::string& id, POINT screen)
 	content.typed = true;
 	content.label = "220";
 	content.columns = 6;
-	const bool area = m_Host.Strips().RoleFor(m_Settings.position, id) == Position::Area;
-	const int from = area ? 220 : 150, to = area || m_Settings.position == Position::All ? 350 : 300;
+	const bool area = m_Host.Strips().RoleFor(Board(), id) == Position::Area;
+	const int from = area ? 220 : 150, to = area || Board() == Position::All ? 350 : 300;
 	for (int knots = from; knots <= to; knots += 10)
 		Add(content, std::to_string(knots), std::to_string(knots), flight->speed == knots);
 	Add(content, "NONE", "0", flight->speed == 0);
@@ -1193,7 +1245,7 @@ void BayWindow::AskForQnh(const std::string& id, POINT screen)
 	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
-	const std::string given = m_Host.Strips().MarksOf(id).qnh, now = m_Host.Strips().QnhFor(m_Settings.position, *flight);
+	const std::string given = m_Host.Strips().MarksOf(id).qnh, now = m_Host.Strips().QnhFor(Board(), *flight);
 	PickerContent content;
 	content.title = "QNH " + id;
 	content.typed = true;
@@ -1223,7 +1275,7 @@ void BayWindow::AskForRunway(const std::string& id, POINT screen)
 	content.columns = 2;
 	content.typed = true;
 	content.label = "23R";
-	const std::string now = m_Host.Strips().RunwayOf(m_Settings.position, *flight);
+	const std::string now = m_Host.Strips().RunwayOf(Board(), *flight);
 	for (const std::string& name : m_Host.Strips().RunwayNames())
 		Add(content, name, name, name == now);
 	Add(content, "AS FILED", "-");
@@ -1274,13 +1326,13 @@ void BayWindow::AskForService(const std::string& id, POINT screen)
 
 void BayWindow::AskForRelease(const std::string& id, POINT screen)
 {
-	const Strip* const strip = m_Host.Strips().FindStrip(m_Settings.position, id);
+	const Strip* const strip = m_Host.Strips().FindStrip(Board(), id);
 	if (strip == nullptr)
 		return;
 	PickerContent content;
 	content.title = "RELEASE " + id;
 	content.columns = 1;
-	if (strip->bay == BayId::PendingDepartures)
+	if (strip->bay == BayId::PendingDepartures || strip->bay == BayId::GuernseyDepartures)
 		Add(content, "Approve or reject", std::to_string(static_cast<int>(ReleaseStep::Answer)));
 	Add(content, "Request", std::to_string(static_cast<int>(ReleaseStep::Request)));
 	Add(content, "Status", std::to_string(static_cast<int>(ReleaseStep::Status)));
@@ -1296,7 +1348,7 @@ void BayWindow::AskForRelease(const std::string& id, POINT screen)
 void BayWindow::AskForStrip()
 {
 	PickerContent content;
-	content.title = std::string("NEW STRIP - ") + NameOf(m_Settings.position);
+	content.title = std::string("NEW STRIP - ") + NameOf(Board());
 	content.typed = true;
 	content.keys = m_Settings.size == Size::Large;
 	content.label = "GABCD PA28 circuits";
@@ -1304,14 +1356,14 @@ void BayWindow::AskForStrip()
 	AddHeading(content, "Callsign, type and what you like to add. Enter to finish");
 	Ask(Middle(), content, [this](const std::string& value)
 	{
-		if (m_Host.Strips().Write(m_Settings.position, value))
+		if (m_Host.Strips().Write(Board(), value))
 			Done();
 	});
 }
 
 void BayWindow::AskForInfo(const std::string& id, POINT screen)
 {
-	const Strip* const strip = id.empty() ? nullptr : m_Host.Strips().FindStrip(m_Settings.position, id);
+	const Strip* const strip = id.empty() ? nullptr : m_Host.Strips().FindStrip(Board(), id);
 	PickerContent content;
 	content.title = strip == nullptr ? "INFORMATION STRIP" : "CHANGE STRIP";
 	content.typed = true;
@@ -1336,7 +1388,7 @@ void BayWindow::AskForInfo(const std::string& id, POINT screen)
 	Ask(screen, content, [this, id](const std::string& value)
 	{
 		Desk& desk = m_Host.Strips();
-		const Strip* const old = id.empty() ? nullptr : desk.FindStrip(m_Settings.position, id);
+		const Strip* const old = id.empty() ? nullptr : desk.FindStrip(Board(), id);
 		std::string text = value;
 		InfoColour colour = old == nullptr ? InfoColour::Yellow : old->colour;
 		if (StartsWith(value, "preset:"))
@@ -1352,14 +1404,14 @@ void BayWindow::AskForInfo(const std::string& id, POINT screen)
 		}
 		else if (value == "remove" && old != nullptr)
 		{
-			desk.Perform(m_Settings.position, id, Action::Remove);
+			desk.Perform(Board(), id, Action::Remove);
 			Done();
 			return;
 		}
 		if (old != nullptr)
-			desk.SetInfo(m_Settings.position, id, text, colour);
+			desk.SetInfo(Board(), id, text, colour);
 		else
-			desk.AddInfo(m_Settings.position, InfoBay(m_Settings.position), text, colour);
+			desk.AddInfo(Board(), InfoBay(Board()), text, colour);
 		Done();
 	});
 }
@@ -1390,12 +1442,79 @@ void BayWindow::AskForController(const std::string& title, POINT screen, const P
 	});
 }
 
+// The holding point, which replaces the stand that the UK Controller Plugin gives.
+void BayWindow::AskForPoint(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "STAND / HOLD " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = m_Host.Strips().MarksOf(id).point;
+	content.label = "A1";
+	content.columns = 2;
+	Add(content, flight->stand.empty() ? "CLEAR" : "STAND " + flight->stand, "");
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		if (value.size() > 8)
+			return;
+		m_Host.Strips().SetPoint(id, value);
+		Done();
+	});
+}
+
+void BayWindow::AskForAtis(const std::string& id, POINT screen)
+{
+	const std::string& now = m_Host.Strips().MarksOf(id).atis;
+	PickerContent content;
+	content.title = "ATIS " + id;
+	content.columns = 7;
+	for (char letter = 'A'; letter <= 'Z'; ++letter)
+		Add(content, std::string(1, letter), std::string(1, letter), now == std::string(1, letter));
+	Add(content, "-", "");
+	Ask(screen, content, [this, id](const std::string& value)
+	{
+		m_Host.Strips().SetAtis(id, value);
+		Done();
+	});
+}
+
+// ATD or ATA. Only near the runway, where it cannot be a slip that takes a strip off the ground.
+void BayWindow::PressTime(const std::string& id)
+{
+	Desk& desk = m_Host.Strips();
+	const Position board = Board();
+	const Flight* const flight = desk.Find(id);
+	const Strip* const strip = desk.FindStrip(board, id);
+	if (flight == nullptr || strip == nullptr)
+		return;
+	const Marks& marks = desk.MarksOf(id);
+	const Kind kind = desk.KindOf(board, *flight);
+	const bool back = kind == Kind::Arrival || marks.flown;
+	if (back && marks.landedAt.empty() && kind != Kind::Departure && (strip->bay == BayId::Runway || strip->bay == BayId::TaxiIn || strip->bay == BayId::Vacated))
+		desk.SetLanded(id);
+	else if (!back && marks.airborneAt.empty() && strip->bay == BayId::Runway)
+		desk.Perform(board, id, Action::Airborne);
+	else
+		return;
+	Done();
+}
+
+bool BayWindow::HasSelected()
+{
+	const std::string id = m_Host.Selected();
+	const Strip* const strip = id.empty() ? nullptr : m_Host.Strips().FindStrip(Board(), id);
+	return strip != nullptr && strip->bay != BayId::Hidden;
+}
+
 // ---- menus -----------------------------------------------------------------------------
 
 void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 {
 	Desk& desk = m_Host.Strips();
-	const Position position = m_Settings.position;
+	const Position position = Board();
 	const Strip* const strip = desk.FindStrip(position, id);
 	if (strip == nullptr)
 		return;
@@ -1421,11 +1540,16 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 		Add(content, "Squawk", "squawk");
 		Add(content, "Runway", "runway");
 		Add(content, "Note", "note");
+		if (m_Settings.look == Look::Jersey)
+		{
+			Add(content, "Stand / hold", "point");
+			Add(content, "ATIS", "atis");
+		}
 		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Service))
 			Add(content, "FIS", "service");
 		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Qnh))
 			Add(content, "QNH", "qnh");
-		if (!m_Settings.paper && desk.HasReleaseBox(position, id))
+		if (m_Settings.look == Look::Jersey ? desk.MayRelease(position, id) : m_Settings.look == Look::Digital && desk.HasReleaseBox(position, id))
 			Add(content, "Release", "release");
 		Add(content, "Pass strip to", "pass");
 		AddHeading(content, "STRIP");
@@ -1468,6 +1592,10 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			AskForRunway(id, screen);
 		else if (value == "note")
 			AskForNote(id, screen);
+		else if (value == "point")
+			AskForPoint(id, screen);
+		else if (value == "atis")
+			AskForAtis(id, screen);
 		else if (value == "service")
 			AskForService(id, screen);
 		else if (value == "release")
@@ -1512,6 +1640,86 @@ void BayWindow::OpenBayMenu(BayId id, POINT screen)
 	});
 }
 
+void BayWindow::OpenFind(POINT screen)
+{
+	PickerContent content;
+	content.title = "FIND";
+	content.typed = true;
+	content.filter = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.label = "Callsign";
+	content.columns = 4;
+	for (const auto& entry : m_Host.Strips().At(Board()).strips)
+		if (!entry.second.info && entry.second.bay != BayId::Hidden)
+			Add(content, entry.first, entry.first);
+	Ask(screen, content, [this](const std::string& id)
+	{
+		const Strip* const strip = m_Host.Strips().FindStrip(Board(), id);
+		if (strip == nullptr || strip->bay == BayId::Hidden)
+			return;
+		m_Host.Select(id);
+		for (const BayArea& bay : Layout().scene.bays)
+		{
+			if (bay.bay->id != strip->bay && std::find(bay.bay->parts.begin(), bay.bay->parts.end(), strip->bay) == bay.bay->parts.end())
+				continue;
+			const BayId found = bay.bay->id;
+			const std::vector<std::string> strips = m_Host.Strips().StripsIn(Board(), *bay.bay);
+			const Metrics& metrics = MetricsOf(m_Settings.size, m_Settings.look);
+			if (m_Settings.folded.erase(found) != 0)
+				m_Host.SettingsChanged();
+			// Arrange does not let it go further than there are strips.
+			m_Scroll[found] = static_cast<int>(std::find(strips.begin(), strips.end(), id) - strips.begin()) * (metrics.strip + metrics.gap);
+			break;
+		}
+		Done();
+	});
+}
+
+void BayWindow::OpenBin(POINT screen)
+{
+	PickerContent content;
+	content.title = "BIN";
+	content.columns = 3;
+	const std::vector<std::string>& bin = m_Host.Strips().At(Board()).bin;
+	for (auto id = bin.rbegin(); id != bin.rend(); ++id)
+		Add(content, *id, *id);
+	if (bin.empty())
+		AddHeading(content, "There are no strips in it");
+	Ask(screen, content, [this](const std::string& id)
+	{
+		if (m_Host.Strips().Recover(Board(), id))
+			Done();
+	});
+}
+
+void BayWindow::OpenAssign(POINT screen)
+{
+	PickerContent content;
+	content.title = "Assign CJS";
+	content.columns = 4;
+	for (const Position position : kPositionOrder)
+		Add(content, TabOf(BoardFor(position, m_Settings.look)), std::to_string(static_cast<int>(position)), !m_Settings.automatic && m_Settings.position == position);
+	Add(content, "AS LOGIN", "login", m_Settings.automatic);
+	Ask(screen, content, [this](const std::string& value)
+	{
+		if (value == "login")
+			SetPosition(m_Settings.position, true);
+		else
+			SetPosition(static_cast<Position>(std::atoi(value.c_str())), false);
+	});
+}
+
+// The nearest there is to it here.
+void BayWindow::OpenBrightness(POINT screen)
+{
+	PickerContent content;
+	content.title = "OPACITY";
+	content.columns = 4;
+	for (const int percent : { 100, 90, 80, 65 })
+		Add(content, std::to_string(percent) + "%", std::to_string(percent), m_Settings.opacity == percent);
+	Ask(screen, content, [this](const std::string& value) { SetOpacity(std::atoi(value.c_str())); });
+}
+
 void BayWindow::OpenWindowMenu(POINT screen)
 {
 	PickerContent content;
@@ -1521,13 +1729,16 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	for (const Position position : kPositionOrder)
 		Add(content, TabOf(position), "position:" + std::to_string(static_cast<int>(position)), !m_Settings.automatic && m_Settings.position == position);
 	Add(content, "AS LOGIN", "automatic", m_Settings.automatic);
-	AddHeading(content, "SIZE AND LOOK");
+	AddHeading(content, "SIZE");
 	static const char* const sizes[] = { "SMALL", "MEDIUM", "TOUCH" };
 	for (int size = 0; size < 3; ++size)
 		Add(content, sizes[size], "size:" + std::to_string(size), static_cast<int>(m_Settings.size) == size);
-	Add(content, "PAPER", "paper", m_Settings.paper);
+	AddHeading(content, "LOOK");
+	static const char* const looks[] = { "DIGITAL", "PAPER", "DIGITAL JERSEY" };
+	for (const Look look : { Look::Digital, Look::Jersey, Look::Paper })
+		Add(content, looks[static_cast<int>(look)], "look:" + std::to_string(static_cast<int>(look)), m_Settings.look == look);
 	AddHeading(content, "COLUMNS");
-	const int most = ColumnsOf(m_Settings.position);
+	const int most = ColumnsOf(Board());
 	Add(content, "AUTO", "columns:0", m_Settings.columns == 0);
 	for (int columns = 1; columns <= most; ++columns)
 		Add(content, std::to_string(columns), "columns:" + std::to_string(columns), std::min(m_Settings.columns, most) == columns);
@@ -1568,8 +1779,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetSize(static_cast<Size>(number));
 		else if (what == "columns")
 			SetColumns(number);
-		else if (what == "paper")
-			SetPaper(!m_Settings.paper);
+		else if (what == "look")
+			SetLook(static_cast<Look>(number));
 		else if (what == "dock")
 			SetDock(static_cast<Dock>(number));
 		else if (what == "outside")
@@ -1809,7 +2020,7 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		if (bay != nullptr)
 		{
 			// Up shows what is further up, whichever end that is.
-			const int step = GET_WHEEL_DELTA_WPARAM(wParam) * (MetricsOf(m_Settings.size, m_Settings.paper).strip + 2) / WHEEL_DELTA;
+			const int step = GET_WHEEL_DELTA_WPARAM(wParam) * (MetricsOf(m_Settings.size, m_Settings.look).strip + 2) / WHEEL_DELTA;
 			Scroll(bay->bay->id, bay->bay->fromBottom ? step : -step);
 		}
 		return 0;
@@ -1832,12 +2043,12 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 			const BayArea* const bay = m_Mode == Mode::Drag ? Layout().scene.BayAt(m_Last) : nullptr;
 			if (bay != nullptr && !bay->folded)
 			{
-				const int zone = MetricsOf(m_Settings.size, m_Settings.paper).strip / 2;
+				const int zone = MetricsOf(m_Settings.size, m_Settings.look).strip / 2;
 				const int step = m_Last.y < bay->body.top + zone ? -8 : m_Last.y > bay->body.bottom - zone ? 8 : 0;
 				if (step != 0)
 				{
 					Scroll(bay->bay->id, bay->bay->fromBottom ? -step : step);
-					m_View.target = TargetAt(Layout().scene, m_Host.Strips(), m_Settings.position, m_Last, m_Id);
+					m_View.target = TargetAt(Layout().scene, m_Host.Strips(), Board(), m_Last, m_Id);
 				}
 			}
 			return 0;

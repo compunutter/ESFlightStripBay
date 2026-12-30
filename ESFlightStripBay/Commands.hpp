@@ -14,13 +14,13 @@ struct Command
 	enum class What
 	{
 		Unknown, Toggle, Show, Hide, New, Remove, List, Reset, Collapse,
-		Position, Automatic, Airports, Airlines, Aircraft, Size, Columns, Paper, Dock, Outside, Opacity, Top, Write, Update,
+		Position, Automatic, Airports, Airlines, Aircraft, Size, Columns, Look, Dock, Outside, Opacity, Top, Write, Update,
 		StripNext, StripAction, StripNote, StripService, StripCock, StripMenu, StripRecover, StripWrite, StripInfo
 	};
 
 	What what = What::Unknown;
 	int window = 0;			// 0 when none was named
-	int number = 0;			// a Position, Size, Dock or Action, a number of columns or a percentage
+	int number = 0;			// a Position, Size, Look, Dock or Action, a number of columns or a percentage
 	std::string text;
 };
 

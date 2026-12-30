@@ -84,12 +84,12 @@ Picker::~Picker()
 		UnregisterClassA(kClassName, ModuleHandle());
 }
 
-void Picker::Open(HWND owner, POINT at, Size size, bool paper, const PickerContent& content, const Chosen& chosen)
+void Picker::Open(HWND owner, POINT at, Size size, Look look, const PickerContent& content, const Chosen& chosen)
 {
 	if (s_Open != nullptr)
 		s_Open->Close();
 	m_Size = size;
-	m_Paper = paper;
+	m_Look = look;
 	m_Content = content;
 	m_Chosen = chosen;
 	m_Text = content.text;
@@ -272,7 +272,7 @@ const Picker::Button* Picker::ButtonAt(POINT point) const
 
 void Picker::Paint(HDC target)
 {
-	const Palette& palette = PaletteOf(m_Paper);
+	const Palette& palette = PaletteOf(m_Look);
 	const RECT client = { 0, 0, m_Width, m_Height };
 	const Canvas canvas(target, m_Width, m_Height);
 	const HDC dc = canvas.DC();
@@ -288,7 +288,12 @@ void Picker::Paint(HDC target)
 			continue;
 		}
 		const bool accent = button.choice.style == Choice::Style::Accent;
-		ESFlightStripBay::Fill(dc, button.area, accent ? palette.header == palette.bar ? palette.tab : palette.header : button.choice.on ? RGB(0, 110, 124) : RGB(52, 58, 68));
+		const bool raised = m_Look == Look::Jersey;
+		const COLORREF ink = accent || raised ? RGB(20, 20, 20) : RGB(244, 245, 246);
+		if (raised)
+			PaintRaised(dc, button.area, accent ? RGB(150, 205, 236) : button.choice.on ? RGB(168, 164, 154) : palette.button, button.choice.on);
+		else
+			ESFlightStripBay::Fill(dc, button.area, accent ? palette.header == palette.bar ? palette.tab : palette.header : button.choice.on ? RGB(0, 110, 124) : RGB(52, 58, 68));
 		if (&button == hover)
 			Outline(dc, button.area, RGB(0, 214, 230), 1);
 		RECT text = button.area;
@@ -297,10 +302,10 @@ void Picker::Paint(HDC target)
 			const int size = MetricsOf(m_Size).text;
 			const LONG left = text.left + 6, top = (text.top + text.bottom - size) / 2;
 			const RECT box = { left, top, left + size, top + size };
-			Outline(dc, box, RGB(244, 245, 246), 1);
+			Outline(dc, box, ink, 1);
 			if (button.choice.on)
 			{
-				const HPEN pen = CreatePen(PS_SOLID, 2, RGB(244, 245, 246));
+				const HPEN pen = CreatePen(PS_SOLID, 2, ink);
 				const HGDIOBJ old = SelectObject(dc, pen);
 				const POINT tick[] = { { left + size / 5, top + size / 2 }, { left + size * 2 / 5, top + size * 3 / 4 }, { left + size * 4 / 5, top + size / 4 } };
 				Polyline(dc, tick, 3);
@@ -309,7 +314,7 @@ void Picker::Paint(HDC target)
 			}
 			text.left = box.right;
 		}
-		m_Painter.Text(dc, m_Size, Painter::Font::Text, button.choice.text, text, DT_CENTER, accent ? RGB(20, 20, 20) : RGB(244, 245, 246));
+		m_Painter.Text(dc, m_Size, Painter::Font::Text, button.choice.text, text, DT_CENTER, ink);
 	}
 
 	// Title and text lie over whatever is scrolled.

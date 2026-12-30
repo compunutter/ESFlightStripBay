@@ -15,7 +15,8 @@ enum class BoxId
 	Runway, Sid, Star, Cleared, Level, Cruise, Heading, Speed, Sequence, Distance, State, StateTime,
 	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service, Qnh,
 	Release,				// instead of the heading, see Desk::HasReleaseBox
-	Airspeed, Enroute	// only on paper
+	Airspeed, Enroute,	// not on the digital strips
+	Time, Unit, Point, Atis, Frequency	// only at Jersey
 };
 
 // Two boxes above each other, or one of the full height. A strip is a row of these.
@@ -57,6 +58,10 @@ struct Panel
 };
 
 const std::vector<Panel>& FormOf(Position role, Kind kind);
+// The strips of Jersey are forms as well, of three lines, and every box of them is always there.
+const std::vector<Panel>& JerseyFormOf(Position role, Kind kind);
+bool IsButton(BoxId box);				// at Jersey
+const char* FieldName(BoxId box);		// "CALLSIGN", as in the title of a bay at Jersey
 BoxId BoxIn(const Slot& slot, const std::vector<Cell>& cells);	// None if it stays empty
 bool IsWritten(BoxId box);		// with a pen, where the rest comes out of the printer
 
@@ -72,6 +77,7 @@ struct BoxText
 
 BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId box);
 BoxText FillPaper(const Desk& desk, Position position, const Flight& flight, BoxId box);	// as it is printed
+BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, BoxId box);
 bool IsEditable(BoxId box);
 
 // Altitudes are written as A40 and flight levels as 070.

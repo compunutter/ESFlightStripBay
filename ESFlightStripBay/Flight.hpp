@@ -48,11 +48,14 @@ struct Flight
 	int verticalSpeed = 0;
 	double fromOrigin = 0.0;
 	double toDestination = 0.0;
+	int bearing = -1;				// from the controller's airport to the aircraft, in degrees
+	int towards = -1;				// and to its destination, also without radar
 
 	Control control = Control::NotConcerned;
 	std::string tracker;			// position ID of whoever tracks it
 	std::string nextController;		// callsign
 	std::string nextId;				// its position ID
+	std::string nextFrequency;
 	std::string entryFix, exitFix;
 	int entryLevel = 0, exitLevel = 0;
 	int entryMinutes = -1, exitMinutes = -1;
@@ -67,6 +70,7 @@ struct ActiveRunway
 	std::string name;
 	bool departures = false;
 	bool arrivals = false;
+	double latitude = 0.0, longitude = 0.0;	// both 0 when not known
 };
 
 struct Clock

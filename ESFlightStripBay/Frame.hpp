@@ -13,7 +13,8 @@ namespace ESFlightStripBay
 enum class BarId
 {
 	None, Tab, Title, Collapse, Close, BayCount,
-	Runways, Qnh, Clock, NewStrip, Info, Write, Recover, Menu
+	Runways, Qnh, Clock, NewStrip, Info, Write, Recover, Menu,
+	Brightness, Edit, Find, Force, Assign, Bin, ShowBin, Unit	// only at Jersey
 };
 
 struct BarItem
@@ -29,6 +30,8 @@ struct FrameState
 {
 	Position position = Position::Tower;
 	Size size = Size::Medium;
+	Look look = Look::Digital;
+	bool selected = false;	// a strip on this board
 	bool collapsed = false;
 	bool merged = false;	// has the merged bays when it is not collapsed
 	bool floating = true;	// has no title bar of Windows
@@ -46,7 +49,8 @@ struct Frame
 	const BarItem* ItemAt(POINT point) const;
 };
 
-int BarHeight(Size size);
+int BarHeight(Size size);			// of the one above
+int LowerBarHeight(Size size, Look look);
 Frame Surround(const Desk& desk, const RECT& client, const FrameState& state);
 
 } // namespace ESFlightStripBay

@@ -31,6 +31,7 @@ struct Aircraft
 	std::string pad;			// the scratch pad
 	std::string by;				// callsign of who tracks it
 	bool correlated = true;
+	EuroScopePlugIn::CPosition there;
 };
 
 struct Runway
@@ -136,6 +137,7 @@ namespace EuroScopePlugIn
 {
 
 const char* CRadarTargetPositionData::GetSquawk(void) const { return Of(HandleIn(*this))->flight.squawking.c_str(); }
+CPosition CRadarTargetPositionData::GetPosition(void) const { return Of(HandleIn(*this))->there; }
 int CRadarTargetPositionData::GetPressureAltitude(void) const { return Of(HandleIn(*this))->flight.altitude; }
 int CRadarTargetPositionData::GetFlightLevel(void) const { return Of(HandleIn(*this))->flight.altitude; }
 int CRadarTargetPositionData::GetReportedGS(void) const { return Of(HandleIn(*this))->flight.groundSpeed; }
@@ -159,6 +161,7 @@ const char* CFlightPlanData::GetEnrouteMinutes(void) const { static std::string 
 
 int CFlightPlanExtractedRoute::GetPointsNumber(void) const { return static_cast<int>(Of(HandleIn(*this))->flight.fixes.size()); }
 int CFlightPlanExtractedRoute::GetPointsCalculatedIndex(void) const { return -1; }
+CPosition CFlightPlanExtractedRoute::GetPointPosition(int) const { return Of(HandleIn(*this))->there; }
 const char* CFlightPlanExtractedRoute::GetPointName(int Index) const { return Of(HandleIn(*this))->flight.fixes[Index].c_str(); }
 
 const char* CFlightPlanControllerAssignedData::GetSquawk(void) const { return Of(HandleIn(*this))->flight.squawk.c_str(); }
@@ -340,6 +343,12 @@ CSectorElement CPlugIn::SectorFileElementSelectNext(CSectorElement CurrentElemen
 }
 const char* CSectorElement::GetAirportName(void) const { return g_World.runways[m_Position].airport.c_str(); }
 const char* CSectorElement::GetRunwayName(int Index) const { return g_World.runways[m_Position].names[Index].c_str(); }
+bool CSectorElement::GetPosition(CPosition* pPosition, int)
+{
+	pPosition->m_Latitude = 53.35;
+	pPosition->m_Longitude = -2.28;
+	return true;
+}
 bool CSectorElement::IsElementActive(bool Departure, int Index)
 {
 	return (Departure ? g_World.runways[m_Position].departures : g_World.runways[m_Position].arrivals)[Index];
@@ -360,6 +369,7 @@ RECT CRadarScreen::GetChatArea(void) { return { 0, 800, 1599, 920 }; }
 namespace
 {
 
+using ESFlightStripBay::Look;
 using ESFlightStripBay::BayWindow;
 using ESFlightStripBay::BoxArea;
 using ESFlightStripBay::BoxId;
@@ -988,7 +998,7 @@ void TestWindows()
 	CHECK(In(Windows()[1])->Settings().position == Sample::Position::Ground && In(Windows()[0])->Settings().position == Sample::Position::Tower);
 	Picture(Windows()[1], "plugin-second.png");
 	Say(".strips 2 paper");
-	CHECK(In(Windows()[1])->Settings().paper && !In(Windows()[0])->Settings().paper);
+	CHECK(In(Windows()[1])->Settings().look == Look::Paper && In(Windows()[0])->Settings().look != Look::Paper);
 	Say(".strips touch");
 	CHECK(In(Windows()[1])->Settings().size == ESFlightStripBay::Size::Large && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large);
 	CHECK(Say(".strips 7") && Told("no strip window 7"));

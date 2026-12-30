@@ -3,6 +3,8 @@
 #include "Codes.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace ESFlightStripBay
@@ -43,7 +45,16 @@ CRadarTarget TargetOf(const CPlugIn& euroscope, const CFlightPlan& plan)
 	return correlated.IsValid() || callsign == nullptr ? correlated : euroscope.RadarTargetSelect(callsign);
 }
 
-Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int transition)
+// The first course of the shortest way, in degrees.
+int BearingTo(const ActiveRunway& home, const CPosition& there)
+{
+	const double degree = 3.14159265358979 / 180.0;
+	const double from = home.latitude * degree, to = there.m_Latitude * degree, turn = (there.m_Longitude - home.longitude) * degree;
+	const double course = std::atan2(std::sin(turn) * std::cos(to), std::cos(from) * std::sin(to) - std::sin(from) * std::cos(to) * std::cos(turn));
+	return (static_cast<int>(std::lround(course / degree)) + 360) % 360;
+}
+
+Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int transition, const ActiveRunway* home)
 {
 	Flight flight;
 	const CFlightPlanData filed = plan.GetFlightPlanData();
@@ -87,9 +98,17 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 		flight.altitude = position.GetPressureAltitude() <= transition ? position.GetPressureAltitude() : position.GetFlightLevel();
 		flight.groundSpeed = position.GetReportedGS();
 		flight.verticalSpeed = target.GetVerticalSpeed();
+		if (home != nullptr)
+			flight.bearing = BearingTo(*home, position.GetPosition());
 	}
 	flight.fromOrigin = plan.GetDistanceFromOrigin();
 	flight.toDestination = plan.GetDistanceToDestination();
+	if (home != nullptr)
+	{
+		const CFlightPlanExtractedRoute whole = plan.GetExtractedRoute();
+		if (whole.GetPointsNumber() > 1)
+			flight.towards = BearingTo(*home, whole.GetPointPosition(whole.GetPointsNumber() - 1));
+	}
 
 	flight.control = control;
 	flight.tracker = Text(plan.GetTrackingControllerId());
@@ -98,7 +117,12 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	{
 		const CController next = euroscope.ControllerSelect(flight.nextController.c_str());
 		if (next.IsValid())
+		{
+			char frequency[16];
+			std::snprintf(frequency, sizeof(frequency), "%.3f", next.GetPrimaryFrequency());
 			flight.nextId = Text(next.GetPositionId());
+			flight.nextFrequency = frequency;
+		}
 	}
 	if (control == Control::NotConcerned)
 		return flight;
@@ -127,13 +151,14 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 
 Flight ReadFlight(CPlugIn& euroscope, const CFlightPlan& plan)
 {
-	return Read(euroscope, plan, ControlOf(plan), euroscope.GetTransitionAltitude());
+	return Read(euroscope, plan, ControlOf(plan), euroscope.GetTransitionAltitude(), nullptr);
 }
 
 std::vector<Flight> CollectFlights(CPlugIn& euroscope, const Desk& desk)
 {
 	std::vector<Flight> flights;
 	const int transition = euroscope.GetTransitionAltitude();
+	const ActiveRunway* const home = desk.Home();
 	for (CFlightPlan plan = euroscope.FlightPlanSelectFirst(); plan.IsValid(); plan = euroscope.FlightPlanSelectNext(plan))
 	{
 		// Most of the aircraft in sight are of no concern, and this runs every second.
@@ -143,7 +168,7 @@ std::vector<Flight> CollectFlights(CPlugIn& euroscope, const Desk& desk)
 		const CFlightPlanData filed = plan.GetFlightPlanData();
 		const std::string callsign = Text(plan.GetCallsign());
 		if (!callsign.empty() && desk.Wants(callsign, Text(filed.GetOrigin()), Text(filed.GetDestination()), control))
-			flights.push_back(Read(euroscope, plan, control, transition));
+			flights.push_back(Read(euroscope, plan, control, transition, home));
 	}
 	return flights;
 }
@@ -166,6 +191,12 @@ std::vector<ActiveRunway> CollectRunways(CPlugIn& euroscope)
 			runway.airport = airport.substr(0, airport.find(' '));
 			runway.name = Text(element.GetRunwayName(end));
 			runway.name.erase(runway.name.find_last_not_of(' ') + 1);
+			CPosition threshold;
+			if (element.GetPosition(&threshold, end))
+			{
+				runway.latitude = threshold.m_Latitude;
+				runway.longitude = threshold.m_Longitude;
+			}
 			runways.push_back(runway);
 		}
 	}
