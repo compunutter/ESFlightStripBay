@@ -468,6 +468,14 @@ void CESFlightStripBayPlugin::SetLevel(const std::string& callsign, int feet)
 		Check(plan.GetControllerAssignedData().SetClearedAltitude(feet), callsign, "level");
 }
 
+// The final altitude that a controller sets goes over the one of the flight plan, which stays as it was filed.
+void CESFlightStripBayPlugin::SetCruise(const std::string& callsign, int feet)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetFinalAltitude(feet), callsign, "requested level");
+}
+
 void CESFlightStripBayPlugin::SetHeading(const std::string& callsign, int degrees)
 {
 	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());

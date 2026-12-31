@@ -150,6 +150,7 @@ public:
 	void Move(Position position, const std::string& id, BayId bay, const std::string& before, const std::string& group = std::string());
 
 	void SetLevel(const std::string& callsign, int feet);
+	void SetCruise(const std::string& callsign, int feet);		// 0 for the filed one
 	void SetHeading(const std::string& callsign, int degrees);
 	void SetSpeed(const std::string& callsign, int knots);
 	void SetSquawk(const std::string& callsign, const std::string& code);

@@ -512,6 +512,7 @@ bool IsEditable(BoxId box)
 	case BoxId::Squawk:
 	case BoxId::Runway:
 	case BoxId::Cleared:
+	case BoxId::Cruise:
 	case BoxId::Heading:
 	case BoxId::Speed:
 	case BoxId::Note:

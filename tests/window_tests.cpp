@@ -34,6 +34,7 @@ struct Recorder : Controls
 	void SetGroundState(const std::string& c, GroundState state) override { calls.push_back(c + " ground " + std::to_string(static_cast<int>(state))); }
 	void SetClearance(const std::string& c, bool cleared) override { calls.push_back(c + (cleared ? " clear" : " unclear")); }
 	void SetLevel(const std::string& c, int feet) override { calls.push_back(c + " level " + std::to_string(feet)); }
+	void SetCruise(const std::string& c, int feet) override { calls.push_back(c + " cruise " + std::to_string(feet)); }
 	void SetHeading(const std::string& c, int degrees) override { calls.push_back(c + " heading " + std::to_string(degrees)); }
 	void SetSpeed(const std::string& c, int knots) override { calls.push_back(c + " speed " + std::to_string(knots)); }
 	void SetSquawk(const std::string& c, const std::string& code) override { calls.push_back(c + " squawk " + code); }
@@ -386,6 +387,8 @@ void TestValues()
 	CHECK(s.host.euroscope.Last("QTR27 level 7500") && !s.window->Popup().IsOpen());
 	s.Click(s.Box("QTR27", BoxId::Heading));
 	Picture(s.window->Popup().Window(), "picker-heading.png");
+	CHECK(s.Pick("215") && s.host.euroscope.Last("QTR27 heading 215"));
+	s.Click(s.Box("QTR27", BoxId::Heading));
 	s.Type("2455\b\r");
 	CHECK(s.host.euroscope.Last("QTR27 heading 245"));
 	s.Click(s.Box("QTR27", BoxId::Heading));
@@ -418,6 +421,57 @@ void TestValues()
 	const std::size_t calls = s.host.euroscope.calls.size();
 	SendMessageA(s.window->Popup().Window(), WM_KEYDOWN, VK_ESCAPE, 1);
 	CHECK(!s.window->Popup().IsOpen() && s.host.euroscope.calls.size() == calls);
+}
+
+// The requested level has a box of its own, and the menu where that does not fit.
+void TestCruise()
+{
+	Stage s(Position::Tower);
+	const Flight* flight = nullptr;
+	std::string with;
+	for (const BayArea& bay : s.window->Layout().scene.bays)
+	for (const StripArea& strip : bay.strips)
+		for (const BoxArea& box : strip.boxes)
+			if (box.id == BoxId::Cruise && with.empty())
+				with = strip.id;
+	CHECK(!with.empty());
+	flight = s.host.desk.Find(with);
+	s.Click(s.Box(with, BoxId::Cruise));
+	Picture(s.window->Popup().Window(), "picker-cruise.png");
+	CHECK(s.Pick("330") && s.host.euroscope.Last(with + " cruise 33000") && flight->cruise == 33000);
+	s.Click(s.Box(with, BoxId::Cruise));
+	s.Type("fl285\r");
+	CHECK(s.host.euroscope.Last(with + " cruise 28500") && flight->cruise == 28500);
+	const std::size_t calls = s.host.euroscope.calls.size();
+	s.Click(s.Box(with, BoxId::Cruise));
+	s.Type("ils\r");
+	CHECK(s.host.euroscope.calls.size() == calls && flight->cruise == 28500);
+	s.Menu(s.Box(with, BoxId::Callsign));
+	Picture(s.window->Popup().Window(), "picker-menu.png");
+	CHECK(s.Pick("cruise") && s.Pick("0") && s.host.euroscope.Last(with + " cruise 0"));
+	CHECK(flight->cruise == 28500);		// until EuroScope says what was filed
+}
+
+// Area goes down to the levels and speeds of an approach.
+void TestAreaValues()
+{
+	Stage s(Position::Area);
+	std::string id;
+	for (const BayArea& bay : s.window->Layout().scene.bays)
+	for (const StripArea& strip : bay.strips)
+		for (const BoxArea& box : strip.boxes)
+			if (box.id == BoxId::Speed && id.empty())
+				id = strip.id;
+	CHECK(!id.empty());
+	RECT area;
+	s.Click(s.Box(id, BoxId::Cleared));
+	Picture(s.window->Popup().Window(), "picker-area-level.png");
+	for (const int feet : { 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 41000, 45000 })
+		CHECK(s.window->Popup().Find(LevelText(feet, s.host.desk.Transition()), area));
+	CHECK(s.Pick(LevelText(2500, s.host.desk.Transition())) && s.host.euroscope.Last(id + " level 2500"));
+	s.Click(s.Box(id, BoxId::Speed));
+	Picture(s.window->Popup().Window(), "picker-area-speed.png");
+	CHECK(s.window->Popup().Find("350", area) && s.Pick("160") && s.host.euroscope.Last(id + " speed 160"));
 }
 
 void TestService()
@@ -596,6 +650,34 @@ void TestTouch()
 	const POINT hold = s.Box("EIN20P", BoxId::Callsign);
 	s.window->Up(hold);
 	CHECK(s.Bay("RYR9ZT") == BayId::Holding);
+
+	// A pen that is held does the same, unless it writes there. The callsign is never written on.
+	const POINT pen = s.Box("EIN20P", BoxId::Type), callsign = s.Box("EIN20P", BoxId::Callsign);
+	const auto held = [&](POINT point, BayWindow::Source source)
+	{
+		s.window->Down(point, source, false);
+		s.window->Track({ point.x + 3, point.y - 3 });
+		MSG message;
+		const ULONGLONG until = GetTickCount64() + 900;
+		while (GetTickCount64() < until && !s.window->Popup().IsOpen())
+			if (PeekMessageA(&message, s.window->Window(), WM_TIMER, WM_TIMER, PM_REMOVE))
+				DispatchMessageA(&message);
+		const std::string title = s.window->Popup().IsOpen() ? s.window->Popup().Content().title : std::string();
+		s.window->Up(point);
+		s.window->Popup().Close();
+		return title;
+	};
+	CHECK(held(pen, BayWindow::Source::Pen).compare(0, 6, "EIN20P") == 0);
+	CHECK(held(pen, BayWindow::Source::Mouse).empty());
+	s.Bar(BarId::Write);
+	CHECK(held(pen, BayWindow::Source::Pen).empty() && held(callsign, BayWindow::Source::Pen).compare(0, 6, "EIN20P") == 0);
+	s.Bar(BarId::Write);
+
+	// The title of a bay has its menu too, and is not folded by that.
+	const BayArea bay = *s.window->Layout().scene.FindBay(BayId::Final);
+	const POINT title = { bay.header.left + 40, (bay.header.top + bay.header.bottom) / 2 };
+	CHECK(held(title, BayWindow::Source::Touch) == bay.bay->title && held(title, BayWindow::Source::Pen) == bay.bay->title);
+	CHECK(s.window->Settings().folded.empty());
 
 	// Text without a keyboard.
 	s.Bar(BarId::NewStrip);
@@ -1009,6 +1091,8 @@ int main(int argc, char** argv)
 	TestAircraftType();
 	TestJersey();
 	TestValues();
+	TestCruise();
+	TestAreaValues();
 	TestHandoff();
 	TestService();
 	TestQnh();

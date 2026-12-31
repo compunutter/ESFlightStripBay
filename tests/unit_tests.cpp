@@ -39,6 +39,7 @@ public:
 	void SetGroundState(const std::string& callsign, GroundState state) override { calls.push_back(callsign + " ground " + std::to_string(static_cast<int>(state))); }
 	void SetClearance(const std::string& callsign, bool cleared) override { calls.push_back(callsign + (cleared ? " clear" : " unclear")); }
 	void SetLevel(const std::string& callsign, int feet) override { calls.push_back(callsign + " level " + std::to_string(feet)); }
+	void SetCruise(const std::string& callsign, int feet) override { calls.push_back(callsign + " cruise " + std::to_string(feet)); }
 	void SetHeading(const std::string& callsign, int degrees) override { calls.push_back(callsign + " heading " + std::to_string(degrees)); }
 	void SetSpeed(const std::string& callsign, int knots) override { calls.push_back(callsign + " speed " + std::to_string(knots)); }
 	void SetSquawk(const std::string& callsign, const std::string& code) override { calls.push_back(callsign + " squawk " + code); }

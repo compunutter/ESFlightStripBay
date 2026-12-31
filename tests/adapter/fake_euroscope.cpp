@@ -175,6 +175,7 @@ const char* CFlightPlanControllerAssignedData::GetFlightStripAnnotation(int Inde
 #define UNLESS_LOCKED if (Locked(HandleIn(*this))) return false; Aircraft& aircraft = *Of(HandleIn(*this)); const std::string& callsign = aircraft.flight.callsign
 bool CFlightPlanControllerAssignedData::SetSquawk(const char* sSquawk) { UNLESS_LOCKED; aircraft.flight.squawk = sSquawk; return Log(callsign + " squawk " + sSquawk); }
 bool CFlightPlanControllerAssignedData::SetClearedAltitude(int ClearedAltitude) { UNLESS_LOCKED; aircraft.flight.cleared = ClearedAltitude; return Log(callsign + " level " + std::to_string(ClearedAltitude)); }
+bool CFlightPlanControllerAssignedData::SetFinalAltitude(int FinalAltitude) { UNLESS_LOCKED; aircraft.flight.cruise = FinalAltitude; return Log(callsign + " cruise " + std::to_string(FinalAltitude)); }
 bool CFlightPlanControllerAssignedData::SetAssignedSpeed(int AssignedSpeed) { UNLESS_LOCKED; aircraft.flight.speed = AssignedSpeed; return Log(callsign + " speed " + std::to_string(AssignedSpeed)); }
 bool CFlightPlanControllerAssignedData::SetAssignedHeading(int AssignedHeading) { UNLESS_LOCKED; aircraft.flight.heading = AssignedHeading; return Log(callsign + " heading " + std::to_string(AssignedHeading)); }
 bool CFlightPlanControllerAssignedData::SetDirectToPointName(const char* sPointName) { UNLESS_LOCKED; aircraft.flight.direct = sPointName; return Log(callsign + " direct " + sPointName); }
@@ -927,6 +928,12 @@ void TestHandoffs()
 	CHECK(In(window)->Popup().Find("A30", area));
 	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
 	CHECK(Last("BAW1387 level 3000"));
+	Say(".strip menu");
+	CHECK(In(window)->Popup().Find("cruise", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(In(window)->Popup().Find("240", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(Last("BAW1387 cruise 24000"));
 
 	// Neither the ATIS, an observer nor myself can be handed anything.
 	const auto button = [&]() { return ESFlightStripBay::Fill(*In(window)->Layout().desk, Sample::Position::Approach, *In(window)->Layout().desk->Find("BAW1387"), BoxId::Next).text; };

@@ -12,6 +12,7 @@ struct NoControls : ESFlightStripBay::Controls
 	void SetGroundState(const std::string&, ESFlightStripBay::GroundState) override {}
 	void SetClearance(const std::string&, bool) override {}
 	void SetLevel(const std::string&, int) override {}
+	void SetCruise(const std::string&, int) override {}
 	void SetHeading(const std::string&, int) override {}
 	void SetSpeed(const std::string&, int) override {}
 	void SetSquawk(const std::string&, const std::string&) override {}

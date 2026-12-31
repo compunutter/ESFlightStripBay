@@ -1384,6 +1384,17 @@ void Desk::SetLevel(const std::string& callsign, int feet)
 	PlaceAll(found->second);
 }
 
+void Desk::SetCruise(const std::string& callsign, int feet)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	if (feet > 0 || found->second.manual)
+		found->second.cruise = feet;	// the filed one comes from EuroScope
+	if (!found->second.manual)
+		m_Controls.SetCruise(callsign, feet);
+}
+
 void Desk::SetHeading(const std::string& callsign, int degrees)
 {
 	const auto found = m_Flights.find(callsign);

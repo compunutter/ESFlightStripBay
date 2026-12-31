@@ -121,12 +121,12 @@ The button of a strip still leads through every step, and the strip moves up or 
 | Point at the callsign | Hold the pen above it | Its radio callsign, such as *SPEEDBIRD 12A* for BAW12A |
 | Point at the aircraft type | Hold the pen above it | What it is, such as *AIRBUS A320* for A320 |
 | Click the QNH | Tap | It has been read back. The strip gets the airport's current QNH, also in place of an old one. Click again to type another or clear it |
-| Click level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
+| Click level, requested level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
 | Drag a strip | Drag it | Change the order, or move it to another bay |
-| Right click a strip | Hold a finger on it, or the button on the pen | Everything else that can be done with it |
+| Right click a strip | Hold a finger or pen on it for a moment, or use the button on the pen | Everything else that can be done with it |
 | Wheel | Drag the empty part of a bay | Scroll |
 | Click the title of a bay | Tap | Fold or unfold it |
-| Right click a bay | | New strip, information strip, fold |
+| Right click a bay | Hold a finger or pen on its title or an empty part | New strip, information strip, fold |
 
 Dragging a strip onto the runway. The yellow line shows where it will go:
 
@@ -136,7 +136,7 @@ Choosing a level, a service, and the menu of a strip:
 
 ![Choosing a level](docs/level.png) ![Choosing a service](docs/fis.png) ![Menu of a strip](docs/menu.png)
 
-Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mouse, and again to stop. While it is on, drag a strip by its callsign to move it. The eraser of a pen takes away what it touches, also without **WRITE**.
+Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mouse, and again to stop. While it is on, drag a strip by its callsign to move it. A pen held on the callsign still opens the menu. The eraser of a pen takes away what it touches, also without **WRITE**.
 
 **Cock out** in the menu pushes a strip out sideways as a reminder. **UNDO** brings back the last strip you removed.
 
@@ -188,7 +188,7 @@ Without a METAR, a click asks for the QNH instead. The box is at the right-hand 
 
 ### What is shared with other controllers
 
-These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, heading, speed, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too.
+These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, requested level, heading, speed, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too. The requested level goes over the filed one as with **F5** in EuroScope, and **AS FILED** takes it away again.
 
 These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
 

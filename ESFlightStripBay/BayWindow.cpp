@@ -20,7 +20,7 @@ const char kTitle[] = "Flight strips";
 const int kEdge = 5;			// what is grabbed to resize
 const int kMinWidth = 200;
 const int kMinHeight = 120;
-const UINT_PTR kTimerHold = 1;	// a finger that stays opens the menu
+const UINT_PTR kTimerHold = 1;	// a finger or pen that stays opens the menu
 const UINT kHoldTime = 600;
 const UINT_PTR kTimerDrag = 2;	// scrolls while a strip is held at the edge of a bay
 
@@ -731,8 +731,13 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 		Erase(point);
 		return;
 	}
+	const bool holds = !menu && (source == Source::Touch || source == Source::Pen) && m_Window != nullptr;
 	if (strip == nullptr)
+	{
+		if (holds)
+			SetTimer(m_Window, kTimerHold, kHoldTime, nullptr);
 		return;
+	}
 	m_Id = strip->id;
 	m_Box = BoxAt(*strip, point);
 	m_Host.Strips().Look(Board(), m_Id);
@@ -746,7 +751,7 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 		m_View.stroke.clear();
 		AddPoint(point);
 	}
-	else if (source == Source::Touch && m_Window != nullptr)
+	else if (holds)
 		SetTimer(m_Window, kTimerHold, kHoldTime, nullptr);
 	Redraw();
 }
@@ -1024,6 +1029,7 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	{
 	case BoxId::Next: Do(id, desk.Next(Board(), id)); break;
 	case BoxId::Cleared: AskForLevel(id, screen); break;
+	case BoxId::Cruise: AskForCruise(id, screen); break;
 	case BoxId::Heading: AskForHeading(id, screen); break;
 	case BoxId::Speed: AskForSpeed(id, screen); break;
 	case BoxId::Squawk: AskForSquawk(id, screen); break;
@@ -1135,9 +1141,18 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 	}
 	else
 	{
-		AddHeading(content, "FLIGHT LEVEL");
-		for (int feet = 8000; feet <= 41000; feet += 1000)
+		// From where an approach begins, for who works that as well.
+		AddHeading(content, "ALTITUDE");
+		bool altitudes = true;
+		for (int feet = 2000; feet <= 41000; feet += feet < 4000 ? 500 : 1000)
+		{
+			if (altitudes && feet > transition)
+			{
+				AddHeading(content, "FLIGHT LEVEL");
+				altitudes = false;
+			}
 			add(feet);
+		}
 		add(43000);
 		add(45000);
 	}
@@ -1151,6 +1166,38 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 	});
 }
 
+void BayWindow::AskForCruise(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	PickerContent content;
+	content.title = "REQUESTED LEVEL " + id;
+	content.typed = true;
+	content.label = "350";
+	content.columns = 6;
+	const auto add = [&](int feet)
+	{
+		char text[8];
+		std::snprintf(text, sizeof(text), "%03d", feet / 100);
+		Add(content, text, text, flight->cruise == feet);
+	};
+	for (int feet = 4000; feet <= 41000; feet += 1000)
+		add(feet);
+	add(43000);
+	add(45000);
+	Add(content, "AS FILED", "0");
+	const int transition = m_Host.Strips().Transition();
+	Ask(screen, content, [this, id, transition](const std::string& value)
+	{
+		int feet = 0;
+		if (!ParseLevel(value, transition, feet) || feet == kClearedIls || feet == kClearedVisual)
+			return;
+		m_Host.Strips().SetCruise(id, feet);
+		Done();
+	});
+}
+
 void BayWindow::AskForHeading(const std::string& id, POINT screen)
 {
 	const Flight* const flight = m_Host.Strips().Find(id);
@@ -1160,8 +1207,8 @@ void BayWindow::AskForHeading(const std::string& id, POINT screen)
 	content.title = "HEADING " + id;
 	content.typed = true;
 	content.label = "250, or a point";
-	content.columns = 9;
-	for (int degrees = 10; degrees <= 360; degrees += 10)
+	content.columns = 12;
+	for (int degrees = 5; degrees <= 360; degrees += 5)
 	{
 		char text[8];
 		std::snprintf(text, sizeof(text), "%03d", degrees);
@@ -1204,7 +1251,7 @@ void BayWindow::AskForSpeed(const std::string& id, POINT screen)
 	content.label = "220";
 	content.columns = 6;
 	const bool area = m_Host.Strips().RoleFor(Board(), id) == Position::Area;
-	const int from = area ? 220 : 150, to = area || Board() == Position::All ? 350 : 300;
+	const int from = area ? 160 : 150, to = area || Board() == Position::All ? 350 : 300;
 	for (int knots = from; knots <= to; knots += 10)
 		Add(content, std::to_string(knots), std::to_string(knots), flight->speed == knots);
 	Add(content, "NONE", "0", flight->speed == 0);
@@ -1535,6 +1582,7 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			Add(content, MenuText(action), "do:" + std::to_string(static_cast<int>(action)));
 		AddHeading(content, flight->origin + " " + flight->route + " " + flight->destination);
 		Add(content, "Level", "level");
+		Add(content, "Requested level", "cruise");
 		Add(content, "Heading / direct", "heading");
 		Add(content, "Speed", "speed");
 		Add(content, "Squawk", "squawk");
@@ -1582,6 +1630,8 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			strips.ClearInk(position, id);
 		else if (value == "level")
 			AskForLevel(id, screen);
+		else if (value == "cruise")
+			AskForCruise(id, screen);
 		else if (value == "heading")
 			AskForHeading(id, screen);
 		else if (value == "speed")
@@ -2029,12 +2079,16 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		if (wParam == kTimerHold)
 		{
 			KillTimer(window, kTimerHold);
-			if (m_Mode == Mode::Pressed && !m_Id.empty())
+			if (m_Mode == Mode::Pressed)
 			{
 				const std::string id = m_Id;
+				const BayId bay = m_Bay;
 				const POINT at = ToScreen(m_Last);
 				Abort();
-				OpenStripMenu(id, at);
+				if (id.empty())
+					OpenBayMenu(bay, at);
+				else
+					OpenStripMenu(id, at);
 			}
 			return 0;
 		}

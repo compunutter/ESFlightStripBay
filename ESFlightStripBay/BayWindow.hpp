@@ -148,6 +148,7 @@ private:
 	void ClickBox(const std::string& id, BoxId box, POINT point);
 	void Ask(POINT screen, const PickerContent& content, const Picker::Chosen& chosen);
 	void AskForLevel(const std::string& id, POINT screen);
+	void AskForCruise(const std::string& id, POINT screen);
 	void AskForHeading(const std::string& id, POINT screen);
 	void AskForSpeed(const std::string& id, POINT screen);
 	void AskForSquawk(const std::string& id, POINT screen);

@@ -40,6 +40,7 @@ private:
 	void SetGroundState(const std::string& callsign, ESFlightStripBay::GroundState state) override;
 	void SetClearance(const std::string& callsign, bool cleared) override;
 	void SetLevel(const std::string& callsign, int feet) override;
+	void SetCruise(const std::string& callsign, int feet) override;
 	void SetHeading(const std::string& callsign, int degrees) override;
 	void SetSpeed(const std::string& callsign, int knots) override;
 	void SetSquawk(const std::string& callsign, const std::string& code) override;

@@ -97,6 +97,7 @@ public:
 	virtual void SetGroundState(const std::string& callsign, GroundState state) = 0;
 	virtual void SetClearance(const std::string& callsign, bool cleared) = 0;
 	virtual void SetLevel(const std::string& callsign, int feet) = 0;
+	virtual void SetCruise(const std::string& callsign, int feet) = 0;	// 0 for the filed one
 	virtual void SetHeading(const std::string& callsign, int degrees) = 0;
 	virtual void SetSpeed(const std::string& callsign, int knots) = 0;
 	virtual void SetSquawk(const std::string& callsign, const std::string& code) = 0;
