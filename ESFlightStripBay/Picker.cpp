@@ -101,7 +101,7 @@ void Picker::Open(HWND owner, POINT at, Size size, Look look, const PickerConten
 	monitor.cbSize = sizeof(monitor);
 	GetMonitorInfoA(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &monitor);
 	const RECT& work = monitor.rcWork;
-	m_Most = (work.bottom - work.top) * 85 / 100;
+	m_Most = (work.bottom - work.top) * 92 / 100;	// the window menu for fingers fits on 1080 lines above the task bar
 	Lay();
 	const LONG x = std::max(work.left, std::min(at.x, work.right - m_Width));
 	const LONG y = std::max(work.top, std::min(at.y, work.bottom - m_Height));

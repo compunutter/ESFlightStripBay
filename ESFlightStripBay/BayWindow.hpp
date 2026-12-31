@@ -65,6 +65,7 @@ public:
 	virtual void ChooseAirports(const std::string& airports) = 0;
 	virtual void ChooseClearsNotes(bool clears) = 0;	// see Desk::SetClearsNotes
 	virtual void ChooseReleases(bool releases) = 0;		// see Desk::SetReleases
+	virtual void ChooseTogglesHeadings(bool toggles) = 0;	// see Desk::SetTogglesHeadings
 	virtual void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
 	virtual void StripsChanged() = 0;
 	virtual void SettingsChanged() = 0;
@@ -150,6 +151,7 @@ private:
 	void AskForLevel(const std::string& id, POINT screen);
 	void AskForCruise(const std::string& id, POINT screen);
 	void AskForHeading(const std::string& id, POINT screen);
+	void AskForHeading(const std::string& id, POINT screen, bool fives);	// those that end in 5, where there is a toggle
 	void AskForSpeed(const std::string& id, POINT screen);
 	void AskForSquawk(const std::string& id, POINT screen);
 	void AskForQnh(const std::string& id, POINT screen);

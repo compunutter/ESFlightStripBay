@@ -854,14 +854,21 @@ void TestReleases()
 		CHECK(In(window)->Popup().Find(value, area));
 		SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
 	};
-	for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
-		if (each.id == ESFlightStripBay::BarId::Menu)
-		{
-			const LPARAM point = MAKELPARAM((each.area.left + each.area.right) / 2, (each.area.top + each.area.bottom) / 2);
-			SendMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
-			SendMessageA(window, WM_LBUTTONUP, 0, point);
-			break;
-		}
+	const auto menu = [&]
+	{
+		for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
+			if (each.id == ESFlightStripBay::BarId::Menu)
+			{
+				const LPARAM point = MAKELPARAM((each.area.left + each.area.right) / 2, (each.area.top + each.area.bottom) / 2);
+				SendMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
+				SendMessageA(window, WM_LBUTTONUP, 0, point);
+				break;
+			}
+	};
+	menu();
+	press("headings");
+	CHECK(g_World.settings["HeadingToggle"] == "1");
+	menu();
 	press("releases");
 	CHECK(g_World.settings["Releases"] == "1");
 	const auto ask = [&](const char* step)
@@ -1065,7 +1072,7 @@ int Main(const char* library)
 			Tick(3);
 			CHECK(Windows().size() == 2 && In(Windows()[0])->Settings().size == ESFlightStripBay::Size::Large && g_World.saved == 0);
 			CHECK(In(Windows()[0])->Settings().position == Sample::Position::Tower);
-			CHECK(In(Windows()[0])->Layout().desk->ClearsNotes() && In(Windows()[0])->Layout().desk->Releases());
+			CHECK(In(Windows()[0])->Layout().desk->ClearsNotes() && In(Windows()[0])->Layout().desk->Releases() && In(Windows()[0])->Layout().desk->TogglesHeadings());
 
 			LARGE_INTEGER frequency, from, to;
 			for (int i = 0; i < 1500; ++i)

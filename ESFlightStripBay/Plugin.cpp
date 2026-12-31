@@ -116,6 +116,7 @@ CESFlightStripBayPlugin::CESFlightStripBayPlugin()
 {
 	m_Desk.SetClearsNotes(LoadValue("ClearNotes") == "1");
 	m_Desk.SetReleases(LoadValue("Releases") == "1");
+	m_Desk.SetTogglesHeadings(LoadValue("HeadingToggle") == "1");
 	RegisterTagItemFunction("Strip - next step", kFunctionNext);
 	RegisterTagItemFunction("Strip - menu", kFunctionMenu);
 	RegisterTagItemFunction("Strip - note", kFunctionNote);
@@ -386,6 +387,12 @@ void CESFlightStripBayPlugin::ChooseReleases(bool releases)
 	m_Desk.SetReleases(releases);
 	SaveValue("Releases", "Departures have a box for their release", releases ? "1" : "0");
 	StripsChanged();
+}
+
+void CESFlightStripBayPlugin::ChooseTogglesHeadings(bool toggles)
+{
+	m_Desk.SetTogglesHeadings(toggles);
+	SaveValue("HeadingToggle", "The heading dialog changes between xx0 and xx5", toggles ? "1" : "0");
 }
 
 // The UK Controller Plugin does the rest, in windows and lists of its own as if its function had been

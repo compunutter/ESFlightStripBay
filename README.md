@@ -216,7 +216,12 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **OPACITY** | See the radar through it |
 | **CLEAR SCRATCHPAD** | A tick box, **ON T/O, VAC**, for [all windows](#what-is-shared-with-other-controllers) |
 | **DEPARTURE RELEASES** | A tick box, **REL BOX**, for [all windows](#departure-releases) |
+| **HEADING DIALOG** | A tick box, **xx0 / xx5 TOGGLE**, for all windows. Without it, the dialog has every heading in steps of 5 degrees. With it, the dialog is smaller: it has those that end in 0, and buttons to change to those that end in 5 and back |
 | **NEW WINDOW** | Another board beside this one, such as Ground and Tower |
+
+The heading dialog with **xx0 / xx5 TOGGLE**, and without:
+
+![Headings with the toggle](docs/heading-toggle.png) ![All headings](docs/heading-all.png)
 
 **BOTTOM**, below the radar:
 

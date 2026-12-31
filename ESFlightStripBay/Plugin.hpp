@@ -66,6 +66,7 @@ private:
 	void ChooseAirports(const std::string& airports) override;
 	void ChooseClearsNotes(bool clears) override;
 	void ChooseReleases(bool releases) override;
+	void ChooseTogglesHeadings(bool toggles) override;
 	void OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
 	void StripsChanged() override;
 	void SettingsChanged() override;

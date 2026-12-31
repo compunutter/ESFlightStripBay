@@ -171,6 +171,11 @@ public:
 	// The UK Controller Plugin does the releases and does not tell how they stand.
 	void SetReleases(bool releases) { m_Releases = releases; }
 	bool Releases() const { return m_Releases; }
+
+	// Whether the heading dialog has every tenth degree and buttons to change to those that end in 5,
+	// or all of them at once.
+	void SetTogglesHeadings(bool toggles) { m_TogglesHeadings = toggles; }
+	bool TogglesHeadings() const { return m_TogglesHeadings; }
 	bool HasReleaseBox(Position position, const std::string& callsign) const;
 	bool MayRelease(Position position, const std::string& callsign) const;		// whatever the user has chosen
 	const ActiveRunway* Home() const;	// a runway of the controller's airport, for where that is
@@ -258,6 +263,7 @@ private:
 	bool m_Radar = true;
 	bool m_ClearsNotes = false;
 	bool m_Releases = false;
+	bool m_TogglesHeadings = false;
 	int m_NextInfo = 1;
 };
 

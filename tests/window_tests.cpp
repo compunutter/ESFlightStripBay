@@ -70,6 +70,7 @@ struct Host : BayHost
 	void ChooseAirports(const std::string& text) override { airports = text; }
 	void ChooseClearsNotes(bool clears) override { desk.SetClearsNotes(clears); }
 	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
+	void ChooseTogglesHeadings(bool toggles) override { desk.SetTogglesHeadings(toggles); }
 	void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
@@ -947,6 +948,53 @@ void TestClearScratchpad()
 	}
 }
 
+// All headings at once, or half of them with buttons for the other half.
+void TestHeadingToggle()
+{
+	Stage s(Position::Approach);
+	RECT area;
+	const auto open = [&] { s.Click(s.Box("QTR27", BoxId::Heading)); };
+	const auto has = [&](const char* value) { return s.window->Popup().IsOpen() && s.window->Popup().Find(value, area); };
+	open();
+	CHECK(has("210") && has("215") && !has("toggle:5"));
+	Picture(s.window->Popup().Window(), "heading-all.png");
+	s.window->Popup().Close();
+
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("headings") && s.host.desk.TogglesHeadings());
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-heading-toggle.png");
+	s.window->Popup().Close();
+	open();
+	Picture(s.window->Popup().Window(), "heading-xx0.png");
+	CHECK(has("010") && has("360") && !has("215") && !has("005"));
+	RECT before, after;
+	GetWindowRect(s.window->Popup().Window(), &before);
+	CHECK(s.Pick("toggle:5") && has("005") && has("355") && !has("210"));
+	GetWindowRect(s.window->Popup().Window(), &after);
+	CHECK(EqualRect(&before, &after));		// the buttons stay where they are
+	Picture(s.window->Popup().Window(), "heading-xx5.png");
+	CHECK(s.Pick("toggle:0") && has("210") && s.Pick("toggle:5"));
+	CHECK(s.Pick("215") && s.host.euroscope.Last("QTR27 heading 215") && !s.window->Popup().IsOpen());
+	open();
+	CHECK(has("215") && !has("210"));		// begins with those of the present one
+	s.Type("210\r");
+	CHECK(s.host.euroscope.Last("QTR27 heading 210"));
+	open();
+	CHECK(has("210") && !has("215"));
+	s.window->Popup().Close();
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("headings") && !s.host.desk.TogglesHeadings());
+
+	Stage touch(Position::Approach, Size::Large);
+	touch.Bar(BarId::Menu);
+	RECT popup;
+	GetWindowRect(touch.window->Popup().Window(), &popup);
+	std::printf("menu for touch is %ld high\n", popup.bottom - popup.top);
+	CHECK(touch.window->Popup().Find("hide", area) && area.bottom <= popup.bottom - popup.top);
+	Picture(touch.window->Popup().Window(), "menu-touch.png");
+}
+
 void TestRelease()
 {
 	Stage s(Position::Tower);
@@ -1103,6 +1151,7 @@ int main(int argc, char** argv)
 	TestTop();
 	TestClearScratchpad();
 	TestRelease();
+	TestHeadingToggle();
 	TestScroll();
 	TestEnd();
 	TestLeaks();

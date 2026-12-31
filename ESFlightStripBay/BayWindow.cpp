@@ -1201,14 +1201,27 @@ void BayWindow::AskForCruise(const std::string& id, POINT screen)
 void BayWindow::AskForHeading(const std::string& id, POINT screen)
 {
 	const Flight* const flight = m_Host.Strips().Find(id);
+	AskForHeading(id, screen, flight != nullptr && flight->heading % 10 == 5);
+}
+
+void BayWindow::AskForHeading(const std::string& id, POINT screen, bool fives)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
 	PickerContent content;
 	content.title = "HEADING " + id;
 	content.typed = true;
 	content.label = "250, or a point";
-	content.columns = 12;
-	for (int degrees = 5; degrees <= 360; degrees += 5)
+	const bool toggles = m_Host.Strips().TogglesHeadings();
+	content.columns = toggles ? 9 : 12;
+	if (toggles)
+	{
+		Add(content, "xx0", "toggle:0", !fives);
+		Add(content, "xx5", "toggle:5", fives);
+		AddHeading(content, "");
+	}
+	for (int degrees = toggles && !fives ? 10 : 5; degrees <= 360; degrees += toggles ? 10 : 5)
 	{
 		char text[8];
 		std::snprintf(text, sizeof(text), "%03d", degrees);
@@ -1218,8 +1231,13 @@ void BayWindow::AskForHeading(const std::string& id, POINT screen)
 	for (std::size_t i = 0; i < flight->fixes.size() && i < 27; ++i)
 		Add(content, flight->fixes[i], flight->fixes[i], flight->direct == flight->fixes[i]);
 	Add(content, "NONE", "0", flight->heading == 0 && flight->direct.empty());
-	Ask(screen, content, [this, id](const std::string& value)
+	Ask(screen, content, [this, id, screen](const std::string& value)
 	{
+		if (StartsWith(value, "toggle:"))
+		{
+			AskForHeading(id, screen, value == "toggle:5");
+			return;
+		}
 		std::string text;
 		for (const char c : value)
 			if (c != ' ')
@@ -1810,6 +1828,9 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	AddHeading(content, "DEPARTURE RELEASES");
 	Add(content, "REL BOX", "releases", m_Host.Strips().Releases());
 	content.choices.back().style = Choice::Style::Tick;
+	AddHeading(content, "HEADING DIALOG");
+	Add(content, "xx0 / xx5 TOGGLE", "headings", m_Host.Strips().TogglesHeadings());
+	content.choices.back().style = Choice::Style::Tick;
 	AddHeading(content, "");
 	Add(content, "AIRPORTS", "airports", !m_Host.AirportChoice().empty());
 	Add(content, "NEW WINDOW", "new");
@@ -1843,6 +1864,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			m_Host.ChooseClearsNotes(!m_Host.Strips().ClearsNotes());
 		else if (what == "releases")
 			m_Host.ChooseReleases(!m_Host.Strips().Releases());
+		else if (what == "headings")
+			m_Host.ChooseTogglesHeadings(!m_Host.Strips().TogglesHeadings());
 		else if (what == "new")
 			m_Host.NewWindow(*this);
 		else if (what == "remove")
