@@ -89,7 +89,7 @@ bool IsExpected(const Flight& flight)
 
 bool HasApproach(const Flight& flight)
 {
-	return flight.cleared == kClearedIls || flight.cleared == kClearedVisual;
+	return IsApproach(flight.cleared);
 }
 
 bool HasLanded(const Flight& flight, const Marks& marks, Kind kind)
@@ -658,7 +658,7 @@ enum Side { kNoSide = -1, kWest, kNorth, kEast, kSouth };
 // their name or with three letters of it.
 static Side SideAt(std::string name)
 {
-	static const std::pair<const char*, Side> kFixes[] = { { "ORIST", kNorth }, { "ORTAC", kNorth }, { "SKERY", kNorth }, { "BIGNO", kNorth },
+	static const std::pair<const char*, Side> kFixes[] = { { "ORIST", kNorth }, { "ORTAC", kNorth }, { "SKERY", kNorth }, { "BIGNO", kNorth }, { "LELNA", kNorth },
 		{ "KETIK", kEast }, { "LUSIT", kEast }, { "GULDA", kEast }, { "BEVAV", kEast }, { "MINQI", kSouth }, { "LERAK", kSouth }, { "ORVAL", kSouth }, { "TUNIT", kWest } };
 	name.erase(std::min(name.size(), name.find_first_of("0123456789/")));
 	if (name == "RST")
@@ -667,6 +667,11 @@ static Side SideAt(std::string name)
 		if (name == fix.first || (name.size() == 3 && name.compare(0, 3, fix.first, 3) == 0))
 			return fix.second;
 	return kNoSide;
+}
+
+static Side SideAt(int bearing)
+{
+	return bearing < 0 ? kNorth : bearing >= 315 || bearing < 45 ? kNorth : bearing < 135 ? kEast : bearing < 225 ? kSouth : kWest;
 }
 
 static Side SideOf(BayId bay)
@@ -687,6 +692,10 @@ static Side SideOf(const Flight& flight, Kind kind, BayId before)
 		if (const Side side = SideAt(name); side != kNoSide)
 			return side;
 
+	// Another STAR is an arrival by airway as well, so it counts by where its first point is.
+	if (kind == Kind::Arrival && flight.rules != 'V' && flight.starBearing >= 0)
+		return SideAt(flight.starBearing);
+
 	// The last such point of the route for those that come here, and the first for the others.
 	Side found = kNoSide;
 	std::istringstream route(flight.route);
@@ -696,13 +705,8 @@ static Side SideOf(const Flight& flight, Kind kind, BayId before)
 	return found;
 }
 
-static Side SideAt(int bearing)
-{
-	return bearing < 0 ? kNorth : bearing >= 315 || bearing < 45 ? kNorth : bearing < 135 ? kEast : bearing < 225 ? kSouth : kWest;
-}
-
-// The radar controller at Jersey, for all of the Channel Islands. Arrivals without one of the usual points
-// are for the controller to put on a side. Departures wait where they are until they are assumed.
+// The radar controller at Jersey, for all of the Channel Islands. Arrivals without a STAR or one of the
+// usual points are for the controller to put on a side. Departures wait where they are until they are assumed.
 BayId Desk::AutomaticZone(const Flight& flight, const Marks& marks, BayId before) const
 {
 	static const BayId kPendingSides[] = { BayId::InWest, BayId::InNorth, BayId::InEast, BayId::InSouth };
@@ -882,6 +886,10 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 		here.insert(flight.callsign);
 		Marks& marks = m_Marks[flight.callsign];
 		marks.seen = now.ticks;
+		if (flight.cleared != kClearedIls)
+			marks.approach = 0;
+		else if (marks.approach != 0)
+			flight.cleared = marks.approach;
 		ReadPad(flight, marks);
 		marks.worked = marks.worked || HasIt(flight);
 		if (!flight.clearance)
@@ -1442,7 +1450,7 @@ void Desk::Perform(Position position, const std::string& callsign, Action action
 	case Action::Release: m_Controls.Release(callsign); return;
 	case Action::Handoff: m_Controls.Handoff(callsign, controller); return;
 	case Action::ClearedApproach:
-		SetLevel(callsign, kClearedIls);
+		SetLevel(callsign, m_Marks[callsign].approach != 0 ? m_Marks[callsign].approach : kClearedIls);
 
 		// After going around it may still have the old clearance, and then nothing has changed.
 		if (Strip* const now = Get(position, callsign))
@@ -1535,6 +1543,12 @@ void Desk::SetLevel(const std::string& callsign, int feet)
 	found->second.cleared = feet;
 	if (!found->second.manual)
 	{
+		const bool ours = IsApproach(feet) && feet != kClearedIls && feet != kClearedVisual;
+		Marks& marks = m_Marks[callsign];
+		marks.approach = ours ? feet : 0;
+		marks.seen = m_Now.ticks;
+		if (ours)
+			feet = kClearedIls;
 		Asked& asked = Ask(callsign);
 		asked.level = true;
 		asked.feet = feet;

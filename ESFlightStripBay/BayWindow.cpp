@@ -1247,6 +1247,9 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 	{
 		AddHeading(content, "APPROACH");
 		Add(content, "ILS", "ILS", flight->cleared == kClearedIls);
+		Add(content, "RNP", "RNP", flight->cleared == kClearedRnp);
+		Add(content, "VOR", "VOR", flight->cleared == kClearedVor);
+		Add(content, "NDB", "NDB", flight->cleared == kClearedNdb);
 		Add(content, "VIS", "VIS", flight->cleared == kClearedVisual);
 	}
 	else
@@ -1316,7 +1319,7 @@ void BayWindow::AskForCruise(const std::string& id, POINT screen)
 	Ask(screen, content, [this, id, transition](const std::string& value)
 	{
 		int feet = 0;
-		if (!ParseLevel(value, transition, feet) || feet == kClearedIls || feet == kClearedVisual)
+		if (!ParseLevel(value, transition, feet) || IsApproach(feet))
 			return;
 		m_Host.Strips().SetCruise(id, feet);
 		Done();

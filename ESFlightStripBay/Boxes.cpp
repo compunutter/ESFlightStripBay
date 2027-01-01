@@ -657,12 +657,13 @@ bool IsEditable(BoxId box)
 	}
 }
 
+static const std::pair<const char*, int> kApproaches[] = { { "ILS", kClearedIls }, { "VIS", kClearedVisual }, { "RNP", kClearedRnp }, { "VOR", kClearedVor }, { "NDB", kClearedNdb } };
+
 std::string LevelText(int feet, int transition)
 {
-	if (feet == kClearedIls)
-		return "ILS";
-	if (feet == kClearedVisual)
-		return "VIS";
+	for (const auto& approach : kApproaches)
+		if (feet == approach.second)
+			return approach.first;
 	if (feet <= 0)
 		return std::string();
 	const int hundreds = (feet + 50) / 100;
@@ -677,11 +678,12 @@ bool ParseLevel(const std::string& typed, int transition, int& feet)
 	for (const char c : typed)
 		if (!std::isspace(static_cast<unsigned char>(c)))
 			text += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-	if (text == "ILS" || text == "VIS")
-	{
-		feet = text == "ILS" ? kClearedIls : kClearedVisual;
-		return true;
-	}
+	for (const auto& approach : kApproaches)
+		if (text == approach.first)
+		{
+			feet = approach.second;
+			return true;
+		}
 	const bool altitude = !text.empty() && text[0] == 'A';
 	text.erase(0, text.compare(0, 2, "FL") == 0 ? 2 : altitude || (!text.empty() && text[0] == 'F') ? 1 : 0);
 	if (text.empty() || text.size() > 5 || !std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
@@ -775,9 +777,9 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 	case BoxId::Cleared:
 	{
 		BoxText text = OrLabel(LevelText(flight.cleared, transition), "LVL");
-		if (flight.cleared > kClearedVisual && flight.radar)
+		if (!IsApproach(flight.cleared) && flight.cleared > 0 && flight.radar)
 			text.arrow = flight.cleared > flight.altitude + 200 ? 1 : flight.cleared < flight.altitude - 200 ? -1 : 0;
-		if (flight.cleared == kClearedIls || flight.cleared == kClearedVisual)
+		if (IsApproach(flight.cleared))
 			text.tone = Tone::Good;
 		return text;
 	}

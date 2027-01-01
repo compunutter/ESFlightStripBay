@@ -117,6 +117,10 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 		const CFlightPlanExtractedRoute whole = plan.GetExtractedRoute();
 		if (whole.GetPointsNumber() > 1)
 			flight.towards = BearingTo(*home, whole.GetPointPosition(whole.GetPointsNumber() - 1));
+		const std::string star = flight.star.substr(0, flight.star.find_first_of("0123456789"));
+		for (int i = 0; i < whole.GetPointsNumber() && star.size() >= 3 && flight.starBearing < 0; ++i)
+			if (const std::string name = Text(whole.GetPointName(i)); name == star || (star.size() == 3 && name.size() == 5 && name.compare(0, 3, star) == 0))
+				flight.starBearing = BearingTo(*home, whole.GetPointPosition(i));
 	}
 
 	flight.control = control;

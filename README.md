@@ -38,7 +38,7 @@ The colour is that of the holder on a real board, from CAP 493:
 | Tick beside the squawk | Departure or circuit: marked as cleared, with **CLR** or by another controller. Arrival or transit: squawking the assigned code |
 | Red squawk | In the air on another code than the assigned one, or 7500, 7600 or 7700 |
 | **QNH** at the right-hand end | The QNH that the pilot has read back. Amber: EuroScope has a newer one, so it has to be passed again |
-| ↑ or ↓ beside the level | Still to climb or descend to it. ILS or VIS: cleared approach |
+| ↑ or ↓ beside the level | Still to climb or descend to it. ILS, RNP, VOR, NDB or VIS: cleared approach |
 | **LU**, **T/O**, **L**, **T&G**, **GA** | Lined up, cleared for take-off, cleared to land, cleared touch and go, going around |
 | Red corner and white edge (red on paper) | Came by itself in the last 30 seconds and you have not clicked it |
 | Light blue edge | Selected in EuroScope |
@@ -202,7 +202,7 @@ Without a METAR, a click asks for the QNH instead. The box is at the right-hand 
 
 These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, requested level, heading, speed or Mach number, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too. The requested level goes over the filed one as with **F5** in EuroScope, and **AS FILED** sets it to the filed one again.
 
-These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
+These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, handwriting, cocked strips, information strips and strips written by hand. So is which of RNP, VOR and NDB an approach is: EuroScope only knows ILS and visual, so there, and for other controllers, it is an ILS approach. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
 
 The note of a strip and the scratch pad of the aircraft are the same text: change one and the other follows. In the scratch pad a note has a full stop in front, such as `.slot 1236`, so that EuroScope does not take it for a direct or a heading, and a colon becomes a full stop. Text from the scratch pad is shown without its first `.` or `/`. Codes that EuroScope and other plugins pass through the scratch pad do not become notes, and one that another plugin keeps there is not written over. A note that can not be put there, for instance because somebody else tracks the aircraft, stays on your own board, and the chat tab says so. Clear notes that are only about the ground, such as a stand, before you hand off a departure.
 
@@ -263,7 +263,7 @@ Departures are blue, arrivals yellow, overflights green, and local flights and c
 | Bay | What comes there by itself |
 |---|---|
 | **Pending Arrivals** of Tower | Arrivals that Approach has given Tower as the next controller, and those within 30 miles that nobody tracks. Drag them to **Arrival Sequence** |
-| **Pending Inbounds** of Zone | Arrivals within 100 miles, or offered to you, by the point where they come in. VFR and other points go to **Pending In NON airways**, for you to drag to a side |
+| **Pending Inbounds** of Zone | Arrivals within 100 miles, or offered to you, by the point where they come in, such as ORTAC or LELNA for the north. With another STAR, the side is where the first point of the STAR is. VFR, and IFR without a STAR or a usual point, go to **Pending In NON airways**, for you to drag to a side |
 | **Active Bay** | Those that you have assumed |
 | **Pending Departures**, **Guernsey Departures** | From taxiing until you assume them |
 | **Transfer from App/Twr**, **With Tower** | Arrivals that you have handed on, until they land |
