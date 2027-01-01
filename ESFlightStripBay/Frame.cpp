@@ -126,7 +126,8 @@ std::vector<Wish> JerseyBar(const Desk& desk, Position board, const FrameState& 
 	bar.push_back({ { BarId::Menu, 0, "MENU", true, none }, 0, false });
 	bar.push_back({ { BarId::Unit, 0, TabOf(board), true, none }, 11, true });
 	if (!qnh.empty())
-		bar.push_back({ { BarId::Qnh, 0, qnh, true, none }, 2, true });
+		bar.push_back({ { BarId::Qnh, desk.Airports().empty() ? 0 : desk.HasNewQnh(desk.Airports().front()), qnh, true, none }, 2, true });
+	bar.push_back({ { BarId::Atis, 0, desk.Information().empty() ? "ATIS" : desk.Information(), true, none }, 4, true });
 	if (!runways.empty() && state.position != Position::Area)
 		bar.push_back({ { BarId::Runways, 0, runways, true, none }, 7, true });
 	bar.push_back({ { BarId::Clock, 0, clock, true, none }, 5, true });
@@ -183,7 +184,7 @@ Frame Surround(const Desk& desk, const RECT& client, const FrameState& state)
 	else
 	{
 		// In a narrow window the menu still has the other positions. The long names go first.
-		for (const Position position : kPositionOrder)
+		for (const Position position : PositionsIn(state.look))
 		{
 			const bool chosen = position == state.position;
 			const int rank = position == Position::TowerGroundApproach ? 3 : position == Position::TowerGround ? 2 : 1;

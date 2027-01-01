@@ -38,6 +38,8 @@ struct View
 	BoxId hoverBox = BoxId::None;
 	std::string tip;		// what the callsign or the type under the mouse stands for
 
+	BayId bay = BayId::Hidden;	// whose title was clicked, at Jersey
+
 	std::string dragged;
 	POINT offset = { 0, 0 };	// how far it has been dragged
 	Target target;

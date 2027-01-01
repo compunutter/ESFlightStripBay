@@ -93,6 +93,7 @@ BayId InfoBay(Position position)
 	case Position::JerseyTower:
 	case Position::TowerGround: return BayId::Runway;
 	case Position::JerseyZone: return BayId::North;
+	case Position::JerseyApproach: return BayId::ActiveBay;
 	case Position::Approach:
 	case Position::TowerGroundApproach: return BayId::Transits;
 	default: return BayId::AreaPending;
@@ -452,6 +453,7 @@ void BayWindow::Reset()
 
 void BayWindow::SetPosition(Position position, bool automatic)
 {
+	position = PositionIn(m_Settings.look, position);
 	if (position == m_Settings.position && automatic == m_Settings.automatic)
 		return;
 	Abort();
@@ -488,6 +490,7 @@ void BayWindow::SetLook(Look look)
 	m_Picker.Close();	// what it is about may not be on the other board
 	m_Scroll.clear();
 	m_Settings.look = look;
+	m_Settings.position = PositionIn(look, m_Settings.position);
 	Redraw();
 	m_Host.SettingsChanged();
 }
@@ -657,6 +660,7 @@ const View& BayWindow::Layout()
 	m_View.frame = Surround(desk, client, state);
 	m_View.scene = m_Settings.collapsed ? Scene() : Arrange(desk, Board(), m_View.frame.content, m_Settings.size, m_Scroll, m_Settings.folded, m_Settings.columns, m_Settings.look);
 	m_View.selected = m_Host.Selected();
+	m_View.bay = m_Settings.look == Look::Jersey ? m_Chosen : BayId::Hidden;
 	m_View.hint = desk.At(Board()).strips.empty() ? m_Host.Hint() : std::string();
 	return m_View;
 }
@@ -907,11 +911,15 @@ void BayWindow::Up(POINT point)
 			OpenBayMenu(m_Bay, ToScreen(point));
 		else if (const BayArea* const pressed = m_Header ? Layout().scene.BayAt(point) : nullptr; pressed != nullptr && pressed->bay->id == m_Bay && PtInRect(&pressed->sort, point))
 		{
-			m_Host.Strips().Resort(Board(), *pressed->bay);
-			Done();
+			OpenSearch(ToScreen(point));
 		}
 		else if (pressed != nullptr && pressed->bay->id == m_Bay && PtInRect(&pressed->plan, point))
 			OpenBayMenu(m_Bay, ToScreen(point));
+		else if (m_Header && m_Settings.look == Look::Jersey && m_Settings.folded.count(m_Bay) == 0)
+		{
+			m_Chosen = m_Chosen == m_Bay ? BayId::Hidden : m_Bay;		// where new strips with information go
+			Redraw();
+		}
 		else if (m_Header)
 		{
 			if (m_Settings.folded.erase(m_Bay) == 0)
@@ -924,6 +932,12 @@ void BayWindow::Up(POINT point)
 			// "3 MORE ABOVE"
 			const BayArea* const bay = Layout().scene.BayAt(point);
 			const int room = bay == nullptr ? 0 : bay->body.bottom - bay->body.top;
+			if (bay != nullptr && bay->content > room && PtInRect(&bay->rail, point))
+			{
+				// The dark edge, towards the half that was clicked.
+				Scroll(m_Bay, ((point.y < (bay->body.top + bay->body.bottom) / 2) == bay->bay->fromBottom ? 1 : -1) * room * 3 / 4);
+				return;
+			}
 			if (bay != nullptr && bay->content > room && (point.y < bay->body.top + 24 || point.y > bay->body.bottom - 24))
 				Scroll(m_Bay, ((point.y < bay->body.top + 24) == bay->bay->fromBottom ? 1 : -1) * room * 3 / 4);
 		}
@@ -994,7 +1008,22 @@ void BayWindow::ClickBar(const BarItem& item, POINT point)
 		Show(false);
 		break;
 	case BarId::NewStrip:
-		AskForStrip();
+		if (m_Settings.look == Look::Jersey && HasSelected())
+			m_Host.OpenPlan(m_Host.Selected());
+		else
+			AskForStrip();
+		break;
+	case BarId::Qnh:
+		for (const std::string& airport : m_Host.Strips().Airports())
+			m_Host.Strips().NoteQnh(airport);
+		Done();
+		break;
+	case BarId::Atis:
+		OpenLetters("CURRENT ATIS", m_Host.Strips().Information(), low, [this](const std::string& letter)
+		{
+			m_Host.Strips().SetInformation(letter);
+			Done();
+		});
 		break;
 	case BarId::Info:
 		AskForInfo(std::string(), Middle());
@@ -1059,6 +1088,11 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	}
 	if (box != BoxId::Next)
 		m_Host.Select(id);
+	if (const Action step = StepOf(desk, id, box); step != Action::None)
+	{
+		Do(id, step);
+		return;
+	}
 	switch (box)
 	{
 	case BoxId::Next: Do(id, desk.Next(Board(), id)); break;
@@ -1068,14 +1102,32 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::Speed: AskForSpeed(id, screen); break;
 	case BoxId::Squawk: AskForSquawk(id, screen); break;
 	case BoxId::Runway: AskForRunway(id, screen); break;
-	case BoxId::Note: AskForNote(id, screen); break;
+	case BoxId::Note:
+	case BoxId::Remarks: AskForNote(id, screen); break;
+	case BoxId::Slot: AskForSlot(id, screen); break;
+	case BoxId::Sid:
+		if (m_Settings.look == Look::Jersey)
+			AskForClearance(id, screen);
+		break;
 	case BoxId::Service: AskForService(id, screen); break;
 	case BoxId::Release:
-		if (m_Settings.look != Look::Jersey || desk.MayRelease(Board(), id))
+		if (const Flight* const flight = desk.Find(id); m_Settings.look != Look::Jersey || (flight != nullptr && !FillJersey(desk, Board(), *flight, box).text.empty()))
 			AskForRelease(id, screen);
 		break;
 	case BoxId::Point: AskForPoint(id, screen); break;
-	case BoxId::Atis: AskForAtis(id, screen); break;
+	case BoxId::Atis:
+	{
+		// As for the QNH, one click once the pilot has the current one.
+		const std::string now = desk.Information();
+		if (now.empty() || now == desk.MarksOf(id).atis)
+			AskForAtis(id, screen);
+		else
+		{
+			desk.SetAtis(id, now);
+			Done();
+		}
+		break;
+	}
 	case BoxId::Time: PressTime(id); break;
 	case BoxId::Qnh:
 	{
@@ -1092,6 +1144,7 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 		break;
 	}
 	case BoxId::NextSector:
+	case BoxId::Frequency:
 		AskForController("HANDOFF " + id, screen, [this, id](const std::string& callsign)
 		{
 			Perform(id, Action::Handoff, callsign);
@@ -1472,11 +1525,29 @@ void BayWindow::AskForRelease(const std::string& id, POINT screen)
 	Add(content, "Request", std::to_string(static_cast<int>(ReleaseStep::Request)));
 	Add(content, "Status", std::to_string(static_cast<int>(ReleaseStep::Status)));
 	Add(content, "Cancel request", std::to_string(static_cast<int>(ReleaseStep::Cancel)));
+	if (m_Settings.look == Look::Jersey)
+	{
+		// The UK Controller Plugin does not tell how it stands.
+		const Released now = m_Host.Strips().MarksOf(id).release;
+		AddHeading(content, "SHOW AS");
+		Add(content, "Not asked", "show:0", now == Released::No);
+		Add(content, "Requested", "show:1", now == Released::Asked);
+		Add(content, "Released", "show:2", now == Released::Yes);
+	}
 	Ask(screen, content, [this, id](const std::string& value)
 	{
+		if (StartsWith(value, "show:"))
+		{
+			m_Host.Strips().SetReleased(id, static_cast<Released>(std::atoi(value.c_str() + 5)));
+			Done();
+			return;
+		}
+		const ReleaseStep step = static_cast<ReleaseStep>(std::atoi(value.c_str()));
 		RECT place = {};
 		GetWindowRect(m_Window, &place);
-		m_Host.OpenRelease(id, static_cast<ReleaseStep>(std::atoi(value.c_str())), place);
+		if (m_Host.OpenRelease(id, step, place) && (step == ReleaseStep::Request || step == ReleaseStep::Cancel))
+			m_Host.Strips().SetReleased(id, step == ReleaseStep::Request ? Released::Asked : Released::No);
+		Redraw();
 	});
 }
 
@@ -1546,7 +1617,7 @@ void BayWindow::AskForInfo(const std::string& id, POINT screen)
 		if (old != nullptr)
 			desk.SetInfo(Board(), id, text, colour);
 		else
-			desk.AddInfo(Board(), InfoBay(Board()), text, colour);
+			desk.AddInfo(Board(), m_Settings.look == Look::Jersey && FindBay(Board(), m_Chosen) != nullptr ? m_Chosen : InfoBay(Board()), text, colour);
 		Done();
 	});
 }
@@ -1577,20 +1648,19 @@ void BayWindow::AskForController(const std::string& title, POINT screen, const P
 	});
 }
 
-// The holding point, which replaces the stand that the UK Controller Plugin gives.
 void BayWindow::AskForPoint(const std::string& id, POINT screen)
 {
 	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
 	PickerContent content;
-	content.title = "STAND / HOLD " + id;
+	content.title = "HOLDING POINT " + id;
 	content.typed = true;
 	content.keys = m_Settings.size == Size::Large;
 	content.text = m_Host.Strips().MarksOf(id).point;
 	content.label = "A1";
 	content.columns = 2;
-	Add(content, flight->stand.empty() ? "CLEAR" : "STAND " + flight->stand, "");
+	Add(content, "CLEAR", "");
 	Ask(screen, content, [this, id](const std::string& value)
 	{
 		if (value.size() > 8)
@@ -1602,16 +1672,71 @@ void BayWindow::AskForPoint(const std::string& id, POINT screen)
 
 void BayWindow::AskForAtis(const std::string& id, POINT screen)
 {
-	const std::string& now = m_Host.Strips().MarksOf(id).atis;
+	OpenLetters("ATIS " + id, m_Host.Strips().MarksOf(id).atis, screen, [this, id](const std::string& value)
+	{
+		m_Host.Strips().SetAtis(id, value);
+		Done();
+	});
+}
+
+void BayWindow::OpenLetters(const std::string& title, const std::string& now, POINT screen, const Picker::Chosen& chosen)
+{
 	PickerContent content;
-	content.title = "ATIS " + id;
+	content.title = title;
 	content.columns = 7;
 	for (char letter = 'A'; letter <= 'Z'; ++letter)
 		Add(content, std::string(1, letter), std::string(1, letter), now == std::string(1, letter));
 	Add(content, "-", "");
+	Ask(screen, content, chosen);
+}
+
+// EuroScope does not know the slots, so they are typed.
+void BayWindow::AskForSlot(const std::string& id, POINT screen)
+{
+	const std::string now = m_Host.Strips().MarksOf(id).slot;
+	PickerContent content;
+	content.title = "CTOT " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = now;
+	content.label = "1235";
+	content.columns = 2;
+	Add(content, "TO COME", "due", m_Host.Strips().MarksOf(id).slotDue);
+	Add(content, "CLEAR", "");
+	Ask(screen, content, [this, id, now](const std::string& value)
+	{
+		if (value == "due" || value.empty())
+			m_Host.Strips().SetSlot(id, value.empty() ? value : now, !value.empty());
+		else if (value.size() == 4 && IsNumber(value) && value < "2400" && value[2] < '6')
+			m_Host.Strips().SetSlot(id, value, false);
+		else
+			return;
+		Done();
+	});
+}
+
+// When the release calls for something other than the SID, such as the runway heading or a left turn onto 180.
+void BayWindow::AskForClearance(const std::string& id, POINT screen)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
+	if (flight == nullptr)
+		return;
+	const std::string& now = m_Host.Strips().MarksOf(id).instead;
+	PickerContent content;
+	content.title = "CLEARANCE " + id;
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.text = now;
+	content.label = "RH, L180, R360";
+	content.columns = 2;
+	Add(content, flight->sid.empty() ? "NONE" : "SID " + flight->sid, "", now.empty());
+	for (const char* const turn : { "RH", "L180", "R360" })
+		Add(content, turn, turn, now == turn);
 	Ask(screen, content, [this, id](const std::string& value)
 	{
-		m_Host.Strips().SetAtis(id, value);
+		if (value.size() > 8)
+			return;
+		m_Host.Strips().SetInstead(id, value);
 		Done();
 	});
 }
@@ -1678,8 +1803,11 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 		Add(content, "Note", "note");
 		if (m_Settings.look == Look::Jersey)
 		{
-			Add(content, "Stand / hold", "point");
+			Add(content, "Holding point", "point");
 			Add(content, "ATIS", "atis");
+			Add(content, "Instead of SID", "instead");
+			Add(content, "CTOT", "slot");
+			Add(content, "Flight plan", "plan");
 		}
 		if (HasBox(CellsOf(desk.RoleFor(position, id), desk.KindOf(position, *flight)), BoxId::Service))
 			Add(content, "FIS", "service");
@@ -1737,6 +1865,12 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			AskForPoint(id, screen);
 		else if (value == "atis")
 			AskForAtis(id, screen);
+		else if (value == "instead")
+			AskForClearance(id, screen);
+		else if (value == "slot")
+			AskForSlot(id, screen);
+		else if (value == "plan")
+			m_Host.OpenPlan(id);
 		else if (value == "service")
 			AskForService(id, screen);
 		else if (value == "release")
@@ -1759,6 +1893,14 @@ void BayWindow::OpenBayMenu(BayId id, POINT screen)
 	PickerContent content;
 	content.title = bay->bay->title;
 	content.columns = 2;
+	const bool jersey = m_Settings.look == Look::Jersey;
+	if (jersey && HasSelected())
+		Add(content, "Plan of " + m_Host.Selected(), "plan");
+	if (jersey)
+	{
+		Add(content, "Find a plan", "search");
+		Add(content, "Sort again", "sort");
+	}
 	Add(content, "New strip", "strip");
 	Add(content, "Information strip", "info");
 	Add(content, m_Settings.folded.count(id) != 0 ? "Unfold bay" : "Fold bay", "fold");
@@ -1767,6 +1909,16 @@ void BayWindow::OpenBayMenu(BayId id, POINT screen)
 	{
 		if (value == "strip")
 			AskForStrip();
+		else if (value == "plan")
+			m_Host.OpenPlan(m_Host.Selected());
+		else if (value == "search")
+			OpenSearch(screen);
+		else if (value == "sort")
+		{
+			if (const BayArea* const area = Layout().scene.FindBay(id))
+				m_Host.Strips().Resort(Board(), *area->bay);
+			Done();
+		}
 		else if (value == "info")
 			AskForInfo(std::string(), screen);
 		else if (value == "menu")
@@ -1816,6 +1968,33 @@ void BayWindow::OpenFind(POINT screen)
 	});
 }
 
+// The two arrows: a flight plan for which there is no strip here yet. 
+void BayWindow::OpenSearch(POINT screen)
+{
+	PickerContent content;
+	content.title = "FIND A FLIGHT PLAN";
+	content.typed = true;
+	content.filter = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.label = "Callsign or airport";
+	content.columns = 2;
+	for (const Unlisted& plan : m_Host.WithoutStrip(Board()))
+		Add(content, plan.callsign + "  " + plan.from + "-" + plan.to, plan.callsign);
+	if (content.choices.empty())
+		AddHeading(content, "Every flight plan has a strip here");
+	Ask(screen, content, [this](const std::string& typed)
+	{
+		std::string id = typed;
+		std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+		const std::vector<Unlisted> plans = m_Host.WithoutStrip(Board());
+		if (std::none_of(plans.begin(), plans.end(), [&](const Unlisted& plan) { return plan.callsign == id; }))
+			return;
+		m_Host.Strips().Bring(Board(), id);
+		m_Host.Select(id);
+		Done();
+	});
+}
+
 void BayWindow::OpenBin(POINT screen)
 {
 	PickerContent content;
@@ -1838,7 +2017,7 @@ void BayWindow::OpenAssign(POINT screen)
 	PickerContent content;
 	content.title = "Assign CJS";
 	content.columns = 4;
-	for (const Position position : kPositionOrder)
+	for (const Position position : PositionsIn(m_Settings.look))
 		Add(content, TabOf(BoardFor(position, m_Settings.look)), std::to_string(static_cast<int>(position)), !m_Settings.automatic && m_Settings.position == position);
 	Add(content, "AS LOGIN", "login", m_Settings.automatic);
 	Ask(screen, content, [this](const std::string& value)
@@ -1867,7 +2046,7 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	content.title = "STRIP BAYS";
 	content.columns = 4;
 	AddHeading(content, "POSITION");
-	for (const Position position : kPositionOrder)
+	for (const Position position : PositionsIn(m_Settings.look))
 		Add(content, TabOf(position), "position:" + std::to_string(static_cast<int>(position)), !m_Settings.automatic && m_Settings.position == position);
 	Add(content, "AS LOGIN", "automatic", m_Settings.automatic);
 	AddHeading(content, "SIZE");

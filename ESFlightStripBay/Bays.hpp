@@ -10,23 +10,24 @@ namespace ESFlightStripBay
 
 // The last three are several positions on one board, for a controller who covers those below as
 // well. Their numbers are in the settings of the windows, so new ones go at the end.
-// The boards after those are Tower and Approach as they are at Jersey. A window never has one as
-// its position, but gets it from BoardFor.
-enum class Position { Ground, Tower, Approach, Area, All, TowerGround, TowerGroundApproach, JerseyTower, JerseyZone };
-const int kPositions = 9;
-const int kChoices = 7;		// that the user has
+// The boards after those are as they are at Jersey. Zone is a position of its own there, which a window
+// only has in that look. It never has the others as its position, but gets them from BoardFor.
+enum class Position { Ground, Tower, Approach, Area, All, TowerGround, TowerGroundApproach, JerseyTower, JerseyZone, JerseyApproach };
+const int kPositions = 10;
+const int kChoices = 7;		// that the user has in every look
 
 // What the strips are made to look like. Digital and Jersey are both electronic. The numbers are in
 // the settings of the windows.
 enum class Look { Digital, Paper, Jersey };
 const int kLooks = 3;
 
-// The board that a window shows. At Jersey, Tower and Radar have bays of their own.
+// The board that a window shows. At Jersey, Tower and Approach have bays of their own.
 Position BoardFor(Position position, Look look);
 
-// As the user sees them.
-const Position kPositionOrder[kChoices] = { Position::Ground, Position::Tower, Position::Approach, Position::Area,
-	Position::TowerGround, Position::TowerGroundApproach, Position::All };
+// What the user can choose from, in the order in which they see it, and what a position becomes in
+// a look that does not have it.
+const std::vector<Position>& PositionsIn(Look look);
+Position PositionIn(Look look, Position position);
 
 bool IsCombined(Position position);
 
@@ -47,9 +48,12 @@ enum class BayId
 	MergedAirborne, MergedArrivals, MergedDepartures,
 
 	// Of the radar controller at Jersey.
-	Domestic, InWest, InNorth, InEast, InSouth, West, North, East, South, NonAirways, FromTower, GuernseyDepartures
+	Domestic, InWest, InNorth, InEast, InSouth, West, North, East, South, NonAirways, FromTower, GuernseyDepartures,
+
+	// Of Approach there, which shares some of those.
+	ActiveBay, CrossCountry, Locals
 };
-const BayId kLastBay = BayId::GuernseyDepartures;
+const BayId kLastBay = BayId::Locals;
 
 // How a bay looks at Jersey, and which buttons its title has.
 enum BayStyle : unsigned { kLight = 1, kRed = 2, kSorts = 4, kPlans = 8 };

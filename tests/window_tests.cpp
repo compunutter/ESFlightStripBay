@@ -53,7 +53,8 @@ struct Host : BayHost
 	Recorder euroscope;
 	Desk desk{ euroscope };
 	std::string played;
-	std::string selected, passed, airports, release;
+	std::string selected, passed, airports, release, plan;
+	std::vector<Unlisted> unlisted;
 	std::vector<OnlineController> online = { { "MAN_E_CTR", "MTR", "134.430" }, { "MAN_W_CTR", "MWL", "128.050" }, { "EGCC_ATIS", "ATI", "128.180" } };
 	int saved = 0, created = 0, removed = 0;
 	RECT radar = { 0, 40, 1400, 860 };
@@ -73,7 +74,9 @@ struct Host : BayHost
 	void ChooseClearsNotes(bool clears) override { desk.SetClearsNotes(clears); }
 	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
 	void ChooseTogglesHeadings(bool toggles) override { desk.SetTogglesHeadings(toggles); }
-	void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); }
+	bool OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); return true; }
+	std::vector<Unlisted> WithoutStrip(Position) override { return unlisted; }
+	void OpenPlan(const std::string& callsign) override { plan = callsign; }
 	void Play(Sound sound) override { played += sound == Sound::Lift ? 'L' : sound == Sound::Drop ? 'D' : 'P'; }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
@@ -316,15 +319,55 @@ void TestJersey()
 	CHECK(s.window->Popup().IsOpen());
 	s.Type("B1\r");
 	CHECK(s.host.desk.MarksOf("NJU644N").point == "B1");
+
+	// One click for the letter that is on the air, and the list to choose another.
+	s.Bar(BarId::Atis);
+	CHECK(s.Pick("J") && s.host.desk.Information() == "J");
+	s.Click(s.Box("NJU644N", BoxId::Atis));
+	CHECK(!s.window->Popup().IsOpen() && s.host.desk.MarksOf("NJU644N").atis == "J");
 	s.Click(s.Box("NJU644N", BoxId::Atis));
 	CHECK(s.Pick("K") && s.host.desk.MarksOf("NJU644N").atis == "K");
 	s.Click(s.Box("NJU644N", BoxId::Release));
-	CHECK(s.Pick("0") && s.host.release == "NJU644N 0");
+	Picture(s.window->Popup().Window(), "jersey-release.png");
+	CHECK(s.Pick("0") && s.host.release == "NJU644N 0" && s.host.desk.MarksOf("NJU644N").release == Released::Asked);
+	s.Click(s.Box("NJU644N", BoxId::Release));
+	CHECK(s.Pick("show:2") && s.host.desk.MarksOf("NJU644N").release == Released::Yes);
+	s.Click(s.Box("NJU644N", BoxId::Sid));
+	s.Type("r360\r");
+	CHECK(s.host.desk.MarksOf("NJU644N").instead == "R360");
+	s.Click(s.Box("NJU644N", BoxId::Slot));
+	s.Type("1270\r");
+	CHECK(s.host.desk.MarksOf("NJU644N").slot.empty());
+	s.Click(s.Box("NJU644N", BoxId::Slot));
+	s.Type("1245\r");
+	CHECK(s.host.desk.MarksOf("NJU644N").slot == "1245");
+	s.Click(s.Box("NJU644N", BoxId::Slot));
+	CHECK(s.Pick("due") && s.host.desk.MarksOf("NJU644N").slot == "1245" && s.host.desk.MarksOf("NJU644N").slotDue);
+
+	// The QNH at the bottom is a new one until it is clicked.
+	s.host.desk.SetPressure("EGJJ", "Q1004");
+	CHECK(s.host.desk.HasNewQnh("EGJJ"));
+	Picture(s.window->Window(), "jersey-new-qnh.png");
+	s.Bar(BarId::Qnh, 1);
+	CHECK(!s.host.desk.HasNewQnh("EGJJ"));
+
+	// Each button of a strip does its own step, and T/O takes itself back.
+	s.Click(s.Box("LOG41CJ", BoxId::DoPush));
+	CHECK(s.host.euroscope.Last("LOG41CJ ground 2") && bay("LOG41CJ") == BayId::Cleared);
+	s.Click(s.Box("LOG41CJ", BoxId::DoTaxi));
+	CHECK(bay("LOG41CJ") == BayId::TaxiOut);
+	s.Click(s.Box("BAW2773", BoxId::DoTouchAndGo));
+	CHECK(s.host.desk.MarksOf("BAW2773").touches == 1 && bay("BAW2773") == BayId::Runway);
+	s.Click(s.Box("BAW2773", BoxId::DoVacated));
+	CHECK(bay("BAW2773") == BayId::TaxiIn);
+	s.Click(s.Box("NJU644N", BoxId::DoTakeOff));
+	s.Click(s.Box("NJU644N", BoxId::DoTakeOff));
+	CHECK(!s.host.desk.MarksOf("NJU644N").takeOff && bay("NJU644N") == BayId::Runway);
 
 	// ATD does nothing away from the runway.
 	s.Click(s.Box("EZY38DB", BoxId::Time));
 	CHECK(bay("EZY38DB") == BayId::TaxiOut);
-	s.Click(s.Box("NJU644N", BoxId::Next));
+	s.Click(s.Box("NJU644N", BoxId::DoTakeOff));
 	CHECK(s.host.desk.MarksOf("NJU644N").takeOff);
 	s.Click(s.Box("NJU644N", BoxId::Time));
 	CHECK(bay("NJU644N") == BayId::Airborne && s.host.desk.MarksOf("NJU644N").airborneAt == "1210");
@@ -355,15 +398,36 @@ void TestJersey()
 	s.Bar(BarId::Force);
 	CHECK(s.host.euroscope.Last("EZY38DB assume"));
 
-	// The buttons in a title do not fold the bay, and the rest of it does.
+	// FPL is about the selected strip, or writes a new one.
+	s.Bar(BarId::NewStrip);
+	CHECK(s.host.plan == "EZY38DB" && !s.window->Popup().IsOpen());
+
+	// The arrows find flight plans without a strip. The rest of the title chooses the bay, and the menu folds it.
 	const BayArea taxi = *s.window->Layout().scene.FindBay(BayId::TaxiOut);
 	s.Click(at(taxi.sort));
-	CHECK(s.window->Settings().folded.empty() && !s.window->Popup().IsOpen());
+	CHECK(s.window->Settings().folded.empty() && s.window->Popup().Content().title == "FIND A FLIGHT PLAN");
+	s.window->Popup().Close();
+	s.host.unlisted = { { "EZY61PV", "EGJJ", "EGGP" }, { "SHT9X", "EGLL", "EGPH" } };
+	s.host.desk.Perform(Position::JerseyTower, "EZY61PV", Action::Remove);
+	CHECK(bay("EZY61PV") == BayId::Hidden);
+	s.Click(at(taxi.sort));
+	Picture(s.window->Popup().Window(), "jersey-search.png");
+	s.Type("eggp\r");
+	CHECK(bay("EZY61PV") == BayId::Pending && s.host.selected == "EZY61PV");
 	s.Click(at(taxi.plan));
 	CHECK(s.window->Settings().folded.empty() && s.Pick("strip"));
 	s.window->Popup().Close();
 	s.Click({ taxi.header.left + 5, taxi.header.top + 5 });
-	CHECK(s.window->Settings().folded.count(BayId::TaxiOut) == 1);
+	CHECK(s.window->Settings().folded.empty() && s.window->Layout().bay == BayId::TaxiOut);
+	s.Bar(BarId::Info);
+	s.Type("RESCUE9\r");
+	CHECK(s.host.desk.At(Position::JerseyTower).In(BayId::TaxiOut).back()[0] == '#');
+	Picture(s.window->Window(), "jersey-chosen-bay.png");
+	s.Click(at(s.window->Layout().scene.FindBay(BayId::TaxiOut)->plan));
+	CHECK(s.Pick("fold") && s.window->Settings().folded.count(BayId::TaxiOut) == 1);
+	const RECT folded = s.window->Layout().scene.FindBay(BayId::TaxiOut)->header;
+	s.Click({ folded.left + 5, folded.top + 5 });
+	CHECK(s.window->Settings().folded.empty());
 
 	s.Bar(BarId::Write);
 	CHECK(s.window->Writing());
@@ -371,10 +435,25 @@ void TestJersey()
 	CHECK(s.Pick("80") && s.window->Settings().opacity == 80);
 	s.Bar(BarId::Assign);
 	Picture(s.window->Popup().Window(), "jersey-assign.png");
-	CHECK(s.Pick("2") && s.At() == Position::Approach && s.window->Board() == Position::JerseyZone);
+	CHECK(s.Pick("2") && s.At() == Position::Approach && s.window->Board() == Position::JerseyApproach);
+	s.Bar(BarId::Assign);
+	CHECK(s.Pick("8") && s.At() == Position::JerseyZone && s.window->Board() == Position::JerseyZone);
 	Picture(s.window->Window(), "jersey-zone.png");
+
+	// The dark edge scrolls, where there is more than fits.
+	for (int i = 0; i < 30; ++i)
+		s.host.desk.AddInfo(Position::JerseyZone, BayId::North, "NOTE", InfoColour::White);
+	const auto north = [&] { return *s.window->Layout().scene.FindBay(BayId::North); };
+	s.Click({ north().rail.left + 2, north().body.top + 30 });
+	CHECK(north().scroll > 0);
+	s.Click({ north().rail.left + 2, north().body.bottom - 30 });
+	CHECK(north().scroll == 0);
+
+	// There is no Zone in the other looks.
 	s.window->SetLook(Look::Digital);
-	CHECK(s.window->Board() == Position::Approach);
+	CHECK(s.window->Board() == Position::Approach && s.At() == Position::Approach);
+	s.window->SetPosition(Position::JerseyZone, false);
+	CHECK(s.At() == Position::Approach);
 }
 
 void TestValues()

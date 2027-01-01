@@ -43,6 +43,9 @@ struct Service
 
 inline constexpr Service kServices[] = { { "BS", "Basic" }, { "TS", "Traffic" }, { "DS", "Deconfliction" }, { "PS", "Procedural" } };
 
+// How the release of a departure stands. The controller says so, because the UK Controller Plugin does not.
+enum class Released { No, Asked, Yes };
+
 struct Marks
 {
 	bool linedUp = false;
@@ -62,6 +65,12 @@ struct Marks
 	std::string qnh;				// that the pilot has read back, such as 1013
 	std::string point;				// holding point, or whatever takes the place of the stand
 	std::string atis;				// the letter that the pilot has
+	std::string slot;				// take-off time of Network Management, as "1235"
+	bool slotDue = false;			// another one is to come
+	std::string instead;			// of the SID, such as RH or L180
+	std::string clearedSid;			// that it had when it was cleared
+	Released release = Released::No;
+	int touches = 0;				// how often it has touched and gone
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
 	unsigned printed = 0;			// a bit for each position that has had a strip for it
 };
@@ -114,8 +123,16 @@ public:
 	int Transition() const { return m_Transition; }
 	void SetRunways(const std::vector<ActiveRunway>& runways);
 	std::vector<std::string> RunwayNames() const;
-	void SetPressure(const std::string& airport, const std::string& pressure) { m_Pressures[airport] = pressure; }
+	void SetPressure(const std::string& airport, const std::string& pressure);
 	std::string PressureAt(const std::string& airport) const;	// as in the METAR, such as Q1013
+
+	// Whether the QNH of an airport has changed since the controller last took note of it.
+	bool HasNewQnh(const std::string& airport) const { return m_NewQnh.count(airport) != 0; }
+	void NoteQnh(const std::string& airport) { m_NewQnh.erase(airport); }
+
+	// The letter of the ATIS that is on the air. EuroScope does not tell it.
+	void SetInformation(const std::string& letter) { m_Information = letter; }
+	const std::string& Information() const { return m_Information; }
 
 	// Whether this controller works with radar. A tower that covers ground and delivery does
 	// not, and the board with all positions leaves that to the controllers above. The other
@@ -141,6 +158,8 @@ public:
 	std::vector<std::string> Groups(Position position, BayId bay) const;
 	std::string QnhFor(Position position, const Flight& flight) const;	// that it should have, empty when not known
 	bool HasOldQnh(Position position, const Flight& flight) const;		// has read back another one
+	bool HasOldAtis(const Flight& flight) const;
+	bool HasNewClearance(const Flight& flight) const;		// not the SID that it was cleared with
 	const LastDeparture* LastFrom(const std::string& runway) const;
 
 	bool IsWaiting(Position position, const std::string& callsign) const;	// for an answer to a handoff
@@ -165,6 +184,9 @@ public:
 	void SetPoint(const std::string& callsign, const std::string& point);
 	void SetAtis(const std::string& callsign, const std::string& letter);
 	void SetLanded(const std::string& callsign);	// now
+	void SetSlot(const std::string& callsign, const std::string& time, bool due);
+	void SetInstead(const std::string& callsign, const std::string& clearance);	// of the SID, or nothing for that
+	void SetReleased(const std::string& callsign, Released released);
 
 	// Whether the note, and the scratch pad with it, goes when the aircraft is cleared for take-off
 	// here or has vacated.
@@ -233,6 +255,7 @@ private:
 	bool IsHome(const std::string& airport) const;
 	bool IsNear(const std::string& airport) const;
 	BayId AutomaticZone(const Flight& flight, const Marks& marks, BayId before) const;
+	BayId AutomaticJerseyApproach(const Flight& flight, const Marks& marks, BayId before) const;
 	BayId Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const;
 	BayId AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const;
 	bool WithRadar(Position position) const;
@@ -266,6 +289,8 @@ private:
 	std::vector<std::string> m_Airports;
 	std::vector<ActiveRunway> m_Runways;
 	std::map<std::string, std::string> m_Pressures;
+	std::set<std::string> m_NewQnh;
+	std::string m_Information;
 	std::map<std::string, LastDeparture> m_LastDepartures;
 	Clock m_Now;
 	int m_Transition = 6000;

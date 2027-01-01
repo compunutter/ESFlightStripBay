@@ -155,6 +155,7 @@ CRadarTargetPositionData CRadarTarget::GetPosition(void) const { return WithHand
 int CRadarTarget::GetVerticalSpeed(void) const { return Of(HandleIn(*this))->flight.verticalSpeed; }
 
 const char* CFlightPlanData::GetPlanType(void) const { return Of(HandleIn(*this))->flight.rules == 'V' ? "V" : "I"; }
+const char* CFlightPlanData::GetRemarks(void) const { return Of(HandleIn(*this))->flight.remarks.c_str(); }
 char CFlightPlanData::GetAircraftWtc(void) const { return Of(HandleIn(*this))->flight.wake; }
 const char* CFlightPlanData::GetAircraftFPType(void) const { return Of(HandleIn(*this))->flight.type.c_str(); }
 const char* CFlightPlanData::GetOrigin(void) const { return Of(HandleIn(*this))->flight.origin.c_str(); }
@@ -386,7 +387,7 @@ bool CSectorElement::IsElementActive(bool Departure, int Index)
 CRadarScreen::CRadarScreen(void) : m_pRadarView(NULL), m_pPlugIn(NULL) {}
 void CRadarScreen::StartTagFunction(const char* sCallsign, const char*, int, const char*, const char* sFunctionPlugInName, int FunctionId, POINT Pt, RECT)
 {
-	g_World.log.push_back(std::string(sCallsign) + " function " + sFunctionPlugInName + " " + std::to_string(FunctionId) + " with " + g_World.asel);
+	g_World.log.push_back(std::string(sCallsign) + " function " + (sFunctionPlugInName == NULL ? "EuroScope" : sFunctionPlugInName) + " " + std::to_string(FunctionId) + " with " + g_World.asel);
 	g_World.point = Pt;
 }
 RECT CRadarScreen::GetRadarArea(void) { return { 0, 0, 1599, 920 }; }
@@ -962,7 +963,7 @@ void TestReleases()
 		press(step);
 	};
 	ask("0");
-	CHECK(Told("which is not loaded"));
+	CHECK(Told("which is not loaded") && In(window)->Layout().desk->MarksOf("LOG5WF").release == ESFlightStripBay::Released::No);
 
 	// Any library will do, as long as it has the name.
 	char folder[MAX_PATH] = "", system[MAX_PATH] = "";
@@ -995,6 +996,32 @@ void TestReleases()
 	}
 	ask("3");
 	CHECK(Last("LOG5WF function UK Controller Plugin 9015 with LOG5WF"));
+
+	// At Jersey the FPL button opens the flight plan of the selected aircraft, and the arrows list those without a strip.
+	Say(".strips jersey");
+	g_World.asel = "LOG5WF";
+	const auto click = [&](const RECT& place)
+	{
+		const LPARAM point = MAKELPARAM((place.left + place.right) / 2, (place.top + place.bottom) / 2);
+		SendMessageA(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
+		SendMessageA(window, WM_LBUTTONUP, 0, point);
+	};
+	for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
+		if (each.id == ESFlightStripBay::BarId::NewStrip)
+			click(each.area);
+	CHECK(Last("LOG5WF function EuroScope 7 with LOG5WF"));
+	const auto search = [&] { click(In(window)->Layout().scene.FindBay(ESFlightStripBay::BayId::Pending)->sort); };
+	const auto shown = [&] { return In(window)->Layout().desk->FindStrip(In(window)->Board(), "LOG5WF")->bay != ESFlightStripBay::BayId::Hidden; };
+	search();
+	CHECK(shown() && In(window)->Popup().IsOpen() && !In(window)->Popup().Find("LOG5WF", area));
+	In(window)->Popup().Close();
+	Say(".strip remove");
+	CHECK(!shown());
+	search();
+	press("LOG5WF");
+	CHECK(shown());
+	Say(".strips digital");
+	Tick();
 	screen->OnAsrContentToBeClosed();
 	ask("0");
 	CHECK(Told("Open a radar screen first"));

@@ -43,6 +43,13 @@ struct OnlineController
 	std::string frequency;
 };
 
+// An aircraft that EuroScope knows and a board does not show.
+struct Unlisted
+{
+	std::string callsign;
+	std::string from, to;
+};
+
 // What the UK Controller Plugin has a window or a list for.
 enum class ReleaseStep { Request, Answer, Status, Cancel };
 
@@ -68,7 +75,9 @@ public:
 	virtual void ChooseClearsNotes(bool clears) = 0;	// see Desk::SetClearsNotes
 	virtual void ChooseReleases(bool releases) = 0;		// see Desk::SetReleases
 	virtual void ChooseTogglesHeadings(bool toggles) = 0;	// see Desk::SetTogglesHeadings
-	virtual void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
+	virtual bool OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
+	virtual std::vector<Unlisted> WithoutStrip(Position board) = 0;
+	virtual void OpenPlan(const std::string& callsign) = 0;		// EuroScope's own window
 	virtual void Play(Sound sound) = 0;
 	virtual void StripsChanged() = 0;
 	virtual void SettingsChanged() = 0;
@@ -123,6 +132,8 @@ public:
 	void AskForStrip();
 	void AskForPoint(const std::string& id, POINT screen);
 	void AskForAtis(const std::string& id, POINT screen);
+	void AskForSlot(const std::string& id, POINT screen);
+	void AskForClearance(const std::string& id, POINT screen);
 
 	// All input comes together here, in client coordinates.
 	void Down(POINT point, Source source, bool menu);
@@ -166,6 +177,8 @@ private:
 	void AskForInfo(const std::string& id, POINT screen);
 	void OpenWindowMenu(POINT screen);
 	void OpenFind(POINT screen);
+	void OpenSearch(POINT screen);
+	void OpenLetters(const std::string& title, const std::string& now, POINT screen, const Picker::Chosen& chosen);
 	void OpenBin(POINT screen);
 	void OpenAssign(POINT screen);
 	void OpenBrightness(POINT screen);
@@ -186,6 +199,7 @@ private:
 	HWND m_Window = nullptr;
 	WindowSettings m_Settings;
 	std::map<BayId, int> m_Scroll;
+	BayId m_Chosen = BayId::Hidden;		// whose title was clicked, at Jersey
 	View m_View;
 	bool m_Writing = false;
 	int m_Printed = 0;		// strips that the printer has been heard for, on this board

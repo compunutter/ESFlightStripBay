@@ -16,7 +16,9 @@ enum class BoxId
 	EntryLevel, EntryTime, ExitFix, ExitTime, ExitLevel, NextSector, Note, Next, Service, Qnh,
 	Release,				// instead of the heading, see Desk::HasReleaseBox
 	Airspeed, Enroute,	// not on the digital strips
-	Time, Unit, Point, Atis, Frequency	// only at Jersey
+	Time, Unit, Point, Atis, Frequency,	// only at Jersey, as the rest
+	Slot, Remarks, Touches,
+	DoStart, DoPush, DoTaxi, DoTakeOff, DoTouchAndGo, DoGoAround, DoVacated	// see StepOf
 };
 
 // Two boxes above each other, or one of the full height. A strip is a row of these.
@@ -59,8 +61,12 @@ struct Panel
 
 const std::vector<Panel>& FormOf(Position role, Kind kind);
 // The strips of Jersey are forms as well, of three lines, and every box of them is always there.
-const std::vector<Panel>& JerseyFormOf(Position role, Kind kind);
+// Which ones and which buttons depends on the bay. The role is that of the bay, see Desk::RoleIn, and a
+// local flight is an arrival once it has flown.
+const std::vector<Panel>& JerseyFormOf(Position role, BayId bay, Kind kind, bool flown);
 bool IsButton(BoxId box);				// at Jersey
+Action StepOf(const Desk& desk, const std::string& callsign, BoxId box);	// what such a button does, which may be to take it back
+std::string RemarksIn(const std::string& filed);	// what a person has written in field 18
 const char* FieldName(BoxId box);		// "CALLSIGN", as in the title of a bay at Jersey
 BoxId BoxIn(const Slot& slot, const std::vector<Cell>& cells);	// None if it stays empty
 bool IsWritten(BoxId box);		// with a pen, where the rest comes out of the printer
@@ -73,6 +79,7 @@ struct BoxText
 	Tone tone = Tone::Plain;
 	bool tick = false;	// passed and acknowledged
 	int arrow = 0;		// 1 climb, -1 descend
+	bool pressed = false;	// a button of Jersey
 };
 
 BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId box);

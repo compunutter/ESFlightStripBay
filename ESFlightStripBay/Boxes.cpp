@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
+#include <sstream>
 
 namespace ESFlightStripBay
 {
@@ -280,10 +282,10 @@ const std::vector<Panel> kPaperSector =
 	{ 50, 0, 0, { { BoxId::Next, 0, 0, 100, 100, Place::Centre } }, {} },
 };
 
-// The strip of Jersey, from the photograph of a departure: the time and who has it, then the callsign
-// with speed, rules, type and squawk around it, where it goes, a large box for the holding point, the
-// levels, the next controller above the release, and at the end what the pilot is told, with the
-// button. Those of arrivals and transits are worked out from it. The line below the button is the note.
+// The strips of Jersey, from photographs. First the time and who has it, then the callsign with speed,
+// rules, type and squawk around it, where it goes, a large box for the holding point, the levels, the
+// stand above the release, and at the end what the pilot is told, with the next step. An arrival has the
+// levels and the stand first. Those of radar are worked out from them.
 const std::vector<Line> kThirds = { { 0, 34, 100, 34 }, { 0, 67, 100, 67 } };
 
 const Panel kJerseyFlight = { 80, 2, 0, {
@@ -294,13 +296,28 @@ const Panel kJerseyFlight = { 80, 2, 0, {
 	{ BoxId::Squawk, 56, 70, 100, 100, Place::Centre } },
 	{ { 0, 30, 100, 30 }, { 0, 70, 100, 70 }, { 62, 0, 62, 30 }, { 56, 70, 56, 100 } } };
 
-const Panel kJerseyEnd = { 98, 1, 0, {
-	{ BoxId::Atis, 0, 0, 20, 34, Place::Centre },
-	{ BoxId::Qnh, 20, 0, 59, 34, Place::Centre },
-	{ BoxId::Frequency, 0, 34, 59, 67, Place::Centre },
-	{ BoxId::Next, 59, 0, 100, 67, Place::Centre },
-	{ BoxId::Note, 0, 67, 100, 100, Place::Left } },
-	{ { 0, 34, 59, 34 }, { 0, 67, 100, 67 }, { 20, 0, 20, 34 }, { 59, 0, 59, 67 } } };
+// One button at the end, or two above each other.
+Panel End(BoxId button, BoxId below = BoxId::None)
+{
+	Panel panel = { 98, 1, 0, {
+		{ BoxId::Atis, 0, 0, 20, 34, Place::Centre },
+		{ BoxId::Qnh, 20, 0, 59, 34, Place::Centre },
+		{ BoxId::Frequency, 0, 34, 59, 67, Place::Centre },
+		{ button, 59, 0, 100, 67, Place::Centre },
+		{ BoxId::Remarks, 0, 67, 100, 100, Place::Left } },
+		{ { 0, 34, 59, 34 }, { 0, 67, 100, 67 }, { 20, 0, 20, 34 }, { 59, 0, 59, 67 } } };
+	if (below != BoxId::None)
+	{
+		panel.slots[3] = { button, 62, 0, 100, 50, Place::Centre };
+		panel.slots[4] = { BoxId::Remarks, 0, 67, 62, 100, Place::Left };
+		panel.slots[2].right = panel.slots[1].right = 62;
+		panel.slots.push_back({ below, 62, 50, 100, 100, Place::Centre });
+		panel.lines = { { 0, 34, 62, 34 }, { 0, 67, 62, 67 }, { 20, 0, 20, 34 }, { 62, 0, 62, 100 } };
+	}
+	return panel;
+}
+
+const Panel kJerseyEnd = End(BoxId::Next);
 
 Panel Three(int width, int stretch, int rank, BoxId top, BoxId middle, BoxId bottom)
 {
@@ -314,20 +331,44 @@ Panel Two(int width, int stretch, int rank, BoxId top, BoxId bottom)
 
 const Panel kJerseyPoint = { 40, 4, 4, { { BoxId::Point, 0, 0, 100, 100, Place::Centre } }, {} };
 
-const std::vector<Panel> kJerseyOut = { Three(36, 0, 3, BoxId::Time, BoxId::State, BoxId::Unit), kJerseyFlight,
-	Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Runway), kJerseyPoint,
-	Three(38, 0, 2, BoxId::Cleared, BoxId::Heading, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Release), kJerseyEnd };
+const Panel kJerseyTo = Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Runway);
+const Panel kJerseyClimb = Three(36, 0, 2, BoxId::None, BoxId::Cleared, BoxId::Cruise);
+const Panel kJerseyTimes = Three(36, 0, 3, BoxId::Time, BoxId::Slot, BoxId::Unit);
 
-const std::vector<Panel> kJerseyIn = { Three(36, 0, 3, BoxId::Time, BoxId::State, BoxId::Unit), kJerseyFlight,
-	Three(46, 1, 1, BoxId::Origin, BoxId::Star, BoxId::Runway), kJerseyPoint,
-	Three(38, 0, 2, BoxId::Cleared, BoxId::Speed, BoxId::Distance), Two(38, 0, 5, BoxId::NextSector, BoxId::Arrival), kJerseyEnd };
+// Where the stand is above the release, and where there is nothing to release yet.
+const Panel kJerseyGate = Two(36, 0, 4, BoxId::Stand, BoxId::Release);
+const Panel kJerseyParked = Three(30, 0, 4, BoxId::Stand, BoxId::None, BoxId::None);
+
+const std::vector<Panel> kJerseyOut = { kJerseyTimes, kJerseyFlight, kJerseyTo, kJerseyPoint, kJerseyClimb, kJerseyParked, kJerseyEnd };
+const std::vector<Panel> kJerseyStart = { kJerseyTimes, kJerseyFlight, kJerseyTo, kJerseyPoint, Two(40, 0, 2, BoxId::DoStart, BoxId::DoPush), kJerseyParked, End(BoxId::DoTaxi) };
+const std::vector<Panel> kJerseyTaxi = { kJerseyTimes, kJerseyFlight, kJerseyTo, kJerseyPoint, kJerseyClimb, kJerseyGate, kJerseyEnd };
+const std::vector<Panel> kJerseyRunway = { kJerseyTimes, kJerseyFlight, kJerseyTo, kJerseyPoint, kJerseyClimb, kJerseyGate, End(BoxId::DoTakeOff) };
+
+// Airborne: the point where it leaves, with the time there, and the heading beside them.
+const Panel kJerseyExit = { 76, 2, 4, {
+	{ BoxId::ExitFix, 0, 0, 52, 34, Place::Centre },
+	{ BoxId::ExitTime, 0, 34, 52, 67, Place::Centre },
+	{ BoxId::Heading, 52, 0, 100, 67, Place::Centre },
+	{ BoxId::NextSector, 0, 67, 100, 100, Place::Centre } },
+	{ { 0, 34, 52, 34 }, { 0, 67, 100, 67 }, { 52, 0, 52, 67 } } };
+const std::vector<Panel> kJerseyAway = { Three(36, 0, 3, BoxId::Origin, BoxId::Time, BoxId::Unit), kJerseyFlight,
+	Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Cruise), Two(44, 0, 2, BoxId::Cleared, BoxId::Level), kJerseyExit, kJerseyEnd };
+
+const Panel kJerseyFrom = Three(36, 0, 3, BoxId::Origin, BoxId::Time, BoxId::Unit);
+const Panel kJerseyInto = Three(46, 1, 1, BoxId::Destination, BoxId::Star, BoxId::Runway);
+const Panel kJerseyDescent = Two(44, 0, 2, BoxId::Cleared, BoxId::Speed);
+const Panel kJerseyTouch = { 48, 0, 4, {
+	{ BoxId::Stand, 0, 0, 100, 60, Place::Centre },
+	{ BoxId::DoTouchAndGo, 0, 60, 72, 100, Place::Centre },
+	{ BoxId::Touches, 72, 60, 100, 100, Place::Centre } }, {} };
+const std::vector<Panel> kJerseyIn = { kJerseyFrom, kJerseyFlight, kJerseyInto, kJerseyDescent, Two(36, 0, 5, BoxId::Stand, BoxId::State), kJerseyPoint, kJerseyEnd };
+const std::vector<Panel> kJerseyLanding = { kJerseyFrom, kJerseyFlight, kJerseyInto, kJerseyDescent, kJerseyTouch, kJerseyPoint, End(BoxId::DoGoAround, BoxId::DoVacated) };
 
 const std::vector<Panel> kJerseyThrough = { Three(36, 0, 3, BoxId::State, BoxId::Service, BoxId::Unit), kJerseyFlight,
 	Three(46, 1, 1, BoxId::Origin, BoxId::Destination, BoxId::Runway), kJerseyPoint,
 	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Heading), kJerseyEnd };
 
-const std::vector<Panel> kJerseyRadarOut = { Three(36, 0, 4, BoxId::Departure, BoxId::Service, BoxId::Unit), kJerseyFlight,
-	Three(46, 1, 1, BoxId::Destination, BoxId::Sid, BoxId::Runway), Two(38, 3, 3, BoxId::Heading, BoxId::Speed),
+const std::vector<Panel> kJerseyRadarOut = { Three(36, 0, 4, BoxId::Origin, BoxId::Time, BoxId::Unit), kJerseyFlight, kJerseyTo, Two(38, 3, 3, BoxId::Heading, BoxId::Speed),
 	Three(38, 0, 2, BoxId::Cleared, BoxId::Level, BoxId::Cruise), Two(38, 0, 5, BoxId::NextSector, BoxId::Release), kJerseyEnd };
 
 const std::vector<Panel> kJerseyRadarIn = { Three(36, 0, 4, BoxId::Arrival, BoxId::Service, BoxId::Unit), kJerseyFlight,
@@ -367,6 +408,13 @@ BoxText Toned(const std::string& text, Tone tone)
 	return box;
 }
 
+BoxText Pressed(const std::string& text, bool pressed)
+{
+	BoxText box = Plain(text);
+	box.pressed = pressed;
+	return box;
+}
+
 std::string Digits(int value, int width)
 {
 	char text[16];
@@ -402,19 +450,75 @@ const std::vector<Panel>& FormOf(Position role, Kind kind)
 	return kind == Kind::Arrival ? kPaperIn : kPaperOut;
 }
 
-const std::vector<Panel>& JerseyFormOf(Position role, Kind kind)
+const std::vector<Panel>& JerseyFormOf(Position role, BayId bay, Kind kind, bool flown)
 {
-	const bool radar = role == Position::Approach || role == Position::Area;
-	if (kind == Kind::Transit || role == Position::Area || (kind == Kind::Local && role != Position::Ground))
-		return radar ? kJerseyRadarThrough : kJerseyThrough;
-	if (kind == Kind::Arrival)
-		return radar ? kJerseyRadarIn : kJerseyIn;
-	return radar ? kJerseyRadarOut : kJerseyOut;
+	if (role == Position::Approach || role == Position::Area)
+	{
+		if (kind == Kind::Transit || kind == Kind::Local || role == Position::Area)
+			return kJerseyRadarThrough;
+		return kind == Kind::Arrival ? kJerseyRadarIn : kJerseyRadarOut;
+	}
+	if (kind == Kind::Transit)
+		return kJerseyThrough;
+	if (kind == Kind::Arrival || (kind == Kind::Local && flown))
+		return bay == BayId::Runway ? kJerseyLanding : kJerseyIn;
+	switch (bay)
+	{
+	case BayId::Cleared:
+	case BayId::StartPush:
+	case BayId::TowerPending: return kJerseyStart;
+	case BayId::TaxiOut:
+	case BayId::TowerTaxi:
+	case BayId::Holding: return kJerseyTaxi;
+	case BayId::Runway: return kJerseyRunway;
+	case BayId::Airborne:
+	case BayId::ActiveDepartures: return kJerseyAway;
+	default: return kJerseyOut;
+	}
 }
 
 bool IsButton(BoxId box)
 {
-	return box == BoxId::Next || box == BoxId::Release || box == BoxId::Time;
+	return box == BoxId::Next || box == BoxId::Release || box == BoxId::Time || box >= BoxId::DoStart;
+}
+
+Action StepOf(const Desk& desk, const std::string& callsign, BoxId box)
+{
+	switch (box)
+	{
+	case BoxId::DoStart: return Action::Start;
+	case BoxId::DoPush: return Action::Push;
+	case BoxId::DoTaxi: return Action::Taxi;
+	case BoxId::DoTakeOff: return desk.MarksOf(callsign).takeOff ? Action::CancelTakeOff : Action::TakeOff;
+	case BoxId::DoTouchAndGo: return Action::TouchAndGo;
+	case BoxId::DoGoAround: return Action::GoAround;
+	case BoxId::DoVacated: return Action::Vacated;
+	default: return Action::None;
+	}
+}
+
+// What is behind RMK/ up to the next item, and without any items all of it. Pilot clients add their own
+// marks, such as /V/ for voice.
+std::string RemarksIn(const std::string& filed)
+{
+	static const char* const kItems[] = { "STS", "PBN", "NAV", "COM", "DAT", "SUR", "DEP", "DEST", "DOF", "REG", "EET", "SEL", "TYP", "CODE", "DLE", "OPR", "ORGN", "PER", "ALTN", "RALT", "TALT", "RIF", "RVR", "EUR", "RMK" };
+	std::string text, open = "RMK";
+	std::istringstream words(filed);
+	for (std::string word; words >> word;)
+	{
+		const std::size_t slash = word.find('/');
+		const std::string name = word.substr(0, slash);
+		if (slash != std::string::npos && std::find(std::begin(kItems), std::end(kItems), name) != std::end(kItems))
+		{
+			open = name;
+			word.erase(0, slash + 1);
+		}
+		if (word == "/V/" || word == "/T/" || word == "/R/")
+			continue;
+		if (open == "RMK" && !word.empty())
+			text += (text.empty() ? "" : " ") + word;
+	}
+	return text;
 }
 
 const char* FieldName(BoxId box)
@@ -450,9 +554,20 @@ const char* FieldName(BoxId box)
 	case BoxId::Release: return "RELEASE";
 	case BoxId::Time: return "TIME";
 	case BoxId::Unit: return "CJS";
-	case BoxId::Point: return "STAND / HOLD";
+	case BoxId::Point: return "HOLDING POINT";
 	case BoxId::Atis: return "ATIS";
 	case BoxId::Frequency: return "FREQUENCY";
+	case BoxId::Stand: return "STAND";
+	case BoxId::Slot: return "CTOT";
+	case BoxId::Remarks: return "REMARKS";
+	case BoxId::Touches: return "TOUCHES";
+	case BoxId::DoStart: return "START";
+	case BoxId::DoPush: return "PUSH";
+	case BoxId::DoTaxi: return "TAXI";
+	case BoxId::DoTakeOff: return "TAKE-OFF";
+	case BoxId::DoTouchAndGo: return "TOUCH AND GO";
+	case BoxId::DoGoAround: return "GO AROUND";
+	case BoxId::DoVacated: return "VACATED";
 	default: return "";
 	}
 }
@@ -519,6 +634,9 @@ bool IsEditable(BoxId box)
 	case BoxId::NextSector:
 	case BoxId::Point:
 	case BoxId::Atis:
+	case BoxId::Slot:
+	case BoxId::Remarks:
+	case BoxId::Frequency:
 		return true;
 	default:
 		return false;
@@ -756,6 +874,8 @@ BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, Bo
 {
 	const Marks& marks = desk.MarksOf(flight.callsign);
 	const Kind kind = desk.KindOf(position, flight);
+	const Strip* const strip = desk.FindStrip(position, flight.callsign);
+	const BayId bay = strip == nullptr ? BayId::Hidden : strip->bay;
 	switch (box)
 	{
 	case BoxId::Type:
@@ -763,10 +883,14 @@ BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, Bo
 	case BoxId::Rules: return Fill(desk, position, flight, box);
 	case BoxId::Time:
 	{
-		// It is a button until there is a time.
+		// Until there is one it is what was filed or is expected, and on the runway a button.
 		const bool back = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
 		const std::string& at = back ? marks.landedAt : marks.airborneAt;
-		return Toned(at.empty() ? back ? "ATA" : "ATD" : at, at.empty() ? Tone::Label : Tone::Plain);
+		if (!at.empty())
+			return Plain(at);
+		if (bay == BayId::Runway || (back && bay == BayId::TaxiIn))
+			return Toned(back ? "ATA" : "ATD", Tone::Label);
+		return back ? Fill(desk, position, flight, BoxId::Arrival) : Plain(flight.departureTime);
 	}
 	case BoxId::Unit:
 	{
@@ -774,13 +898,59 @@ BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, Bo
 			return Plain(flight.tracker);
 		if (position == Position::JerseyZone)
 			return Plain("ZONE");
+		if (position == Position::JerseyApproach)
+			return Plain("APP");
 		const Position role = desk.RoleFor(position, flight.callsign);
 		return Plain(position == Position::JerseyTower || role == Position::Tower ? "TWR" : role == Position::Ground ? "GMC" : role == Position::Approach ? "APP" : "CTL");
 	}
-	case BoxId::Point: return Plain(marks.point.empty() ? flight.stand : marks.point);
-	case BoxId::Atis: return Plain(marks.atis);
-	case BoxId::Frequency: return Plain(flight.nextFrequency);
-	case BoxId::Release: return Plain(desk.MayRelease(position, flight.callsign) ? "REL" : "");
+	case BoxId::Point: return Plain(marks.point);
+	case BoxId::Atis:
+	case BoxId::Qnh:
+	{
+		// Orange while there is none, and when it is no longer the one in force.
+		const bool letter = box == BoxId::Atis;
+		const std::string& given = letter ? marks.atis : marks.qnh;
+		const bool old = letter ? desk.HasOldAtis(flight) : desk.HasOldQnh(position, flight);
+		return Toned(given, old || (given.empty() && kind != Kind::Transit) ? Tone::Caution : Tone::Plain);
+	}
+	case BoxId::Frequency: return Plain(bay == BayId::Pending || bay == BayId::Cleared || bay == BayId::StartPush || bay == BayId::TowerPending ? "" : flight.nextFrequency);
+	case BoxId::Slot: return Toned(marks.slot, marks.slotDue ? Tone::Caution : Tone::Plain);
+	case BoxId::Remarks: return Plain(marks.note.empty() ? RemarksIn(flight.remarks) : marks.note);
+	case BoxId::Touches: return Plain(std::to_string(marks.touches));
+	case BoxId::Sid: return Toned(marks.instead.empty() ? flight.sid : marks.instead, !marks.instead.empty() || desk.HasNewClearance(flight) ? Tone::Caution : Tone::Plain);
+	case BoxId::Release:
+	{
+		if (kind == Kind::Departure && marks.flown)
+			return BoxText();
+		if (!desk.MayRelease(position, flight.callsign) && (marks.release == Released::No || bay != BayId::Runway))
+			return BoxText();
+		BoxText text = Toned("REL", marks.release == Released::Yes ? Tone::Good : marks.release == Released::Asked ? Tone::Caution : Tone::Plain);
+		text.pressed = marks.release != Released::No;
+		return text;
+	}
+	case BoxId::DoStart: return Pressed("START", flight.ground == GroundState::StartUp || flight.ground == GroundState::Push);
+	case BoxId::DoPush: return Pressed("PUSH", flight.ground == GroundState::Push);
+	case BoxId::DoTaxi: return Plain("TAXI");
+	case BoxId::DoTakeOff: return Pressed("T/O", marks.takeOff);
+	case BoxId::DoTouchAndGo: return Pressed("T-GO", marks.touchAndGo);
+	case BoxId::DoGoAround: return Plain("G-AR");
+	case BoxId::DoVacated: return Plain("EXIT");
+	case BoxId::Next:
+	{
+		if (desk.IsWaiting(position, flight.callsign))
+			return Fill(desk, position, flight, box);
+		const Action next = desk.Next(position, flight.callsign);
+		switch (next)
+		{
+		case Action::HoldingPoint:
+		case Action::ToTower:
+		case Action::ToRadar: return Plain("XFER");
+		case Action::LineUp: return Plain("L-UP");
+		case Action::Vacated: return Plain("EXIT");
+		case Action::Remove: return Plain("BIN");
+		default: return Plain(ButtonText(next));
+		}
+	}
 	default: return FillPaper(desk, position, flight, box);
 	}
 }

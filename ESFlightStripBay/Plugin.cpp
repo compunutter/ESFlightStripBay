@@ -177,8 +177,9 @@ void CESFlightStripBayPlugin::NewWindow(BayWindow& beside)
 		++number;
 
 	WindowSettings settings = beside.Settings();
-	const Position* const now = std::find(std::begin(kPositionOrder), std::end(kPositionOrder), settings.position);
-	settings.position = kPositionOrder[(now - kPositionOrder + 1) % kChoices];
+	const std::vector<Position>& positions = PositionsIn(settings.look);
+	const std::size_t now = std::find(positions.begin(), positions.end(), settings.position) - positions.begin();
+	settings.position = positions[(now + 1) % positions.size()];
 	settings.automatic = false;		// two windows with the same strips would be no use
 	settings.dock = settings.dock == Dock::Apart && !settings.maximized ? Dock::Apart : Dock::Free;		// also outside EuroScope
 	settings.collapsed = false;
@@ -398,23 +399,23 @@ void CESFlightStripBayPlugin::ChooseTogglesHeadings(bool toggles)
 
 // The UK Controller Plugin does the rest, in windows and lists of its own as if its function had been
 // clicked in a tag. They come up on the radar, where the strips do not cover it.
-void CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window)
+bool CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window)
 {
 	if (m_Releasing)
-		return;
+		return false;
 	if (GetModuleHandleW(kControllerLibrary) == NULL)
 	{
 		Tell("Departure releases need the UK Controller Plugin, which is not loaded");
-		return;
+		return false;
 	}
 	if (m_Screen == nullptr)
 	{
 		Tell("Open a radar screen first. The UK Controller Plugin shows the releases there");
-		return;
+		return false;
 	}
 	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
 	if (!plan.IsValid())
-		return;
+		return false;
 	SetASELAircraft(plan);	// it works on the selected one
 
 	Search search = { NULL, 0 };
@@ -436,6 +437,42 @@ void CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseSt
 	m_Screen->StartTagFunction(callsign.c_str(), NULL, EuroScopePlugIn::TAG_ITEM_TYPE_CALLSIGN, callsign.c_str(), kController,
 		kReleaseFunctions[static_cast<int>(step)], at, { at.x, at.y, at.x + 1, at.y + 1 });
 	m_Releasing = false;
+	return true;
+}
+
+std::vector<Unlisted> CESFlightStripBayPlugin::WithoutStrip(Position board)
+{
+	const auto text = [](const char* value) { return value == nullptr ? std::string() : std::string(value); };
+	std::vector<Unlisted> plans;
+	for (EuroScopePlugIn::CFlightPlan plan = FlightPlanSelectFirst(); plan.IsValid(); plan = FlightPlanSelectNext(plan))
+	{
+		const std::string callsign = text(plan.GetCallsign());
+		const Strip* const strip = m_Desk.FindStrip(board, callsign);
+		if (!callsign.empty() && (strip == nullptr || strip->bay == BayId::Hidden))
+			plans.push_back({ callsign, text(plan.GetFlightPlanData().GetOrigin()), text(plan.GetFlightPlanData().GetDestination()) });
+	}
+	std::sort(plans.begin(), plans.end(), [](const Unlisted& left, const Unlisted& right) { return left.callsign < right.callsign; });
+	return plans;
+}
+
+// EuroScope only opens its window for a tag, so it needs a radar screen.
+void CESFlightStripBayPlugin::OpenPlan(const std::string& callsign)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (!plan.IsValid())
+	{
+		Tell("EuroScope has no flight plan for " + callsign);
+		return;
+	}
+	if (m_Screen == nullptr)
+	{
+		Tell("Open a radar screen first. EuroScope shows the flight plan from there");
+		return;
+	}
+	SetASELAircraft(plan);
+	const POINT at = { (m_RadarArea.left + m_RadarArea.right) / 2, (m_RadarArea.top + m_RadarArea.bottom) / 2 };
+	m_Screen->StartTagFunction(callsign.c_str(), NULL, EuroScopePlugIn::TAG_ITEM_TYPE_CALLSIGN, callsign.c_str(), NULL,
+		EuroScopePlugIn::TAG_ITEM_FUNCTION_OPEN_FP_DIALOG, at, { at.x, at.y, at.x + 1, at.y + 1 });
 }
 
 // ---- what the strips change --------------------------------------------------------------
