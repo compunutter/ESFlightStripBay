@@ -5,6 +5,7 @@
 #include "Commands.hpp"
 #include "Desk.hpp"
 #include "Painter.hpp"
+#include "ReleaseBook.hpp"
 #include "Updates.hpp"
 
 #include "EuroScopePlugIn.h"
@@ -69,7 +70,7 @@ private:
 	void ChooseClearsNotes(bool clears) override;
 	void ChooseReleases(bool releases) override;
 	void ChooseTogglesHeadings(bool toggles) override;
-	bool OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
+	ESFlightStripBay::ReleaseBook& Releases() override { return m_Releases; }
 	std::vector<ESFlightStripBay::Unlisted> WithoutStrip(ESFlightStripBay::Position board) override;
 	void OpenPlan(const std::string& callsign) override;
 	void Play(ESFlightStripBay::Sound sound) override { m_Sounds.Play(sound); }
@@ -88,6 +89,7 @@ private:
 	void ChooseAircraft(const std::string& file);
 	std::string Login() const;
 	void FollowLogin();
+	void FollowReleases();
 	void Refresh();
 	void Tag(const std::string& callsign, const std::string& code);
 	void Check(bool accepted, const std::string& callsign, const char* what);
@@ -117,12 +119,13 @@ private:
 	ESFlightStripBay::AircraftTypes m_Aircraft;
 	std::string m_AircraftFile;
 	bool m_AircraftLooked = false;
+	ESFlightStripBay::ApiLink m_Api;
+	ESFlightStripBay::ReleaseBook m_Releases{ [this](const ESFlightStripBay::ApiCall& call) { m_Api.Send(call); } };
 	ESFlightStripBay::UpdateCheck m_Update;
 	bool m_UpdateAsked = false;	// the user wants to know, whatever the answer is
 	std::string m_ServiceFor;	// whom the open list of services is about
 	bool m_LoginKnown = false;
 	EuroScopePlugIn::CRadarScreen* m_Screen = nullptr;	// that was drawn last
-	bool m_Releasing = false;	// a window of the UK Controller Plugin may be open
 	RECT m_RadarArea = { 0, 0, 0, 0 };
 	RECT m_Docked = { 0, 0, 0, 0 };		// where the windows were docked last
 	bool m_RunwaysChanged = true;

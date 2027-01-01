@@ -696,7 +696,7 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		const bool offered = box.id == BoxId::Next && flight.control == Control::OfferedToMe, waiting = content.tone == Tone::Caution;
 		COLORREF colour = waiting ? RGB(236, 178, 84) : offered ? RGB(250, 214, 60) : palette.button, ink = palette.buttonText;
 		if (box.id == BoxId::Release && content.pressed)
-			colour = waiting ? RGB(255, 232, 40) : RGB(40, 196, 60);
+			colour = waiting ? RGB(255, 232, 40) : content.tone == Tone::Alert ? kAlert : RGB(40, 196, 60);
 		else if (content.pressed)
 		{
 			colour = RGB(52, 54, 56);
@@ -751,7 +751,9 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		// It has nothing to say, so it looks like something to press.
 		RECT edge = area;
 		InflateRect(&edge, -2, -2);
-		Outline(dc, edge, Mix(face, palette.text, 45), 1);
+		if (content.pressed)
+			ESFlightStripBay::Fill(dc, edge, Mix(face, palette.text, 28));
+		Outline(dc, edge, Mix(face, palette.text, content.pressed ? 80 : 45), 1);
 	}
 
 	const bool usual = box.id == BoxId::Callsign || box.id == BoxId::Note || box.id == BoxId::Route || box.id == BoxId::Type;

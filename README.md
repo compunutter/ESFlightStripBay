@@ -155,18 +155,27 @@ EuroScope does not tell plugins which files it uses. The plugin takes the ones i
 
 ### Departure releases
 
-These go through the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-controller-plugin), so the other controller needs that one but not this one. Tick **MENU → DEPARTURE RELEASES → REL BOX**, which is off until you do and counts for all windows. Digital strips of departures then have a **REL** box in place of the heading:
+These are the releases of the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-controller-plugin) (UKCP), through its server. You need UKCP on your computer, and the other controller needs UKCP or these strips. Tick **MENU → DEPARTURE RELEASES → REL BOX**, which is off until you do and counts for all windows. Digital strips of departures then have a **REL** box in place of the heading:
 
 | Board | Where |
 |---|---|
 | Tower and the combined boards | From taxiing out until **T/O** |
-| Approach | Under **PENDING DEPARTURES**, also with **Approve or reject** |
+| Approach | Under **PENDING DEPARTURES** |
 
-![The box on Tower with its choices, and on Approach](docs/release.png)
+![The box as it is requested, released and wanted, with its menus](docs/release.png)
 
-Click it and choose **Request**, **Status** or **Cancel request**. The windows and lists of the UK Controller Plugin open on the radar, beside the strips if there is room, so a radar screen has to be open that the plugin may draw on (see [Install](#install)). **Release** in the menu of the strip does the same where a strip is too narrow for the box, or **SMALL**. The heading is still in that menu.
+Click it to choose a controller to request the release from, or to cancel it. If the release is wanted from you, the same menu has **Approve**, **With remarks**, **From a time**, **Reject** and **Acknowledge**. Put a heading or a level in the remarks, as UKCP has no fields for them. **Release** in the menu of the strip does the same where a strip is too narrow for the box, or **SMALL**. The heading is still in that menu. Paper strips have no such box.
 
-The UK Controller Plugin does not tell other plugins about releases, so the box can not show whether one has been requested or given. Its **Departure Release Status Indicator** in your departure list does. Paper strips have no such box.
+| REL | The release |
+|---|---|
+| Grey | Is requested |
+| Orange | Is wanted from you, or has been given from a time that is still to come |
+| Green | Has been given, by everybody who was asked |
+| Red | Has been rejected or has run out. This goes after a minute and a half |
+
+The `ESFlightStripBay` chat tab says who requests, releases or rejects, with their remarks. What you do on the strips also shows in UKCP, and the other way round, within about ten seconds. A release that was requested before you logged in or ticked the box does not show.
+
+The plugin signs in with the key that UKCP keeps in `%LOCALAPPDATA%\UKControllerPlugin\settings\api-settings.json`. It reads the key each time, sends it only to the server named in that file, and does not save or show it. It asks that server for news every ten seconds while you are logged in as a controller and your strips show releases, and otherwise not at all.
 
 ### Flight Information Service
 
@@ -265,7 +274,7 @@ Departures are blue, arrivals yellow, overflights green, and local flights and c
 | Airport | With the SID or STAR and the runway. Click the SID for a clearance such as **RH**, **L180** or **R360**. It is orange then, and when the SID is not the one that was cleared |
 | Large box | The holding point. Click it to type one |
 | Levels | Cleared level and filed level, or cleared level and level now |
-| Stand | With **REL** for a [departure release](#departure-releases), also without the tick in the menu: grey, yellow when requested and green when released. The UK Controller Plugin does not tell the answer, so choose **Released** yourself |
+| Stand | With **REL** for a [departure release](#departure-releases), also without the tick in the menu: grey, yellow when requested, green when released and red when rejected. For a release by voice, choose **Requested** or **Released** yourself |
 | ATIS letter, **QNH** | Orange until the pilot has the current one. Click it when that has been read back |
 | Frequency | Of the next controller. Click it to hand off |
 | Remarks | From the flight plan, or your note |
@@ -378,7 +387,7 @@ EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESFli
 2. Select ESFlightStripBay in the list, and move **Standard ES radar screen** from *Forbidden to draw on types* to *Allowed to draw on types*. Do the same for other types of radar screen that you use.
 3. Close a radar screen that was already open, and open it again.
 
-The plugin draws nothing on the radar screen. It needs one to open the windows of departure releases and flight plans, and to keep docked strips clear of the tool bar and the chat. The strips themselves also work without steps 2 and 3.
+The plugin draws nothing on the radar screen. It needs one to open the flight plan window, and to keep docked strips clear of the tool bar and the chat. The strips themselves also work without steps 2 and 3.
 
 ### New versions
 

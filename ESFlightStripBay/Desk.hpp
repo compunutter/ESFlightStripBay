@@ -44,7 +44,9 @@ struct Service
 inline constexpr Service kServices[] = { { "BS", "Basic" }, { "TS", "Traffic" }, { "DS", "Deconfliction" }, { "PS", "Procedural" } };
 
 // How the release of a departure stands. The controller says so, because the UK Controller Plugin does not.
-enum class Released { No, Asked, Yes };
+// How the release of a departure stands. Wanted is by this controller, Later is released from a time
+// that is still to come, and Refused also when it has run out.
+enum class Released { No, Asked, Yes, Refused, Wanted, Later };
 
 struct Marks
 {
@@ -186,7 +188,9 @@ public:
 	void SetLanded(const std::string& callsign);	// now
 	void SetSlot(const std::string& callsign, const std::string& time, bool due);
 	void SetInstead(const std::string& callsign, const std::string& clearance);	// of the SID, or nothing for that
-	void SetReleased(const std::string& callsign, Released released);
+	void SetReleased(const std::string& callsign, Released released);			// by hand
+	void SetReleaseStates(const std::map<std::string, Released>& states) { m_ReleaseStates = states; }	// from the UK Controller Plugin
+	Released ReleaseOf(const std::string& callsign) const;					// the latter if there is one
 
 	// Whether the note, and the scratch pad with it, goes when the aircraft is cleared for take-off
 	// here or has vacated.
@@ -194,7 +198,6 @@ public:
 	bool ClearsNotes() const { return m_ClearsNotes; }
 
 	// Whether a departure has a box for its release instead of the heading, which it does not need yet.
-	// The UK Controller Plugin does the releases and does not tell how they stand.
 	void SetReleases(bool releases) { m_Releases = releases; }
 	bool Releases() const { return m_Releases; }
 
@@ -297,6 +300,7 @@ private:
 	bool m_Radar = true;
 	bool m_ClearsNotes = false;
 	bool m_Releases = false;
+	std::map<std::string, Released> m_ReleaseStates;
 	bool m_TogglesHeadings = false;
 	int m_NextInfo = 1;
 };

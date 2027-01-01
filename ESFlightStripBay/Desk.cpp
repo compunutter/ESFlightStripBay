@@ -1682,6 +1682,12 @@ void Desk::SetReleased(const std::string& id, Released released)
 	m_Marks[id].seen = m_Now.ticks;
 }
 
+Released Desk::ReleaseOf(const std::string& callsign) const
+{
+	const auto found = m_ReleaseStates.find(callsign);
+	return found == m_ReleaseStates.end() ? MarksOf(callsign).release : found->second;
+}
+
 bool Desk::SetService(const std::string& callsign, const std::string& code)
 {
 	const bool known = std::any_of(std::begin(kServices), std::end(kServices), [&](const Service& service) { return code == service.code; });

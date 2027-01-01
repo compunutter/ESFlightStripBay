@@ -55,6 +55,26 @@ const int kHighest[] = { 43000, 45000, 47000, 49000, 51000, 60000 };
 
 const char* const kColours[] = { "yellow", "orange", "red", "white" };
 
+// Of a remark, as far as the heading of a menu has room for it.
+std::vector<std::string> LinesOf(const std::string& text)
+{
+	const std::size_t most = 32;
+	std::vector<std::string> lines;
+	for (std::size_t at = text.find_first_not_of(' '); at != std::string::npos; )
+	{
+		std::size_t end = text.size();
+		if (end - at > most)
+		{
+			end = text.rfind(' ', at + most);
+			if (end == std::string::npos || end <= at)
+				end = at + most;
+		}
+		lines.push_back(text.substr(at, end - at));
+		at = text.find_first_not_of(' ', end);
+	}
+	return lines;
+}
+
 void Add(PickerContent& content, const std::string& text, const std::string& value, bool on = false)
 {
 	Choice choice;
@@ -1512,42 +1532,129 @@ void BayWindow::AskForService(const std::string& id, POINT screen)
 	});
 }
 
+// The releases that there are, with what can be done about each, and whom another can be requested from.
 void BayWindow::AskForRelease(const std::string& id, POINT screen)
 {
-	const Strip* const strip = m_Host.Strips().FindStrip(Board(), id);
-	if (strip == nullptr)
+	if (m_Host.Strips().FindStrip(Board(), id) == nullptr)
 		return;
+	ReleaseBook& book = m_Host.Releases();
 	PickerContent content;
 	content.title = "RELEASE " + id;
-	content.columns = 1;
-	if (strip->bay == BayId::PendingDepartures || strip->bay == BayId::GuernseyDepartures)
-		Add(content, "Approve or reject", std::to_string(static_cast<int>(ReleaseStep::Answer)));
-	Add(content, "Request", std::to_string(static_cast<int>(ReleaseStep::Request)));
-	Add(content, "Status", std::to_string(static_cast<int>(ReleaseStep::Status)));
-	Add(content, "Cancel request", std::to_string(static_cast<int>(ReleaseStep::Cancel)));
+	content.columns = 2;
+	const std::string problem = book.Problem();
+	if (!problem.empty())
+		AddHeading(content, problem);
+	for (const ReleaseRequest& request : book.Of(id))
+	{
+		typedef ReleaseRequest::State State;
+		const bool approved = request.state == State::Approved;
+		const std::string number = std::to_string(request.id);
+		AddHeading(content, (book.IsMine(request.to) ? "FOR " + book.NameOf(request.from) : book.NameOf(request.to)) + "  "
+			+ (request.state == State::Rejected ? "REJECTED" : book.HasEnded(request) ? "ENDED" : request.state == State::Acknowledged ? "ACKNOWLEDGED" : !approved ? "REQUESTED"
+				: std::string("RELEASED") + (book.IsLater(request) ? " FROM " + ReleaseBook::Shortly(request.validFrom) : "") + (request.validUntil == 0 ? "" : " UNTIL " + ReleaseBook::Shortly(request.validUntil))));
+		for (const std::string& line : LinesOf(request.remarks))
+			AddHeading(content, line);
+		const bool open = request.state == State::Asked || request.state == State::Acknowledged;
+		if (book.IsMine(request.to) && open)
+		{
+			Add(content, "Approve", "approve:" + number);
+			content.choices.back().style = Choice::Style::Accent;
+			Add(content, "With remarks", "with:" + number);
+			Add(content, "From a time", "later:" + number);
+			Add(content, "Reject", "reject:" + number);
+			if (request.state == State::Asked)
+				Add(content, "Acknowledge", "acknowledge:" + number);
+		}
+		if (book.IsMine(request.from) && request.state != State::Rejected)
+			Add(content, open ? "Cancel request" : "Cancel release", "cancel:" + number);
+	}
+	const std::vector<Station> targets = book.Targets(id);
+	if (!targets.empty())
+		AddHeading(content, "REQUEST FROM");
+	for (const Station& target : targets)
+		Add(content, target.callsign, "ask:" + target.callsign);
 	if (m_Settings.look == Look::Jersey)
 	{
-		// The UK Controller Plugin does not tell how it stands.
+		// For a release by voice. One through the UK Controller Plugin goes before it.
 		const Released now = m_Host.Strips().MarksOf(id).release;
 		AddHeading(content, "SHOW AS");
 		Add(content, "Not asked", "show:0", now == Released::No);
 		Add(content, "Requested", "show:1", now == Released::Asked);
 		Add(content, "Released", "show:2", now == Released::Yes);
 	}
-	Ask(screen, content, [this, id](const std::string& value)
+	if (content.choices.empty())
+		AddHeading(content, "Nobody online to ask");
+	Ask(screen, content, [this, id, screen](const std::string& value)
 	{
-		if (StartsWith(value, "show:"))
+		const std::size_t colon = value.find(':');
+		if (colon == std::string::npos)
+			return;
+		const std::string what = value.substr(0, colon), rest = value.substr(colon + 1);
+		const int number = std::atoi(rest.c_str());
+		if (what == "approve")
+			AskForValidity(number, 0, std::string(), screen);
+		else if (what == "with" || what == "reject")
+			AskForRemarks(number, what == "with", screen);
+		else if (what == "later")
+			AskForDelay(number, screen);
+		else
 		{
-			m_Host.Strips().SetReleased(id, static_cast<Released>(std::atoi(value.c_str() + 5)));
+			if (what == "show")
+				m_Host.Strips().SetReleased(id, static_cast<Released>(number));
+			else if (what == "ask")
+				m_Host.Releases().Request(id, rest);
+			else if (what == "cancel")
+				m_Host.Releases().Cancel(number);
+			else if (what == "acknowledge")
+				m_Host.Releases().Acknowledge(number);
 			Done();
+		}
+	});
+}
+
+void BayWindow::AskForRemarks(int request, bool approve, POINT screen)
+{
+	PickerContent content;
+	content.title = approve ? "RELEASE WITH" : "REJECT";
+	content.typed = true;
+	content.keys = m_Settings.size == Size::Large;
+	content.label = approve ? "HDG 230 A060" : "Why, or nothing";
+	content.columns = 1;
+	Ask(screen, content, [this, request, approve, screen](const std::string& value)
+	{
+		if (approve)
+		{
+			AskForValidity(request, 0, value, screen);
 			return;
 		}
-		const ReleaseStep step = static_cast<ReleaseStep>(std::atoi(value.c_str()));
-		RECT place = {};
-		GetWindowRect(m_Window, &place);
-		if (m_Host.OpenRelease(id, step, place) && (step == ReleaseStep::Request || step == ReleaseStep::Cancel))
-			m_Host.Strips().SetReleased(id, step == ReleaseStep::Request ? Released::Asked : Released::No);
-		Redraw();
+		m_Host.Releases().Reject(request, value);
+		Done();
+	});
+}
+
+// The UK Controller Plugin takes up to ten minutes as well.
+void BayWindow::AskForDelay(int request, POINT screen)
+{
+	PickerContent content;
+	content.title = "RELEASED IN";
+	content.columns = 5;
+	for (int minutes = 1; minutes <= 10; ++minutes)
+		Add(content, std::to_string(minutes) + " min", std::to_string(minutes * 60));
+	Ask(screen, content, [this, request, screen](const std::string& value) { AskForValidity(request, std::atoi(value.c_str()), std::string(), screen); });
+}
+
+void BayWindow::AskForValidity(int request, int delay, const std::string& remarks, POINT screen)
+{
+	PickerContent content;
+	content.title = "VALID FOR";
+	content.columns = 4;
+	for (const int seconds : { 60, 90, 120, 180, 240, 300, 600 })
+		Add(content, seconds == 90 ? "90 sec" : std::to_string(seconds / 60) + " min", std::to_string(seconds));
+	Add(content, "No limit", "0");
+	Ask(screen, content, [this, request, delay, remarks](const std::string& value)
+	{
+		m_Host.Releases().Approve(request, delay, std::atoi(value.c_str()), remarks);
+		Done();
 	});
 }
 

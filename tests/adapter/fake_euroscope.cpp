@@ -2,8 +2,11 @@
 // have aircraft, controllers and runways, and to see what the plugin does to them.
 //   run <ESFlightStripBay.dll> [folder for pictures]
 // All of it happens on a desktop of its own, so nothing of it can be seen or gets in the way.
+#include <winsock2.h>
 #include <windows.h>
 #include <gdiplus.h>
+
+#pragma comment(lib, "ws2_32.lib")
 
 #include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
 
@@ -15,7 +18,9 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using ESFlightStripBay::Control;
@@ -937,6 +942,115 @@ void TestCommands()
 }
 
 // The UK Controller Plugin opens its own windows for the releases, on the radar and not below the strips.
+// A stand-in for the server of the UK Controller Plugin, on this computer only.
+class Server
+{
+public:
+	Server()
+	{
+		WSADATA data;
+		CHECK(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+		m_Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		sockaddr_in place = {};
+		place.sin_family = AF_INET;
+		place.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		int size = sizeof(place);
+		CHECK(bind(m_Socket, reinterpret_cast<sockaddr*>(&place), size) == 0 && listen(m_Socket, 5) == 0 && getsockname(m_Socket, reinterpret_cast<sockaddr*>(&place), &size) == 0);
+		port = ntohs(place.sin_port);
+		m_Thread = std::thread([this] { Run(); });
+	}
+
+	~Server()
+	{
+		closesocket(m_Socket);
+		m_Thread.join();
+		WSACleanup();
+	}
+
+	void Answer(const std::string& request, const std::string& status, const std::string& body)
+	{
+		const std::lock_guard<std::mutex> guard(m_Lock);
+		m_Answers[request] = { status, body };
+	}
+
+	// The whole of the last request that begins like this, or nothing.
+	std::string Heard(const std::string& start)
+	{
+		const std::lock_guard<std::mutex> guard(m_Lock);
+		for (auto each = m_Requests.rbegin(); each != m_Requests.rend(); ++each)
+			if (each->compare(0, start.size(), start) == 0)
+				return *each;
+		return std::string();
+	}
+
+	std::size_t Count()
+	{
+		const std::lock_guard<std::mutex> guard(m_Lock);
+		return m_Requests.size();
+	}
+
+	int port = 0;
+
+private:
+	void Run()
+	{
+		for (;;)
+		{
+			const SOCKET client = accept(m_Socket, NULL, NULL);
+			if (client == INVALID_SOCKET)
+				return;
+			std::string request;
+			std::size_t whole = std::string::npos;
+			char buffer[4096];
+			while (request.size() < whole)
+			{
+				const int got = recv(client, buffer, sizeof(buffer), 0);
+				if (got <= 0)
+					break;
+				request.append(buffer, static_cast<std::size_t>(got));
+				const std::size_t head = request.find("\r\n\r\n"), length = request.find("Content-Length: ");
+				if (head != std::string::npos)
+					whole = head + 4 + (length < head ? static_cast<std::size_t>(std::atoi(request.c_str() + length + 16)) : 0);
+			}
+			std::pair<std::string, std::string> answer = { "404 Not Found", "{}" };
+			{
+				const std::lock_guard<std::mutex> guard(m_Lock);
+				m_Requests.push_back(request);
+				const auto found = m_Answers.find(request.substr(0, request.find(" HTTP/")));
+				if (found != m_Answers.end())
+					answer = found->second;
+			}
+			const std::string text = "HTTP/1.1 " + answer.first + "\r\nContent-Length: " + std::to_string(answer.second.size()) + "\r\nConnection: close\r\n\r\n" + answer.second;
+			send(client, text.data(), static_cast<int>(text.size()), 0);
+			shutdown(client, SD_SEND);
+			while (recv(client, buffer, sizeof(buffer), 0) > 0) {}
+			closesocket(client);
+		}
+	}
+
+	SOCKET m_Socket = INVALID_SOCKET;
+	std::thread m_Thread;
+	std::mutex m_Lock;
+	std::map<std::string, std::pair<std::string, std::string>> m_Answers;
+	std::vector<std::string> m_Requests;
+};
+
+// Where the plugin looks for the settings of the UK Controller Plugin. Never the real ones.
+std::string g_LocalData;
+
+void WriteKey(const std::string& address)
+{
+	const std::string folder = g_LocalData + "\\UKControllerPlugin";
+	CreateDirectoryA(folder.c_str(), NULL);
+	CreateDirectoryA((folder + "\\settings").c_str(), NULL);
+	FILE* file = nullptr;
+	CHECK(fopen_s(&file, (folder + "\\settings\\api-settings.json").c_str(), "wb") == 0 && file != nullptr);
+	if (file == nullptr)
+		return;
+	std::fprintf(file, "{\"api-key\":\"made-up-key\",\"api-url\":\"%s\"}", address.c_str());
+	std::fclose(file);
+}
+
 void TestReleases()
 {
 	const HWND window = Windows()[0];
@@ -965,45 +1079,101 @@ void TestReleases()
 	menu();
 	press("releases");
 	CHECK(g_World.settings["Releases"] == "1");
-	const auto ask = [&](const char* step)
+	const auto ask = [&](const char* value)
 	{
 		CHECK(Click(window, "LOG5WF", BoxId::Release) && In(window)->Popup().IsOpen());
-		press(step);
+		press(value);
 	};
-	ask("0");
-	CHECK(Told("which is not loaded") && In(window)->Layout().desk->MarksOf("LOG5WF").release == ESFlightStripBay::Released::No);
+	// Until something is so, or for ten seconds. The plugin asks again every ten seconds itself.
+	const auto wait = [&](const auto& done, int seconds = 10)
+	{
+		for (int i = 0; i < seconds * 20; ++i)
+		{
+			if (done())
+				return true;
+			Sleep(50);
+			Tick();
+		}
+		return false;
+	};
+	const auto state = [&] { return In(window)->Layout().desk->ReleaseOf("LOG5WF"); };
+	using ESFlightStripBay::Released;
 
-	// Any library will do, as long as it has the name.
-	char folder[MAX_PATH] = "", system[MAX_PATH] = "";
-	GetTempPathA(MAX_PATH, folder);
-	GetSystemDirectoryA(system, MAX_PATH);
-	const std::string file = std::string(folder) + "UKControllerPluginCore.dll";
-	CHECK(CopyFileA((std::string(system) + "\\version.dll").c_str(), file.c_str(), FALSE));
-	const HMODULE library = LoadLibraryA(file.c_str());
-	CHECK(library != NULL);
-	ask("0");
-	CHECK(ToldNoScreen());
+	// Without the key of the UK Controller Plugin nothing is sent, and the menu says so.
+	ESFlightStripBay::ReleaseBook& book = In(window)->Releases();
+	CHECK(wait([&] { return !book.Problem().empty(); }));
+	CHECK(Click(window, "LOG5WF", BoxId::Release) && In(window)->Popup().IsOpen() && In(window)->Popup().Content().choices[0].text == book.Problem());
+	In(window)->Popup().Close();
+	{
+		Server server;
+		const std::string positions = "[{\"id\":11,\"callsign\":\"EGCC_TWR\",\"frequency\":118.625,\"requests_departure_releases\":true,\"receives_departure_releases\":false},"
+			"{\"id\":22,\"callsign\":\"MAN_E_CTR\",\"frequency\":133.8,\"requests_departure_releases\":true,\"receives_departure_releases\":true}]";
+		server.Answer("GET /api/controller-positions-v2", "200 OK", positions);
+		server.Answer("GET /api/plugin-events/sync", "200 OK", "{\"event_id\":40}");
+		server.Answer("GET /api/plugin-events/recent?previous=40", "200 OK", "[]");
+		server.Answer("POST /api/departure/release/request", "201 Created", "{\"id\":5}");
+
+		// A key does not go over the network in the open, except on this computer.
+		WriteKey("http://localhost:" + std::to_string(server.port));
+		ESFlightStripBay::ApiLink link;
+		ESFlightStripBay::ApiCall call;
+		call.method = "GET";
+		call.path = "/plugin-events/sync";
+		ESFlightStripBay::ApiAnswer answer;
+		link.Send(call);
+		CHECK(wait([&] { return link.Receive(answer); }) && answer.status == ESFlightStripBay::kNoKey && server.Count() == 0);
+
+		const std::string address = "http://127.0.0.1:" + std::to_string(server.port);
+		WriteKey(address);
+		server.Answer("GET /api/elsewhere", "302 Found\r\nLocation: " + address + "/api/plugin-events/sync", "");
+		call.path = "/elsewhere";
+		link.Send(call);
+		CHECK(wait([&] { return link.Receive(answer); }) && answer.status == 302 && server.Count() == 1);
+
+		// From here it is the plugin. It looks for the key again after a minute, or at once after another login.
+		g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_NO;
+		Tick();
+		g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_DIRECT;
+		CHECK(wait([&] { return book.Problem().empty() && !book.Targets("LOG5WF").empty(); }));
+		CHECK(server.Heard("GET /api/controller-positions-v2").find("Authorization") == std::string::npos);
+		CHECK(wait([&] { return !server.Heard("GET /api/plugin-events/sync").empty(); }));
+		CHECK(server.Heard("GET /api/plugin-events/sync").find("Authorization: Bearer made-up-key\r\n") != std::string::npos);
+		CHECK(server.Heard("GET /api/plugin-events/sync").find("User-Agent: ESFlightStripBay/") != std::string::npos);
+		ask("ask:MAN_E_CTR");
+		CHECK(wait([&] { return state() == Released::Asked; }));
+		const std::string request = server.Heard("POST /api/departure/release/request");
+		CHECK(request.find("{\"callsign\":\"LOG5WF\",\"requesting_controller_id\":11,\"target_controller_id\":22,\"expires_in_seconds\":300}") != std::string::npos);
+		server.Answer("GET /api/plugin-events/recent?previous=40", "200 OK", "[{\"id\":41,\"event\":{\"channel\":\"private-departure-releases\",\"event\":\"departure_release.approved\","
+			"\"data\":{\"id\":5,\"expires_at\":null,\"released_at\":\"2020-01-01 00:00:00\",\"remarks\":\"HDG 230\"}}}]");
+		server.Answer("GET /api/plugin-events/recent?previous=41", "200 OK", "[]");
+		CHECK(wait([&] { return state() == Released::Yes; }, 15) && Told("MAN_E_CTR released LOG5WF: HDG 230"));
+		server.Answer("DELETE /api/departure/release/request/5", "403 Forbidden", "{}");
+		ask("cancel:5");
+		CHECK(wait([&] { return Told("not yours"); }) && state() == Released::Yes);
+		server.Answer("DELETE /api/departure/release/request/5", "200 OK", "null");
+		ask("cancel:5");
+		CHECK(wait([&] { return state() == Released::No; }));
+
+		// Nothing is asked in a simulation, or once nobody looks at releases.
+		for (const std::string& message : g_World.messages)
+			CHECK(message.find("made-up-key") == std::string::npos);
+		g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_PLAYBACK;
+		Tick();
+		Sleep(300);
+		const std::size_t quiet = server.Count();
+		for (int i = 0; i < 12; ++i)
+		{
+			Sleep(1000);
+			Tick();
+		}
+		CHECK(server.Count() == quiet);
+		g_World.connection = EuroScopePlugIn::CONNECTION_TYPE_DIRECT;
+	}
+	DeleteFileA((g_LocalData + "\\UKControllerPlugin\\settings\\api-settings.json").c_str());
+
+	Say(".strips digital");
 	EuroScopePlugIn::CRadarScreen* const screen = g_Plugin->OnRadarScreenCreated("Standard ES radar screen", true, true, true, true);
 	screen->OnRefresh(NULL, EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS);
-	g_World.asel = "VIR75B";
-	ask("0");
-	CHECK(Last("LOG5WF function UK Controller Plugin 9012 with LOG5WF"));
-	const auto covered = [&]
-	{
-		RECT place;
-		GetWindowRect(window, &place);
-		MapWindowPoints(NULL, GetWindow(GetWindow(window, GW_OWNER), GW_CHILD), reinterpret_cast<POINT*>(&place), 2);
-		return PtInRect(&place, g_World.point) != FALSE;
-	};
-	CHECK(!covered());
-	for (const char* const dock : { ".strips left", ".strips right", ".strips bottom", ".strips float" })
-	{
-		Say(dock);
-		ask("2");
-		CHECK(Last("LOG5WF function UK Controller Plugin 9014 with LOG5WF") && !covered());
-	}
-	ask("3");
-	CHECK(Last("LOG5WF function UK Controller Plugin 9015 with LOG5WF"));
 
 	// At Jersey the FPL button opens the flight plan of the selected aircraft, and the arrows list those without a strip.
 	Say(".strips jersey");
@@ -1031,10 +1201,14 @@ void TestReleases()
 	Say(".strips digital");
 	Tick();
 	screen->OnAsrContentToBeClosed();
-	ask("0");
+	Say(".strips jersey");
+	Tick();
+	for (const auto& each : std::vector<ESFlightStripBay::BarItem>(In(window)->Layout().frame.items))
+		if (each.id == ESFlightStripBay::BarId::NewStrip)
+			click(each.area);
 	CHECK(ToldNoScreen());
-	FreeLibrary(library);
-	DeleteFileA(file.c_str());
+	Say(".strips digital");
+	Tick();
 }
 
 void TestHandoffs()
@@ -1172,6 +1346,11 @@ int Main(const char* library)
 
 	Traffic();
 	g_World.settings["Updates"] = "off";	// the tests do without the internet
+	char folder[MAX_PATH] = "";
+	GetTempPathA(MAX_PATH, folder);
+	g_LocalData = std::string(folder) + "ESFlightStripBayTest";
+	CreateDirectoryA(g_LocalData.c_str(), NULL);
+	SetEnvironmentVariableA("LOCALAPPDATA", g_LocalData.c_str());
 	DWORD left[4][2] = {};
 	HMODULE plugin = NULL;
 	for (int round = 0; round < 4; ++round)
@@ -1273,7 +1452,7 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 		return std::puts("FAILED: could not make a desktop"), 2;
 	const HANDLE thread = CreateThread(NULL, 0, &Work, &job, 0, NULL);
 	DWORD code = 3;
-	if (thread != NULL && WaitForSingleObject(thread, 60000) == WAIT_OBJECT_0)
+	if (thread != NULL && WaitForSingleObject(thread, 180000) == WAIT_OBJECT_0)
 		GetExitCodeThread(thread, &code);
 	else
 		std::puts("FAILED: did not finish");

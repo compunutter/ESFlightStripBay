@@ -408,6 +408,20 @@ BoxText Toned(const std::string& text, Tone tone)
 	return box;
 }
 
+// What a request that is waiting for another controller looks like differs between the looks.
+Tone ToneOf(Released release, Tone asked)
+{
+	switch (release)
+	{
+	case Released::Yes: return Tone::Good;
+	case Released::Refused: return Tone::Alert;
+	case Released::Wanted:
+	case Released::Later: return Tone::Caution;
+	case Released::Asked: return asked;
+	default: return Tone::Plain;
+	}
+}
+
 BoxText Pressed(const std::string& text, bool pressed)
 {
 	BoxText box = Plain(text);
@@ -821,7 +835,13 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 			text.tone = Tone::Caution;
 		return text;
 	}
-	case BoxId::Release: return Plain("REL");
+	case BoxId::Release:
+	{
+		const Released release = desk.ReleaseOf(flight.callsign);
+		BoxText text = Toned("REL", ToneOf(release, Tone::Plain));
+		text.pressed = release != Released::No;
+		return text;
+	}
 	case BoxId::Next:
 		if (desk.IsWaiting(position, flight.callsign))
 		{
@@ -922,10 +942,11 @@ BoxText FillJersey(const Desk& desk, Position position, const Flight& flight, Bo
 	{
 		if (kind == Kind::Departure && marks.flown)
 			return BoxText();
-		if (!desk.MayRelease(position, flight.callsign) && (marks.release == Released::No || bay != BayId::Runway))
+		const Released release = desk.ReleaseOf(flight.callsign);
+		if (!desk.MayRelease(position, flight.callsign) && (release == Released::No || bay != BayId::Runway))
 			return BoxText();
-		BoxText text = Toned("REL", marks.release == Released::Yes ? Tone::Good : marks.release == Released::Asked ? Tone::Caution : Tone::Plain);
-		text.pressed = marks.release != Released::No;
+		BoxText text = Toned("REL", ToneOf(release, Tone::Caution));
+		text.pressed = release != Released::No;
 		return text;
 	}
 	case BoxId::DoStart: return Pressed("START", flight.ground == GroundState::StartUp || flight.ground == GroundState::Push);
