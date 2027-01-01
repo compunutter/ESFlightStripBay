@@ -22,6 +22,12 @@ std::string Text(const char* text)
 	return text == nullptr ? std::string() : std::string(text);
 }
 
+// The code in front of a name such as "EGCC Manchester".
+std::string CodeOf(const std::string& airport)
+{
+	return airport.substr(0, airport.find(' '));
+}
+
 Control ControlOf(const CFlightPlan& plan)
 {
 	switch (plan.GetState())
@@ -175,6 +181,22 @@ std::vector<Flight> CollectFlights(CPlugIn& euroscope, const Desk& desk)
 	return flights;
 }
 
+std::vector<std::string> CollectActiveAirports(CPlugIn& euroscope)
+{
+	std::vector<std::string> airports;
+	euroscope.SelectActiveSectorfile();
+	for (CSectorElement element = euroscope.SectorFileElementSelectFirst(SECTOR_ELEMENT_AIRPORT); element.IsValid();
+		element = euroscope.SectorFileElementSelectNext(element, SECTOR_ELEMENT_AIRPORT))
+	{
+		if (!element.IsElementActive(true) && !element.IsElementActive(false))
+			continue;
+		const std::string code = CodeOf(Text(element.GetName()));
+		if (!code.empty() && std::find(airports.begin(), airports.end(), code) == airports.end())
+			airports.push_back(code);
+	}
+	return airports;
+}
+
 std::vector<ActiveRunway> CollectRunways(CPlugIn& euroscope)
 {
 	std::vector<ActiveRunway> runways;
@@ -189,8 +211,7 @@ std::vector<ActiveRunway> CollectRunways(CPlugIn& euroscope)
 			runway.arrivals = element.IsElementActive(false, end);
 			if (!runway.departures && !runway.arrivals)
 				continue;
-			const std::string airport = Text(element.GetAirportName());	// "EGCC Manchester"
-			runway.airport = airport.substr(0, airport.find(' '));
+			runway.airport = CodeOf(Text(element.GetAirportName()));
 			runway.name = Text(element.GetRunwayName(end));
 			runway.name.erase(runway.name.find_last_not_of(' ') + 1);
 			CPosition threshold;

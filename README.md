@@ -12,7 +12,7 @@ The pictures here are drawn by the plugin with made-up traffic.
 
 1. Load the plugin ([Install](#install)) and connect. The strip bays open inside EuroScope's window.
 2. The position follows your login: `_DEL` and `_GND` get Ground, `_TWR` Tower, `_APP` and `_DEP` Approach, `_CTR` and `_FSS` Area.
-3. The airport follows your login too. With a login that is not of one airport, you get those with active runways in EuroScope. **MENU → AIRPORTS** chooses others, such as `EGCC EGGP`.
+3. The airport follows your login too. With a login that is not of one airport, you get the airports that are active in EuroScope's *Active airport/runway selector dialog*. **MENU → AIRPORTS** chooses others, such as `EGCC EGGP`.
 
 The tabs **GND TWR APP AREA TWR+GND TWR+GND+APP ALL** change the board at any time. All of them are kept up to date, so nothing is lost by changing. The last three are for [top-down cover](#several-positions-together) and are never chosen for you. A narrow window leaves out the longest tabs, and **MENU** has them all. **MENU → AS LOGIN** goes back to following the login.
 

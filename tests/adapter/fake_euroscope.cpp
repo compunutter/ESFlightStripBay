@@ -34,6 +34,12 @@ struct Aircraft
 	EuroScopePlugIn::CPosition there;
 };
 
+struct Airport
+{
+	std::string name;
+	bool arrivals, departures;
+};
+
 struct Runway
 {
 	std::string airport, names[2];
@@ -60,7 +66,10 @@ struct World
 	std::vector<Controller> controllers = {
 		{ "EGCC_TWR", "MTW", 118.625, true }, { "EGCC_GND", "MGD", 121.855, true }, { "MAN_E_CTR", "MNE", 133.8, true },
 		{ "MAN_W_CTR", "MNW", 128.055, true }, { "EGCC_ATIS", "ATI", 128.175, true }, { "EGLL_OBS", "OBS", 199.998, false } };
+	// Runways stay active at an airport that no longer is, as at Leeds.
+	std::vector<Airport> airports = { { "EGCC", true, true }, { "EGGP", true, false }, { "EGNM", false, false } };
 	std::vector<Runway> runways = {
+		{ "EGNM Leeds", { "14", "32" }, { false, true }, { false, true } },
 		{ "EGCC Manchester", { "05L", "23R" }, { false, true }, { false, false } },
 		{ "EGCC Manchester", { "05R", "23L" }, { false, false }, { false, true } },
 		{ "EGGP Liverpool", { "09", "27" }, { false, true }, { false, true } },
@@ -331,19 +340,28 @@ CFlightPlan CPlugIn::FlightPlanSelectNext(CFlightPlan CurrentFlightPlan) const
 void CPlugIn::SetASELAircraft(const CFlightPlan FlightPlan) { g_World.asel = Of(HandleIn(FlightPlan))->flight.callsign; }
 
 void CPlugIn::SelectActiveSectorfile(void) { g_World.sectorSelected = true; }
+static int ElementsOf(int type)
+{
+	return static_cast<int>(type == SECTOR_ELEMENT_RUNWAY ? g_World.runways.size() : type == SECTOR_ELEMENT_AIRPORT ? g_World.airports.size() : 0);
+}
 CSectorElement CPlugIn::SectorFileElementSelectFirst(int ElementType) const
 {
 	CSectorElement element;
 	element.m_ElementType = ElementType;
-	element.m_Position = g_World.sectorSelected && ElementType == SECTOR_ELEMENT_RUNWAY && !g_World.runways.empty() ? 0 : -1;
+	element.m_Position = g_World.sectorSelected && ElementsOf(ElementType) > 0 ? 0 : -1;
 	return element;
 }
 CSectorElement CPlugIn::SectorFileElementSelectNext(CSectorElement CurrentElement, int ElementType) const
 {
 	CHECK(ElementType == CurrentElement.m_ElementType);
-	if (++CurrentElement.m_Position >= static_cast<int>(g_World.runways.size()))
+	if (++CurrentElement.m_Position >= ElementsOf(ElementType))
 		CurrentElement.m_Position = -1;
 	return CurrentElement;
+}
+const char* CSectorElement::GetName(void) const
+{
+	CHECK(m_ElementType == SECTOR_ELEMENT_AIRPORT);
+	return g_World.airports[m_Position].name.c_str();
 }
 const char* CSectorElement::GetAirportName(void) const { return g_World.runways[m_Position].airport.c_str(); }
 const char* CSectorElement::GetRunwayName(int Index) const { return g_World.runways[m_Position].names[Index].c_str(); }
@@ -355,6 +373,8 @@ bool CSectorElement::GetPosition(CPosition* pPosition, int)
 }
 bool CSectorElement::IsElementActive(bool Departure, int Index)
 {
+	if (m_ElementType == SECTOR_ELEMENT_AIRPORT)
+		return Departure ? g_World.airports[m_Position].departures : g_World.airports[m_Position].arrivals;
 	return (Departure ? g_World.runways[m_Position].departures : g_World.runways[m_Position].arrivals)[Index];
 }
 
@@ -566,8 +586,20 @@ void TestLogin()
 		CHECK(In(window)->Settings().position == login.second);
 		if (login.second != Sample::Position::Area)
 			CHECK(In(window)->Layout().desk->Airports() == std::vector<std::string>{ "EGCC" });
-		else	// all airports with active runways
+		else	// all active airports, but not one that only has an active runway
+		{
 			CHECK(In(window)->Layout().desk->Airports() == (std::vector<std::string>{ "EGCC", "EGGP" }));
+			const std::vector<std::string> names = In(window)->Layout().desk->RunwayNames();
+			CHECK(!names.empty() && std::find(names.begin(), names.end(), "EGNM 32") == names.end());
+
+			g_World.airports[1].arrivals = false;
+			g_Plugin->OnAirportRunwayActivityChanged();
+			Tick();
+			CHECK(In(window)->Layout().desk->Airports() == std::vector<std::string>{ "EGCC" });
+			g_World.airports[1].arrivals = true;
+			g_Plugin->OnAirportRunwayActivityChanged();
+			Tick();
+		}
 	}
 
 	// A centre with only the board of a tower on the screen. Its IFR traffic is on the one for Area.
