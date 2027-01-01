@@ -706,6 +706,7 @@ void Desk::Place(Position position, const Flight& flight)
 			// Brought here by hand, so there has to be some place for it.
 			if (strip.bay == BayId::Hidden)
 			{
+				NotePrinted(position, flight.callsign);
 				const bool transit = KindOf(position, flight) == Kind::Transit;
 				Put(position, strip, position == Position::JerseyZone ? BayId::NonAirways
 					: position == Position::JerseyTower ? (transit ? BayId::Airborne : BayId::Pending)
@@ -723,6 +724,7 @@ void Desk::Place(Position position, const Flight& flight)
 	}
 	if (strip.bay == BayId::Hidden)
 	{
+		NotePrinted(position, flight.callsign);
 		strip.fresh = true;
 		Put(position, strip, wanted, std::string());
 		return;
@@ -739,6 +741,17 @@ void Desk::Place(Position position, const Flight& flight)
 		strip.fresh = true;
 		Put(position, strip, wanted, std::string());
 	}
+}
+
+// Once for each aircraft, as one at the edge may come and go. All those that are there when a controller
+// comes, or changes the airports, have had their strips printed before.
+void Desk::NotePrinted(Position position, const std::string& callsign)
+{
+	unsigned& printed = m_Marks[callsign].printed;
+	const unsigned here = 1u << static_cast<int>(position);
+	if (m_Printing && (printed & here) == 0)
+		++BoardOf(position).printed;
+	printed |= here;
 }
 
 void Desk::PlaceAll(const Flight& flight)
@@ -768,6 +781,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 {
 	m_Now = now;
 	const bool first = m_Flights.empty();	// everything is new to a controller who has just come
+	m_Printing = !first;
 	std::set<std::string> here;
 	for (const Flight& reported : flights)
 	{
@@ -804,6 +818,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 				marks.flown = marks.land = marks.touchAndGo = marks.worked = false;
 				marks.airborneAt.clear();
 				marks.landedAt.clear();
+				marks.printed = 0;
 			}
 		}
 		if (OnTheGround(flight) && flight.groundSpeed > kTaxiSpeed && flight.fromOrigin < 5.0 && !(marks.flown && flight.toDestination < 5.0))
@@ -813,6 +828,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 		PlaceAll(known);
 		Unpin(known);
 	}
+	m_Printing = false;
 
 	std::vector<std::string> gone;
 	for (const auto& entry : m_Flights)
@@ -1690,7 +1706,9 @@ void Desk::Passed(Position position, const std::string& callsign)
 {
 	if (m_Pinned[static_cast<int>(position)].count(callsign) == 0)
 		m_Passed[callsign] = { position, m_Now.ticks };		// it is not there for another reason already
+	m_Printing = true;
 	Bring(position, callsign);
+	m_Printing = false;
 }
 
 void Desk::Bring(Position position, const std::string& callsign)

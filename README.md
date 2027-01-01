@@ -214,7 +214,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **2ND SCREEN** | The same, filling your other screen |
 | **ALWAYS ON TOP** | A tick box. With it, the window stays above all others, including EuroScope's dialogs and other programs. Without it, a window within EuroScope is only above the radar and goes below EuroScope's own windows, and one that is **OUTSIDE** is like any other window |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
-| **SOUND** | A tick box that is there with the **PAPER** look. With it, you hear a strip when you pick it up, put it down, or move it to another bay with a button. Strips that move by themselves are silent |
+| **SOUND** | A tick box that is there with the **PAPER** look. With it, you hear a strip when you pick it up, put it down, or move it to another bay with a button, and the strip printer when a strip for a new aircraft appears. Strips that move by themselves are silent |
 | **OPACITY** | See the radar through it |
 | **CLEAR SCRATCHPAD** | A tick box, **ON T/O, VAC**, for [all windows](#what-is-shared-with-other-controllers) |
 | **DEPARTURE RELEASES** | A tick box, **REL BOX**, for [all windows](#departure-releases) |

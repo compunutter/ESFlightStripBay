@@ -1425,6 +1425,38 @@ void TestWritten()
 	CHECK(t.desk.Write(T, "CPA238") && t.Bay(T, "CPA238") != BayId::Hidden);
 }
 
+// The printer makes a strip once for each aircraft that is new to the controller.
+void TestPrinted()
+{
+	Table t;
+	const auto printed = [&](Position position) { return t.desk.At(position).printed; };
+	t.Add("AAA1", "EGCC", "EGPF");
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") != BayId::Hidden && printed(G) == 0);		// it was there when the controller came
+	t.Add("BBB2", "EGCC", "EGPF");
+	t.Add("CCC3", "EGCC", "EGPF");
+	t.Tick();
+	CHECK(printed(G) == 2);
+	t.Tick();
+	CHECK(printed(G) == 2);
+	t.desk.Perform(G, "BBB2", Action::Remove);
+	CHECK(t.desk.Recover(G) && t.Bay(G, "BBB2") != BayId::Hidden && printed(G) == 2);
+	const std::vector<std::string> airports = t.desk.Airports();
+	t.desk.SetAirports({ "EGPF" });
+	t.Tick();
+	t.desk.SetAirports(airports);
+	t.Tick();
+	CHECK(t.Bay(G, "AAA1") != BayId::Hidden && printed(G) == 2);
+
+	// One that another controller passes is new as well, but not twice.
+	t.Add("DDD4", "EGCC", "EGPF");
+	t.desk.Passed(G, "DDD4");
+	t.Tick();
+	t.desk.Passed(G, "DDD4");
+	t.Tick();
+	CHECK(printed(G) == 3);
+}
+
 void TestInkAndMarkers()
 {
 	Table t;
@@ -2411,6 +2443,7 @@ int main()
 	TestPad();
 	TestClearNotes();
 	TestWritten();
+	TestPrinted();
 	TestInkAndMarkers();
 	TestSeveralAirports();
 	TestLevels();

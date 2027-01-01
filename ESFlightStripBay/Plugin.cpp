@@ -309,7 +309,8 @@ void CESFlightStripBayPlugin::Refresh()
 		if (FlightPlanSelect(callsign.c_str()).IsValid())
 			m_Desk.StillHere(callsign);
 	m_Desk.Update(CollectFlights(*this, m_Desk), now);
-	StripsChanged();
+	for (const auto& window : m_Windows)
+		window->Updated();
 }
 
 void CESFlightStripBayPlugin::OnTimer(int Counter)

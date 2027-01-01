@@ -108,7 +108,9 @@ BayWindow::BayWindow(int number, HWND owner, const WindowSettings& settings, Bay
 	, m_Number(number)
 	, m_Owner(owner)
 	, m_Settings(settings)
+	, m_PrintedOn(Board())
 {
+	m_Printed = m_Host.Strips().At(m_PrintedOn).printed;
 	// The first window registers the class and the hook and the last one takes them away. A
 	// class that is left behind would point into a DLL that EuroScope has unloaded.
 	if (s_Windows.empty())
@@ -611,6 +613,17 @@ void BayWindow::Play(Sound sound)
 {
 	if (m_Settings.sounds && m_Settings.look == Look::Paper)
 		m_Host.Play(sound);
+}
+
+// The printer is heard once, also for several strips.
+void BayWindow::Updated()
+{
+	const int printed = m_Host.Strips().At(Board()).printed;
+	if (m_PrintedOn == Board() && printed != m_Printed && m_Settings.shown)
+		Play(Sound::Print);
+	m_PrintedOn = Board();
+	m_Printed = printed;
+	Redraw();
 }
 
 void BayWindow::SetWriting(bool writing)
