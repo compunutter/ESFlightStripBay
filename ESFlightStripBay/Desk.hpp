@@ -63,6 +63,7 @@ struct Marks
 	std::string point;				// holding point, or whatever takes the place of the stand
 	std::string atis;				// the letter that the pilot has
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
+	unsigned printed = 0;			// a bit for each position that has had a strip for it
 };
 
 struct Strip
@@ -87,6 +88,7 @@ struct Board
 	std::map<BayId, std::vector<std::string>> bays;	// from the next to act to the last
 	std::set<BayId> sortedByHand;
 	std::vector<std::string> bin;	// removed by hand, the latest at the end
+	int printed = 0;				// strips for aircraft that are new here, ever
 
 	const std::vector<std::string>& In(BayId bay) const;
 };
@@ -235,6 +237,7 @@ private:
 	BayId AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const;
 	bool WithRadar(Position position) const;
 	void Place(Position position, const Flight& flight);
+	void NotePrinted(Position position, const std::string& callsign);
 	void PlaceAll(const Flight& flight);
 	void Settle(Position position, Strip& strip, const Flight& flight);
 	void Put(Position position, Strip& strip, BayId bay, const std::string& before);
@@ -253,6 +256,7 @@ private:
 
 	Controls& m_Controls;
 	Board m_Boards[kPositions];
+	bool m_Printing = false;	// whether a strip that comes now is for a new aircraft
 	std::map<std::string, Flight> m_Flights;
 	std::map<std::string, Marks> m_Marks;
 	std::map<std::string, Asked> m_Asked;

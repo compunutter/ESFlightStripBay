@@ -1,12 +1,19 @@
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+
 #include <vector>
 
 namespace ESFlightStripBay
 {
 
-// A strip in its plastic holder that is taken out of the bay, and one that is put into it.
-enum class Sound { Lift, Drop };
+// A strip in its plastic holder that is taken out of the bay, one that is put into it, and the printer
+// with a new one.
+enum class Sound { Lift, Drop, Print };
 
 const int kVariants = 3;	// of each, so that it does not sound like a machine
 
@@ -25,9 +32,14 @@ public:
 	void Play(Sound sound);
 
 private:
-	std::vector<unsigned char> m_Files[2][kVariants];	// Windows plays from here, so they stay
+	void Print(std::vector<unsigned char>& file);
+	void StopPrinting();
+
+	std::vector<unsigned char> m_Files[3][kVariants];	// Windows plays from here, so they stay
 	int m_Next = 0;
 	bool m_Played = false;
+	HWAVEOUT m_Printer = nullptr;
+	WAVEHDR m_Printed = {};
 };
 
 } // namespace ESFlightStripBay

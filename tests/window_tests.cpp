@@ -74,7 +74,7 @@ struct Host : BayHost
 	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
 	void ChooseTogglesHeadings(bool toggles) override { desk.SetTogglesHeadings(toggles); }
 	void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); }
-	void Play(Sound sound) override { played += sound == Sound::Lift ? 'L' : 'D'; }
+	void Play(Sound sound) override { played += sound == Sound::Lift ? 'L' : sound == Sound::Drop ? 'D' : 'P'; }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
 	void NewWindow(BayWindow&) override { ++created; }
@@ -539,18 +539,56 @@ void TestSounds()
 	s.window->Do("RYR9ZT", Action::Remove);
 	CHECK(s.host.played == "DLDD");
 
-	for (const Sound sound : { Sound::Lift, Sound::Drop })
+	// The printer is heard for a new aircraft, by a window that shows its strip.
+	s.host.played.clear();
+	Clock clock = Sample::At(12, 0, 0);
+	clock.ticks += 1000000;
+	std::vector<Flight> flights;
+	for (const auto& entry : s.host.desk.At(Position::Tower).strips)
+		if (const Flight* const flight = s.host.desk.Find(entry.first))
+			flights.push_back(*flight);
+	Flight fresh = *s.host.desk.Find("EZY39PB");
+	const auto print = [&](const char* callsign)
+	{
+		fresh.callsign = callsign;
+		flights.push_back(fresh);
+		clock.ticks += 1000;
+		s.host.desk.Update(flights, clock);
+		s.window->Updated();
+	};
+	s.window->SetLook(Look::Paper);
+	print("EZY1");
+	CHECK(s.Bay("EZY1") != BayId::Hidden && s.host.played.empty());		// the window is not there
+	s.window->Show(true);
+	s.window->Updated();
+	CHECK(s.host.played.empty());
+	print("EZY2");
+	CHECK(s.host.played == "P");
+	s.window->Updated();
+	CHECK(s.host.played == "P");
+	s.window->SetPosition(Position::Ground, false);
+	s.window->Updated();
+	s.window->SetPosition(Position::Tower, false);
+	s.window->Updated();
+	CHECK(s.host.played == "P");
+	s.window->SetLook(Look::Digital);
+	print("EZY3");
+	s.window->SetLook(Look::Paper);
+	s.window->Updated();
+	CHECK(s.host.played == "P");
+
+	for (const Sound sound : { Sound::Lift, Sound::Drop, Sound::Print })
 		for (int variant = 0; variant < kVariants; ++variant)
 		{
 			const std::vector<unsigned char> file = MakeSound(sound, variant);
 			int loudest = 0;
 			for (std::size_t i = 44; i + 1 < file.size(); i += 2)
 				loudest = std::max(loudest, std::abs(static_cast<int>(static_cast<short>(file[i] | file[i + 1] << 8))));
-			CHECK(file.size() > 4000 && file.size() < 20000 && loudest > 4000 && loudest < 16000);
+			CHECK(file.size() > 4000 && file.size() < (sound == Sound::Print ? 250000u : 20000u) && loudest > 4000 && loudest < 16000);
 			CHECK(MakeSound(sound, (variant + 1) % kVariants) != file);
 			if (g_Folder.empty())
 				continue;
-			const std::string name = g_Folder + (sound == Sound::Lift ? "\\lift" : "\\drop") + std::to_string(variant) + ".wav";
+			const std::string name = g_Folder + (sound == Sound::Lift ? "\\lift" : sound == Sound::Drop ? "\\drop" : "\\print") + std::to_string(variant) + ".wav";
 			if (std::FILE* const out = std::fopen(name.c_str(), "wb"))
 			{
 				std::fwrite(file.data(), 1, file.size(), out);

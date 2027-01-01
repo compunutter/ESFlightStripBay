@@ -111,6 +111,7 @@ public:
 	void SetSounds(bool sounds);
 	void SetWriting(bool writing);
 	bool Writing() const { return m_Writing; }
+	void Updated();		// the desk has been
 	void Fit() { if (m_Settings.dock != Dock::Apart) Place(); }	// EuroScope's own window has changed
 
 	// Does what needs to be asked for first, such as who to hand off to, and then the action.
@@ -187,6 +188,8 @@ private:
 	std::map<BayId, int> m_Scroll;
 	View m_View;
 	bool m_Writing = false;
+	int m_Printed = 0;		// strips that the printer has been heard for, on this board
+	Position m_PrintedOn;
 	bool m_Placing = false;
 
 	Mode m_Mode = Mode::None;
