@@ -264,7 +264,7 @@ std::string CESFlightStripBayPlugin::Login() const
 }
 
 // Shows the position that goes with the login, and the airport's strips. A radar or area
-// controller has the airports whose runways are active in EuroScope.
+// controller has the airports that are active in EuroScope.
 void CESFlightStripBayPlugin::FollowLogin()
 {
 	const std::string login = Login();
@@ -288,9 +288,7 @@ void CESFlightStripBayPlugin::FollowLogin()
 	if (airports.empty())
 		airports = AirportsIn(AirportOf(login));
 	if (airports.empty())
-		for (const ActiveRunway& runway : runways)
-			if (std::find(airports.begin(), airports.end(), runway.airport) == airports.end())
-				airports.push_back(runway.airport);
+		airports = CollectActiveAirports(*this);
 	m_Desk.SetRunways(runways);
 	m_Desk.SetAirports(airports);
 }
