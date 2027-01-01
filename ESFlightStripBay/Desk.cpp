@@ -18,6 +18,7 @@ namespace
 // is kept for this long.
 const unsigned long long kRemember = 10ULL * 60 * 1000;
 
+const double kAirfield = 5.0;		// miles, within which an aircraft on the ground is at the airport
 const int kTaxiSpeed = 5;			// knots, more than most pushbacks
 const int kPendingMinutes = 30;		// how early a sector gets its strips
 const unsigned long long kFresh = 30ULL * 1000;	// how long a strip that came by itself stands out
@@ -94,7 +95,14 @@ bool HasApproach(const Flight& flight)
 bool HasLanded(const Flight& flight, const Marks& marks, Kind kind)
 {
 	const bool back = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
-	return back && marks.flown && OnTheGround(flight) && (flight.toDestination < 5.0 || kind == Kind::Local);
+	return back && marks.flown && OnTheGround(flight) && (kind == Kind::Local ? flight.fromOrigin : flight.toDestination) < kAirfield;
+}
+
+// A departure or a circuit that is somewhere else by now. However slow it is, it is not at this airport, and
+// EuroScope still has the ground state that it left with.
+bool HasLeft(const Flight& flight, const Marks& marks, Kind kind)
+{
+	return (kind == Kind::Departure || kind == Kind::Local) && flight.radar && flight.fromOrigin >= kAirfield && (marks.flown || marks.away);
 }
 
 // Bays an aircraft's strip can go back and forth between.
@@ -435,7 +443,10 @@ bool Desk::Wants(const std::string& callsign, const std::string& origin, const s
 BayId Desk::Automatic(Position position, const Flight& flight, const Marks& marks, BayId before) const
 {
 	const Kind kind = KindOf(position, flight);
-	const bool air = InTheAir(flight);
+	const bool left = HasLeft(flight, marks, kind);
+	if (left && marks.away && !HasIt(flight) && position != Position::Area)
+		return BayId::Hidden;		// has landed elsewhere
+	const bool air = InTheAir(flight) || left;
 	const bool ground = OnTheGround(flight);
 	const bool back = kind == Kind::Arrival || (kind == Kind::Local && marks.flown);
 	const bool landed = HasLanded(flight, marks, kind);
@@ -554,7 +565,7 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 BayId Desk::AutomaticCombined(Position position, const Flight& flight, const Marks& marks, BayId before) const
 {
 	const Kind kind = KindOf(position, flight);
-	const bool air = InTheAir(flight), ground = OnTheGround(flight);
+	const bool air = InTheAir(flight) || HasLeft(flight, marks, kind), ground = OnTheGround(flight);
 	const bool radar = WithRadar(position), tower = !radar && position != Position::All;
 	const bool jersey = position == Position::JerseyTower;
 	const auto within = [&](double distance, double near, BayId here) { return distance < (before == here ? near * 1.2 : near); };
@@ -638,7 +649,7 @@ BayId Desk::AutomaticZone(const Flight& flight, const Marks& marks, BayId before
 	static const BayId kPendingSides[] = { BayId::InWest, BayId::InNorth, BayId::InEast, BayId::InSouth };
 	static const BayId kActiveSides[] = { BayId::West, BayId::North, BayId::East, BayId::South };
 	const Kind kind = KindOf(Position::JerseyZone, flight);
-	const bool mine = HasIt(flight), offered = flight.control == Control::OfferedToMe, air = InTheAir(flight);
+	const bool mine = HasIt(flight), offered = flight.control == Control::OfferedToMe, air = InTheAir(flight) || HasLeft(flight, marks, kind);
 	const auto within = [&](double distance, double near, BayId here) { return distance < (before == here ? near * 1.2 : near); };
 	if (!mine && !offered && marks.worked)
 		return BayId::Hidden;
@@ -767,6 +778,10 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 		marks.seen = now.ticks;
 		ReadPad(flight, marks);
 		marks.worked = marks.worked || HasIt(flight);
+		if (InTheAir(flight) || flight.fromOrigin < kAirfield)
+			marks.away = false;
+		else if (OnTheGround(flight) && (!marks.flown || flight.groundSpeed <= kTaxiSpeed || (flight.toDestination < kAirfield && flight.destination != "ZZZZ" && flight.destination != flight.origin)))
+			marks.away = true;		// a light aircraft may fly this slowly, so elsewhere it has to stop
 		if (InTheAir(flight))
 		{
 			// Only a departure that was watched from the ground has a time and a runway.

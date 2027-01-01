@@ -197,7 +197,7 @@ The note of a strip and the scratch pad of the aircraft are the same text: chang
 
 With **MENU → CLEAR SCRATCHPAD → ON T/O, VAC** ticked, the note and the scratch pad are cleared for you when you press **T/O** for a departure or **VAC** for an arrival, or drag its strip to *VACATED* or, on a combined board, *TAXI IN*. It is off until you tick it and counts for all windows. **STOP** does not bring the note back. Codes of other plugins, and notes on strips written by hand, stay.
 
-A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it.
+A strip moves by itself when the aircraft's state changes: another controller sets a ground state, it takes off, or it comes within 12 miles of landing. It does not move back from where you have put it. The strip of a departure that lands at another airfield close by goes when it has landed there.
 
 ## The window
 

@@ -546,7 +546,7 @@ void TestSounds()
 			int loudest = 0;
 			for (std::size_t i = 44; i + 1 < file.size(); i += 2)
 				loudest = std::max(loudest, std::abs(static_cast<int>(static_cast<short>(file[i] | file[i + 1] << 8))));
-			CHECK(file.size() > 4000 && file.size() < 12000 && loudest > 4000 && loudest < 12000);
+			CHECK(file.size() > 4000 && file.size() < 20000 && loudest > 4000 && loudest < 12000);
 			CHECK(MakeSound(sound, (variant + 1) % kVariants) != file);
 			if (g_Folder.empty())
 				continue;

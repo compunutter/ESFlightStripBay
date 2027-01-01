@@ -208,6 +208,81 @@ void TestAllDeparture()
 	CHECK(!t.desk.IsWaiting(E, "BAW1") && t.desk.Next(E, "BAW1") == Action::TakeOff);
 }
 
+// From Newquay to Perranporth, ten miles away. EuroScope keeps the ground state of the departure.
+void TestShortHop()
+{
+	const Position JT = Position::JerseyTower, JZ = Position::JerseyZone;
+	const Position all[] = { G, T, A, E, TG, TGA, JT, JZ };
+	for (const bool radar : { true, false })
+		for (const bool circuit : { false, true })
+		{
+			Table t;
+			t.desk.SetRadar(radar);
+			Flight& flight = t.Add("GHOPP", "EGCC", circuit ? "EGCC" : "EGCB");
+			flight.rules = 'V';
+			flight.ground = GroundState::Depart;
+			flight.toDestination = circuit ? 0.4 : 10.0;
+			t.Tick();
+			CHECK(t.Bay(T, "GHOPP") == BayId::Runway && t.Bay(TG, "GHOPP") == BayId::Runway);
+			const auto at = [&](double from, int speed, int climb)
+			{
+				flight.fromOrigin = from;
+				flight.toDestination = circuit ? from : 10.0 - from;
+				flight.groundSpeed = speed;
+				flight.verticalSpeed = climb;
+				t.Tick();
+			};
+			const auto back = [&]
+			{
+				return std::any_of(std::begin(all), std::end(all), [&](Position each)
+				{
+					const BayId bay = t.Bay(each, "GHOPP");
+					return bay == BayId::Runway || bay == BayId::WithTower || bay == BayId::TowerTaxi || bay == BayId::TaxiOut
+						|| (bay == BayId::PendingDepartures && each == JZ);		// on Approach it is also for those that fly
+				});
+			};
+			const BayId flying = circuit ? BayId::Circuit : BayId::Airborne;
+			at(1.0, 90, 600);
+			CHECK(t.Bay(T, "GHOPP") == flying);
+			at(6.0, 55, 0);			// into the wind
+			CHECK(t.Bay(T, "GHOPP") == flying && !back());
+			at(8.5, 65, -100);		// over the threshold there
+			CHECK(t.Bay(T, "GHOPP") == flying && !back());
+			at(9.5, 30, 0);
+			CHECK(!back() && t.Bay(T, "GHOPP") == (circuit ? flying : BayId::Hidden));
+			at(9.5, 0, 0);
+			for (const Position each : all)
+				CHECK(t.Bay(each, "GHOPP") == BayId::Hidden);
+			at(9.6, 15, 0);			// to its parking place
+			CHECK(t.Bay(T, "GHOPP") == BayId::Hidden && !back());
+
+			// Off again, and back to where it came from.
+			at(7.0, 90, 500);
+			CHECK(t.Bay(T, "GHOPP") == flying);
+			flight.destination = "EGCC";
+			flight.toDestination = 0.3;
+			at(0.3, 30, 0);
+			CHECK(t.Bay(T, "GHOPP") == BayId::Runway);
+		}
+
+	// While somebody here still tracks it, the strip stays with what flies.
+	Table t;
+	Flight& flight = t.Add("GHOPP", "EGCC", "EGCB");
+	flight.ground = GroundState::Depart;
+	flight.control = Control::Mine;
+	flight.groundSpeed = 90;
+	flight.verticalSpeed = 600;
+	t.Tick();
+	flight.fromOrigin = 10.0;
+	flight.toDestination = 0.2;
+	flight.groundSpeed = flight.verticalSpeed = 0;
+	t.Tick();
+	CHECK(t.Bay(A, "GHOPP") == BayId::ActiveDepartures && t.Bay(TGA, "GHOPP") == BayId::ActiveDepartures && t.Bay(C, "GHOPP") == BayId::Accepted);
+	flight.control = Control::NotConcerned;
+	t.Tick();
+	CHECK(t.Bay(A, "GHOPP") == BayId::Hidden && t.Bay(TGA, "GHOPP") == BayId::Hidden);
+}
+
 void TestAllArrival()
 {
 	Table t;
@@ -2321,6 +2396,7 @@ int main()
 	TestDeparture();
 	TestUncontrolledGround();
 	TestAllDeparture();
+	TestShortHop();
 	TestAllArrival();
 	TestAllOthers();
 	TestAllTower();
