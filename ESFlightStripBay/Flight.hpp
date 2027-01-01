@@ -30,6 +30,7 @@ struct Flight
 	int cruise = 0;					// as a controller has changed it, or as filed
 	int filedCruise = 0;
 	int trueAirspeed = 0;
+	std::string remarks;
 	int enroute = 0;				// filed time from take-off to landing, in minutes
 
 	std::string squawk;				// assigned

@@ -108,10 +108,10 @@ int main(int argc, char** argv)
 	Picture(painter, desk, folder + "\\merged-dragging.png", 700, 900, Position::TowerGround, Size::Medium, Look::Digital, "", false, "SHT8L", { 120, 640 }, 1);
 
 	// Jersey, at the size of the screens in the photographs and smaller.
-	for (const Position position : { Position::Tower, Position::Approach })
+	for (const Position position : { Position::Tower, Position::Approach, Position::JerseyZone })
 	{
-		const std::string name = folder + (position == Position::Tower ? "\\jersey-tower" : "\\jersey-zone");
-		Picture(painter, jersey, name + ".png", 1280, 1000, position, Size::Medium, Look::Jersey);
+		const std::string name = folder + (position == Position::Tower ? "\\jersey-tower" : position == Position::Approach ? "\\jersey-approach" : "\\jersey-zone");
+		Picture(painter, jersey, name + ".png", 1280, 1000, position, Size::Medium, Look::Jersey, position == Position::Tower ? "EZY38DB" : "BAW45KM");
 		Picture(painter, jersey, name + "-touch.png", 1600, 1200, position, Size::Large, Look::Jersey);
 		Picture(painter, jersey, name + "-narrow.png", 340, 900, position, Size::Small, Look::Jersey, "BAW45KM");
 		Picture(painter, jersey, name + "-one-column.png", 480, 1000, position, Size::Medium, Look::Jersey, "", false, "", { 0, 0 }, 1);

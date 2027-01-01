@@ -28,6 +28,7 @@ const Word kWindowWords[] =
 	{ "twr", Command::What::Position, static_cast<int>(Position::Tower) }, { "tower", Command::What::Position, static_cast<int>(Position::Tower) },
 	{ "app", Command::What::Position, static_cast<int>(Position::Approach) }, { "approach", Command::What::Position, static_cast<int>(Position::Approach) },
 	{ "radar", Command::What::Position, static_cast<int>(Position::Approach) },
+	{ "zone", Command::What::Position, static_cast<int>(Position::JerseyZone) },
 	{ "area", Command::What::Position, static_cast<int>(Position::Area) }, { "ctr", Command::What::Position, static_cast<int>(Position::Area) },
 	{ "all", Command::What::Position, static_cast<int>(Position::All) }, { "topdown", Command::What::Position, static_cast<int>(Position::All) },
 	{ "twr+gnd", Command::What::Position, static_cast<int>(Position::TowerGround) }, { "gnd+twr", Command::What::Position, static_cast<int>(Position::TowerGround) },
@@ -187,7 +188,7 @@ bool ParseCommand(const std::string& line, Command& command)
 
 const char* WindowUsage()
 {
-	return "Usage: .strips, or with on, off, gnd, twr, app, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, airlines FILE, aircraft FILE, small, medium, touch, columns 1, columns auto, "
+	return "Usage: .strips, or with on, off, gnd, twr, app, zone, area, twr+gnd, twr+gnd+app, all, auto, airports EGCC, airlines FILE, aircraft FILE, small, medium, touch, columns 1, columns auto, "
 		"digital, jersey, paper, left, right, bottom, float, outside, detach, opacity 80, top, write, collapse, reset, new, list, update. For one window .strips 2, or with any of these or remove";
 }
 
@@ -243,7 +244,11 @@ WindowSettings FromText(const std::string& text)
 				area = { values[0], values[1], values[0] + values[2], values[1] + values[3] };
 		};
 		if (name == "position")
+		{
 			choose(settings.position, kChoices);
+			if (number == static_cast<int>(Position::JerseyZone))
+				settings.position = Position::JerseyZone;
+		}
 		else if (name == "auto")
 			settings.automatic = number != 0;
 		else if (name == "size")
@@ -279,6 +284,7 @@ WindowSettings FromText(const std::string& text)
 				if (bay > static_cast<int>(BayId::Hidden) && bay <= static_cast<int>(kLastBay))
 					settings.folded.insert(static_cast<BayId>(bay));
 	}
+	settings.position = PositionIn(settings.look, settings.position);
 	return settings;
 }
 

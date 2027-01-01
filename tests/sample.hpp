@@ -371,6 +371,16 @@ inline void FillJersey(Desk& desk)
 	west.bearing = 275;
 	flights.push_back(west);
 
+	Flight circuit = out("GJCKT", "C172", 'L', "EGJJ", "", "", "7010", "1150", 0, GroundState::Depart, true, 0);
+	circuit.rules = 'V';
+	circuit.groundSpeed = 90;
+	circuit.altitude = 1000;
+	circuit.verticalSpeed = 300;
+	circuit.fromOrigin = circuit.toDestination = 1.5;
+	flights.push_back(circuit);
+	flights[2].remarks = "PBN/B1D1 DOF/270101 RMK/PAX FLT AO4DT /V/";
+	flights[3].remarks = "RMK/AO4DT";
+
 	std::vector<Flight> before = flights;
 	before[16].groundSpeed = 0;
 	before[16].verticalSpeed = 0;
@@ -390,6 +400,18 @@ inline void FillJersey(Desk& desk)
 	desk.SetQnh("EZY38DB", "1023");
 	desk.SetQnh("BAW45KM", "1024");
 	desk.SetService("GOJSY", "BS");
+	desk.SetInformation("I");
+	desk.SetReleased("NJU644N", Released::Yes);
+	desk.SetReleased("EZY38DB", Released::Asked);
+	desk.SetSlot("BAW9TK", "1250", false);
+	desk.SetSlot("LOG41CJ", "", true);
+	desk.SetInstead("EZY38DB", "L180");
+	desk.Perform(tower, "GJCKT", Action::Airborne);
+	desk.Move(tower, "EXS1EA", BayId::Final, "");
+	desk.Move(tower, "BAW2773", BayId::Runway, "");
+	desk.SetAtis("BAW2773", "H");
+	desk.SetQnh("BAW2773", "1024");
+	desk.AddInfo(tower, BayId::Pending, "RESCUE6", InfoColour::Orange);
 	desk.Update(flights, At(12, 10, 25));
 }
 

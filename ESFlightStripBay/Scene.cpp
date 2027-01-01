@@ -519,7 +519,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 					if (look == Look::Paper && metrics.twoLines)
 						FillForm(placed, inner, FormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh, false);
 					else if (jersey && metrics.twoLines)
-						FillForm(placed, inner, JerseyFormOf(role, kind), CellsOf(role, kind), metrics, marks.note.size(), oldQnh, true);
+						FillForm(placed, inner, JerseyFormOf(role, strip.bay, kind, marks.flown), CellsOf(role, kind), metrics, marks.note.size(), oldQnh, true);
 					else
 						placed.boxes = BoxesIn(inner, look == Look::Digital && desk.HasReleaseBox(position, id) ? WithRelease(CellsOf(role, kind)) : CellsOf(role, kind), metrics, marks.note.size(), !marks.service.empty() || oldQnh);
 				}

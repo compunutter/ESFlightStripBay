@@ -82,6 +82,7 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	flight.cruise = plan.GetFinalAltitude();
 	flight.filedCruise = filed.GetFinalAltitude();
 	flight.trueAirspeed = filed.GetTrueAirspeed();
+	flight.remarks = Text(filed.GetRemarks());
 	flight.enroute = std::atoi(Text(filed.GetEnrouteHours()).c_str()) * 60 + std::atoi(Text(filed.GetEnrouteMinutes()).c_str());
 
 	flight.squawk = Text(assigned.GetSquawk());

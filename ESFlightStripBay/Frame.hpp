@@ -14,7 +14,7 @@ enum class BarId
 {
 	None, Tab, Title, Collapse, Close, BayCount,
 	Runways, Qnh, Clock, NewStrip, Info, Write, Recover, Menu,
-	Brightness, Edit, Find, Force, Assign, Bin, ShowBin, Unit	// only at Jersey
+	Brightness, Edit, Find, Force, Assign, Bin, ShowBin, Unit, Atis	// only at Jersey
 };
 
 struct BarItem

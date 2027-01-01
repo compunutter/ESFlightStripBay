@@ -239,37 +239,55 @@ The heading dialog with **xx0 / xx5 TOGGLE**, and without:
 
 ![Tower at Jersey](docs/jersey-tower.png)
 
-**APP** is that of the radar controller, *Jersey Zone*, with a bay for each side that traffic comes from and leaves by:
+**APP** is that of Approach:
+
+![Approach at Jersey](docs/jersey-approach.png)
+
+**ZONE**, which only this look has, is that of the radar controller, *Jersey Zone*, with a bay for each side that traffic comes from and leaves by:
 
 ![Jersey Zone](docs/jersey-zone.png)
 
-Departures are blue, arrivals yellow and overflights green. **GND**, **AREA** and the combined boards keep their own bays, in these colours. **TWR+GND** has no runway strips, as on the board of the tower controller, and the other combined boards keep them. It works at any airport, but the bays are made for Jersey.
+Departures are blue, arrivals yellow, overflights green, and local flights and circuits pink. **GND**, **AREA** and the combined boards keep their own bays, in these colours. **TWR+GND** has no runway strips, as on the board of the tower controller, and the other combined boards keep them. It works at any airport, but the bays are made for Jersey.
+
+| Bay | What comes there by itself |
+|---|---|
+| **Pending Arrivals** of Tower | Arrivals that Approach has given Tower as the next controller, and those within 30 miles that nobody tracks. Drag them to **Arrival Sequence** |
+| **Pending Inbounds** of Zone | Arrivals within 100 miles, or offered to you, by the point where they come in. VFR and other points go to **Pending In NON airways**, for you to drag to a side |
+| **Active Bay** | Those that you have assumed |
+| **Pending Departures**, **Guernsey Departures** | From taxiing until you assume them |
+| **Transfer from App/Twr**, **With Tower** | Arrivals that you have handed on, until they land |
 
 | On the strip, from left to right | Meaning |
 |---|---|
-| **ATD**, **ATA** | Click it on the runway to note the time and move the strip on. The state, such as **LU**, and the position are below it |
+| Time | Off blocks as filed, or expected to land. On the runway **ATD** or **ATA**: click it to note the time. A departure moves on |
+| Box below it | The slot time. Click it to type one. It is orange while another one is to come |
 | Callsign | With filed airspeed and rules above it, and type and squawk below it |
-| Airport | With the SID or STAR and the runway |
-| Large box | The holding point, or else the stand. Click it to type one |
-| Levels | Still to climb or descend to, level now or heading, and filed level |
-| Next controller | With **REL** for a [departure release](#departure-releases), also without the tick in the menu, or else a time or distance |
-| Orange letter | The ATIS that the pilot has. Click it to choose |
-| **QNH**, frequency | As on the other strips, and the frequency of the next controller. The note is below them |
-| Grey button | The usual next step |
+| Airport | With the SID or STAR and the runway. Click the SID for a clearance such as **RH**, **L180** or **R360**. It is orange then, and when the SID is not the one that was cleared |
+| Large box | The holding point. Click it to type one |
+| Levels | Cleared level and filed level, or cleared level and level now |
+| Stand | With **REL** for a [departure release](#departure-releases), also without the tick in the menu: grey, yellow when requested and green when released. The UK Controller Plugin does not tell the answer, so choose **Released** yourself |
+| ATIS letter, **QNH** | Orange until the pilot has the current one. Click it when that has been read back |
+| Frequency | Of the next controller. Click it to hand off |
+| Remarks | From the flight plan, or your note |
+| Grey buttons | The next steps for the bay. **START**, **PUSH**, **T/O** and **T-GO** are dark once given, and **T/O** takes itself back. The number beside **T-GO** counts the touch and goes |
 
 | Elsewhere | Meaning |
 |---|---|
-| Title of a bay | Shows the name of the box under the mouse in yellow, and is blue while a strip is dragged from that bay |
-| Two arrows in the title | Sort the bay again, after sorting by hand |
-| **FPL** | A strip for an aircraft without a flight plan |
-| **Edit Strip**, **Forced Assume**, **BIN** | For the aircraft selected in EuroScope: its menu, start tracking it, and remove its strip. A strip can be dragged to **BIN** too |
+| Title of a bay | The name of the box under the mouse, and the number of strips. Click it to make it blue: new information strips go to that bay |
+| Two arrows in the title | Find a flight plan that has no strip here |
+| **FPL** in the title | A list, which also sorts and folds the bay |
+| Dark left edge | Click it to scroll |
+| **FPL** below | EuroScope's flight plan of the selected aircraft, or without one a new strip |
+| **Edit Strip**, **Forced Assume**, **BIN** | For the aircraft selected in EuroScope, which has a yellow edge: its menu, start tracking it, and remove its strip. A strip can be dragged to **BIN** too |
 | **Show BIN** | Choose one that was removed, to bring it back |
 | **Find** | Select an aircraft by a part of its callsign |
 | **Assign CJS** | Choose the board |
 | **Draw** | The same as **WRITE** |
 | **Brightness** | The same as **OPACITY** |
+| QNH at the bottom | Flashes pink when it has changed, until you click it |
+| **ATIS** or a letter at the bottom | The current ATIS. Click it to choose the letter, which EuroScope does not tell |
 
-The photographs do not show how everything works, so parts of this are assumptions. Those are listed in [issue 15](https://github.com/compunutter/ESFlightStripBay/issues/15). Buttons for systems that EuroScope does not have, such as **AFTN** and **ATS**, are left out, and **INFO** and **MENU** are added.
+Most of this follows photographs and the answers in [issue 15](https://github.com/compunutter/ESFlightStripBay/issues/15), and the rest are assumptions. Buttons for systems that EuroScope does not have, such as **AFTN** and **ATS**, are left out, and **INFO** and **MENU** are added.
 
 The order of the strips and handwriting on Tower and Approach are kept apart from those of the other two looks.
 
@@ -309,7 +327,7 @@ The place, size and look of every window are kept with the profile's plug-in set
 |---|---|
 | `.strips` | Hide the windows, or show them |
 | `.strips on` / `off` | Show or hide them |
-| `.strips gnd` / `twr` / `app` / `area` / `twr+gnd` / `twr+gnd+app` / `all` / `auto` | Choose the board of the first window. `topdown` is the same as `all` |
+| `.strips gnd` / `twr` / `app` / `zone` / `area` / `twr+gnd` / `twr+gnd+app` / `all` / `auto` | Choose the board of the first window. `topdown` is the same as `all`, and `zone` is only for the look of Jersey |
 | `.strips airports EGCC EGGP` | Choose the airports. Without any, as the login |
 | `.strips airlines C:\...\ICAO_Airlines.txt` | Take the [radio callsigns](#radio-callsigns-and-aircraft-types) from that file. Without one, look for it again |
 | `.strips aircraft C:\...\ICAO_Aircraft.txt` | The same for the names of aircraft types |

@@ -135,13 +135,27 @@ const std::vector<Bay> kJerseyZone =
 	{ BayId::NonAirways, "Pending In NON airways", "NON", 0, 39, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
 	{ BayId::InNorth, "Pending Inbounds Northern", "PN", 1, 23, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
 	{ BayId::North, "Active Bay Northern", "N", 1, 55, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
-	{ BayId::FromTower, "Transfer from App/Twr", "XFER", 1, 22, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::FromTower, "Transfer from App/Twr", "XFER", 1, 22, true, Order::Queue, Grouping::None, 3, false, {}, kLight | kSorts },
 	{ BayId::InEast, "Pending Inbounds Eastern", "PE", 2, 13, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
 	{ BayId::East, "Active Bay Eastern", "E", 2, 19, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
 	{ BayId::InSouth, "Pending Inbounds Southern", "PS", 2, 13, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
 	{ BayId::South, "Active Bay Southern", "S", 2, 18, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
 	{ BayId::GuernseyDepartures, "Guernsey Departures", "GUR", 2, 15, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
 	{ BayId::PendingDepartures, "Pending Departures", "DEP", 2, 22, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+};
+
+// Approach, whose strips come from Zone and go to Tower or the other way.
+const std::vector<Bay> kJerseyApproach =
+{
+	{ BayId::Domestic, "Domestic Bay", "DOM", 0, 24, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts | kPlans },
+	{ BayId::West, "Active Bay Western", "W", 0, 42, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::PendingArrivals, "Pending Arrivals / Zone tfer", "INB", 0, 34, true, Order::Time, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::ActiveBay, "Active Bay", "ACT", 1, 68, true, Order::Queue, Grouping::None, 2, false, {}, kNoButtons },
+	{ BayId::WithTower, "With Tower", "TWR", 1, 32, true, Order::Queue, Grouping::None, 3, false, {}, kLight | kSorts },
+	{ BayId::CrossCountry, "Cross Country", "XC", 2, 27, true, Order::Queue, Grouping::None, 2, false, {}, kSorts },
+	{ BayId::Locals, "Locals", "LOC", 2, 30, true, Order::Queue, Grouping::None, 2, false, {}, kSorts },
+	{ BayId::GuernseyDepartures, "Guernsey Departures", "GUR", 2, 22, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
+	{ BayId::PendingDepartures, "Pending Departures", "DEP", 2, 21, true, Order::Queue, Grouping::None, 1, false, {}, kLight | kSorts },
 };
 
 // In one column a combined board would have more bays than anyone can read. What flies is above
@@ -182,8 +196,22 @@ bool IsCombined(Position position)
 Position BoardFor(Position position, Look look)
 {
 	if (look != Look::Jersey)
-		return position;
-	return position == Position::Tower ? Position::JerseyTower : position == Position::Approach ? Position::JerseyZone : position;
+		return PositionIn(look, position);
+	return position == Position::Tower ? Position::JerseyTower : position == Position::Approach ? Position::JerseyApproach : position;
+}
+
+const std::vector<Position>& PositionsIn(Look look)
+{
+	static const std::vector<Position> kUsual = { Position::Ground, Position::Tower, Position::Approach, Position::Area,
+		Position::TowerGround, Position::TowerGroundApproach, Position::All };
+	static const std::vector<Position> kJersey = { Position::Ground, Position::Tower, Position::Approach, Position::JerseyZone, Position::Area,
+		Position::TowerGround, Position::TowerGroundApproach, Position::All };
+	return look == Look::Jersey ? kJersey : kUsual;
+}
+
+Position PositionIn(Look look, Position position)
+{
+	return position == Position::JerseyZone && look != Look::Jersey ? Position::Approach : position;
 }
 
 unsigned StyleOf(const Bay& bay)
@@ -217,6 +245,7 @@ const std::vector<Bay>& BaysOf(Position position)
 	case Position::TowerGroundApproach: return kTowerGroundApproach;
 	case Position::JerseyTower: return kJerseyTower;
 	case Position::JerseyZone: return kJerseyZone;
+	case Position::JerseyApproach: return kJerseyApproach;
 	default: return kAll;
 	}
 }
@@ -245,13 +274,13 @@ int ColumnsOf(Position position)
 
 const char* NameOf(Position position)
 {
-	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS", "TOWER AND GROUND", "TOWER, GROUND AND APPROACH", "TOWER", "ZONE" };
+	static const char* const names[kPositions] = { "GROUND", "TOWER", "APPROACH", "AREA", "ALL POSITIONS", "TOWER AND GROUND", "TOWER, GROUND AND APPROACH", "TOWER", "ZONE", "APPROACH" };
 	return names[static_cast<int>(position)];
 }
 
 const char* TabOf(Position position)
 {
-	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL", "TWR+GND", "TWR+GND+APP", "TWR", "ZONE" };
+	static const char* const names[kPositions] = { "GND", "TWR", "APP", "AREA", "ALL", "TWR+GND", "TWR+GND+APP", "TWR", "ZONE", "APP" };
 	return names[static_cast<int>(position)];
 }
 

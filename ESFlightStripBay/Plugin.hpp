@@ -69,7 +69,9 @@ private:
 	void ChooseClearsNotes(bool clears) override;
 	void ChooseReleases(bool releases) override;
 	void ChooseTogglesHeadings(bool toggles) override;
-	void OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
+	bool OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
+	std::vector<ESFlightStripBay::Unlisted> WithoutStrip(ESFlightStripBay::Position board) override;
+	void OpenPlan(const std::string& callsign) override;
 	void Play(ESFlightStripBay::Sound sound) override { m_Sounds.Play(sound); }
 	void StripsChanged() override;
 	void SettingsChanged() override;

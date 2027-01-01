@@ -56,10 +56,10 @@ const Palette kPaper =
 // light bays for what is pending and dark ones for what is active, and flat strips.
 const Palette kJersey =
 {
-	RGB(222, 218, 210), RGB(60, 63, 66), RGB(206, 202, 193), RGB(48, 48, 48), RGB(48, 48, 48),
+	RGB(222, 218, 210), RGB(60, 63, 66), RGB(158, 154, 146), RGB(255, 255, 255), RGB(255, 232, 92),
 	RGB(222, 218, 210), RGB(44, 44, 44), RGB(120, 118, 112), RGB(62, 148, 210), RGB(255, 255, 255), RGB(150, 146, 138),
-	{ RGB(166, 218, 244), RGB(250, 234, 122), RGB(166, 218, 244), RGB(158, 220, 150) },
-	{ RGB(70, 100, 116), RGB(122, 112, 50), RGB(70, 100, 116), RGB(66, 106, 62) },
+	{ RGB(166, 218, 244), RGB(250, 234, 122), RGB(246, 182, 204), RGB(158, 220, 150) },
+	{ RGB(70, 100, 116), RGB(122, 112, 50), RGB(122, 76, 94), RGB(66, 106, 62) },
 	RGB(22, 30, 36), RGB(110, 124, 130), RGB(166, 218, 244),
 	RGB(196, 192, 182), RGB(40, 40, 40),
 	RGB(206, 202, 193), RGB(48, 48, 48), RGB(176, 24, 24), RGB(255, 255, 255),
@@ -67,7 +67,8 @@ const Palette kJersey =
 };
 const COLORREF kLightBay = RGB(206, 202, 193);
 const COLORREF kRedBay = RGB(184, 96, 110);
-const COLORREF kAtis = RGB(232, 178, 138);
+const COLORREF kOrange = RGB(250, 176, 104);		// something to give to the pilot, or that has changed
+const COLORREF kChosen = RGB(255, 238, 0);
 
 const COLORREF kGood = RGB(22, 122, 50);
 const COLORREF kCaution = RGB(214, 140, 0);
@@ -553,22 +554,36 @@ void Painter::PaintJerseyBar(HDC dc, const View& view, const BarItem& item)
 		const bool pressed = item.id == BarId::Write && item.on;
 		const bool grey = item.id != BarId::Write && !item.on;
 		const bool target = item.id == BarId::Bin && !view.dragged.empty();		// a strip can be let go here
+		if (item.id == BarId::Atis)
+		{
+			// The current letter is only text, and a button as long as nobody has chosen it.
+			if (item.text.size() == 1)
+			{
+				Text(dc, view.size, Font::PlainCallsign, item.text, area, DT_CENTER, palette.barText);
+				return;
+			}
+		}
+		if (item.id == BarId::Qnh && item.value != 0 && view.desk->Now().second % 2 != 0)	// flashes
+		{
+			PaintButton(dc, view, area, item.text, RGB(255, 60, 150), RGB(20, 20, 20), false);
+			return;
+		}
 		PaintButton(dc, view, area, item.text, target ? RGB(150, 205, 236) : pressed ? RGB(168, 164, 154) : palette.button, grey ? RGB(146, 142, 134) : palette.buttonText, pressed);
 		break;
 	}
 	}
 }
 
-// The title is blue for the bay that a strip is being taken from. At its left it says what the box
-// under the mouse is.
+// The title is blue once it has been clicked. At its left it says what the box under the mouse is, and
+// at its right how many strips there are.
 void Painter::PaintJerseyTitle(HDC dc, const View& view, const BayArea& bay)
 {
 	const auto has = [&](const std::string& id) { return !id.empty() && std::any_of(bay.strips.begin(), bay.strips.end(), [&](const StripArea& strip) { return strip.id == id; }); };
-	const bool from = has(view.dragged);
-	const COLORREF colour = from ? RGB(62, 148, 210) : kJersey.header;
-	Shade(dc, bay.header, Mix(colour, RGB(255, 255, 255), 45), Mix(colour, RGB(0, 0, 0), 14));
+	const bool chosen = view.bay == bay.bay->id;
+	const COLORREF colour = chosen ? RGB(62, 148, 210) : kJersey.header;
+	Shade(dc, bay.header, Mix(colour, RGB(255, 255, 255), 22), Mix(colour, RGB(0, 0, 0), 14));
 	ESFlightStripBay::Fill(dc, { bay.header.left, bay.header.bottom - 1, bay.header.right, bay.header.bottom }, Mix(colour, RGB(0, 0, 0), 40));
-	const COLORREF ink = from ? RGB(255, 255, 255) : kJersey.headerText;
+	const COLORREF ink = kJersey.headerText;
 	RECT title = bay.header;
 	InflateRect(&title, -4, 0);
 	const LONG buttons = bay.sort.right > 0 ? bay.sort.left : bay.plan.right > 0 ? bay.plan.left : bay.header.right;
@@ -579,7 +594,7 @@ void Painter::PaintJerseyTitle(HDC dc, const View& view, const BayArea& bay)
 	const LONG left = std::max<LONG>(title.left, std::min(middle - width / 2, buttons - 4 - width));
 	if (*field != '\0')
 	{
-		// Yellow does not show on a light title, so there it has a dark ground.
+		// So that it is told from the title, and yellow does not show well on grey.
 		const LONG end = title.left + WidthOf(dc, view.size, Font::Plain, field);
 		if (end + 8 < left)
 		{
@@ -588,6 +603,9 @@ void Painter::PaintJerseyTitle(HDC dc, const View& view, const BayArea& bay)
 		}
 	}
 	Text(dc, view.size, Font::Plain, name, { left, title.top, std::min<LONG>(left + width + 1, buttons - 2), title.bottom }, DT_LEFT, ink);
+
+	if (const std::size_t count = view.desk->StripsIn(view.position, *bay.bay).size(); count > 0)
+		Text(dc, view.size, Font::Plain, std::to_string(count), { bay.header.right - (bay.header.bottom - bay.header.top), title.top, bay.header.right - 2, title.bottom }, DT_CENTER, kJersey.count);
 
 	if (bay.sort.right > 0)
 	{
@@ -670,15 +688,22 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	const COLORREF face = palette.face[static_cast<int>(kind)];
 	RECT area = box.area;
 
-	if (view.Jersey() && (box.id == BoxId::Next || box.id == BoxId::Release || (box.id == BoxId::Time && content.tone == Tone::Label)))
+	if (view.Jersey() && IsButton(box.id) && (box.id != BoxId::Time || content.tone == Tone::Label))
 	{
 		if (content.text.empty())
 			return;
 		InflateRect(&area, -1, -1);
 		const bool offered = box.id == BoxId::Next && flight.control == Control::OfferedToMe, waiting = content.tone == Tone::Caution;
-		const COLORREF colour = waiting ? RGB(236, 178, 84) : offered ? RGB(250, 214, 60) : palette.button;
-		PaintButton(dc, view, area, content.text, colour, palette.buttonText, waiting);
-		if (view.hover == flight.callsign && view.hoverBox == box.id && !waiting)
+		COLORREF colour = waiting ? RGB(236, 178, 84) : offered ? RGB(250, 214, 60) : palette.button, ink = palette.buttonText;
+		if (box.id == BoxId::Release && content.pressed)
+			colour = waiting ? RGB(255, 232, 40) : RGB(40, 196, 60);
+		else if (content.pressed)
+		{
+			colour = RGB(52, 54, 56);
+			ink = RGB(255, 168, 60);
+		}
+		PaintButton(dc, view, area, content.text, colour, ink, waiting || content.pressed);
+		if (view.hover == flight.callsign && view.hoverBox == box.id && (!waiting || box.id == BoxId::Release))
 			Outline(dc, area, palette.tab, 1);
 		return;
 	}
@@ -697,11 +722,14 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 		return;
 	}
 
-	const bool hovered = view.hover == flight.callsign && view.hoverBox == box.id && IsEditable(box.id);
+	const bool hovered = view.hover == flight.callsign && view.hoverBox == box.id && (IsEditable(box.id) || (view.Jersey() && box.id == BoxId::Sid));
 	if (view.Paper() || view.Jersey())
 	{
-		if (view.Jersey() && box.id == BoxId::Atis && !content.text.empty())
-			ESFlightStripBay::Fill(dc, area, kAtis);
+		if (view.Jersey() && content.tone == Tone::Caution)
+		{
+			ESFlightStripBay::Fill(dc, area, kOrange);
+			content.tone = Tone::Plain;
+		}
 		if (hovered)
 			ESFlightStripBay::Fill(dc, area, Mix(face, RGB(120, 170, 230), 30));
 		else if (content.tone == Tone::Label)
@@ -863,6 +891,14 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		}
 		RECT text = inner;
 		InflateRect(&text, -6, 0);
+		const LONG wide = inner.right - inner.left, first = inner.left + wide * 42 / 100;
+		if (view.Jersey() && metrics.twoLines && WidthOf(dc, view.size, Font::Callsign, strip->text) < first - text.left)
+		{
+			// Two empty boxes to write in, as on those for the rescue services.
+			for (const LONG x : { first, inner.left + wide * 58 / 100 })
+				ESFlightStripBay::Fill(dc, { x, inner.top, x + 1, inner.bottom }, Mix(face, RGB(0, 0, 0), 40));
+			text.right = first;
+		}
 		Text(dc, view.size, view.Paper() ? Font::Sign : Font::Callsign, strip->text, text, view.Paper() ? DT_CENTER : DT_LEFT, light ? RGB(255, 255, 255) : RGB(16, 16, 16));
 	}
 	else
@@ -947,7 +983,7 @@ void Painter::PaintStrip(HDC dc, const View& view, const BayArea& bay, const Str
 		SelectObject(dc, pen);
 	}
 	if (!strip->info && view.selected == strip->id)
-		Outline(dc, area.area, kSelected, view.Jersey() ? 2 : metrics.holder);
+		Outline(dc, area.area, view.Jersey() ? kChosen : kSelected, view.Jersey() ? view.size == Size::Large ? 4 : 3 : metrics.holder);
 }
 
 void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
@@ -960,6 +996,8 @@ void Painter::PaintBay(HDC dc, const View& view, const BayArea& bay)
 		for (int x = bay.rail.left; x < bay.rail.right; ++x)
 			ESFlightStripBay::Fill(dc, { x, bay.rail.top, x + 1, bay.rail.bottom }, Mix(RGB(118, 114, 112), RGB(38, 37, 38), 100 * (x - bay.rail.left) / (bay.rail.right - bay.rail.left)));
 		PaintJerseyTitle(dc, view, bay);
+		if (view.bay == bay.bay->id && bay.body.bottom > bay.body.top)
+			Outline(dc, bay.body, kJersey.tab, 2);
 	}
 	else
 	{
