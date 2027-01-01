@@ -959,11 +959,11 @@ void TestTapOnButton()
 
 	// The mouse is as it was.
 	Stage s(Position::Ground);
-	const BayArea* bay = nullptr;
+	std::string id;
 	for (const BayArea& each : s.window->Layout().scene.bays)
-		if (bay == nullptr && !each.strips.empty())
-			bay = &each;
-	const POINT at = s.Box(bay->strips.front().id, BoxId::Next);
+		if (id.empty() && !each.strips.empty())
+			id = each.strips.front().id;
+	const POINT at = s.Box(id, BoxId::Next);
 	s.Mouse(WM_LBUTTONDOWN, at);
 	s.Mouse(WM_MOUSEMOVE, { at.x + 6, at.y });
 	CHECK(!s.window->Layout().dragged.empty());
