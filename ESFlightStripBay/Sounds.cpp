@@ -86,25 +86,33 @@ void AddKnock(Wave& wave, const Knock& knock, std::uint32_t& random)
 }
 
 // Flight strip printers burn the text into thermal paper, so there are no needles to hear. A stepper motor
-// pulls the strip past the print head, a cutter snips it off and it falls into the hopper.
-struct Printer
+// pulls the strip past the print head line by line, a cutter snips it off and it falls into the hopper.
+// Only the end of the printing is here, as a whole strip takes too long when it is busy.
+const double kPrinting = 0.38;		// seconds
+const double kSteps = 480.0;		// of the motor in a second
+const double kLine = 0.075;			// seconds for each line of text
+const double kCut = kPrinting + 0.05;
+const double kStroke = 0.055;		// of the cutter, one way
+const double kFall = kCut + 0.32;
+const double kPrinted = kFall + 0.19;
+
+// Each step of the motor is a short knock. A smooth hum sounded like a fan.
+struct Ring
 {
-	double seconds, steps;			// of the motor, which makes so many steps a second
-	double whirr, hiss;				// how loud the motor and the paper are
-	double pause, cut, stroke;		// before the cutter, how loud it is, and the time for one way
+	double frequency, fade, level;	// Hz, seconds and 1 for the loudest
 };
-const Printer kPrinter = { 1.05, 600.0, 0.13, 0.07, 0.05, 0.8, 0.055 };
+const Ring kStep[] = { { 832, 0.0008, 0.7 }, { 2000, 0.0007, 1.0 }, { 3680, 0.0005, 0.9 } };
 
-const Band kMetal[] = { { 1100, 1.2, 0.8 }, { 2600, 1.5, 1.0 }, { 5200, 1.4, 0.8 } };
-const Band kCase[] = { { 190, 0.9, 1.4 }, { 480, 1.0, 1.0 }, { 1400, 1.2, 0.4 } };
-const Band kPaper[] = { { 1800, 0.7, 0.6 }, { 4500, 0.7, 1.0 } };
+const Band kBlade[] = { { 1330, 0.9, 0.9 }, { 2850, 1.0, 0.6 } };
+const Band kCutterCase[] = { { 179, 0.8, 1.5 }, { 414, 0.9, 1.0 }, { 1034, 1.0, 0.4 } };
+const Band kHopper[] = { { 130, 0.8, 1.5 }, { 300, 0.9, 1.0 }, { 750, 1.0, 0.4 } };
+const Band kPaper[] = { { 1330, 0.7, 0.8 }, { 3230, 0.7, 0.7 } };
 
-Wave NoiseFor(std::size_t length, std::uint32_t& random)
+// From 0 to 1 without a corner at either end, which would click.
+double Smooth(double value)
 {
-	Wave noise(length);
-	for (double& value : noise)
-		value = Noise(random);
-	return noise;
+	value = std::max(0.0, std::min(1.0, value));
+	return value * value * (3.0 - 2.0 * value);
 }
 
 // Makes it as loud on average as any other.
@@ -118,48 +126,57 @@ void Level(Wave& wave)
 		value *= scale;
 }
 
-// From nothing to 1 and back at the end.
-double Fade(double at, double length, double in, double out)
+Wave NoiseFor(std::size_t length, std::uint32_t& random)
 {
-	return std::max(0.0, std::min(1.0, std::min(at / in, (length - at) / out)));
+	Wave noise(length);
+	for (double& value : noise)
+		value = Noise(random);
+	return noise;
 }
 
-void AddMotor(Wave& wave, const Printer& printer, std::uint32_t& random)
+// Noise in one band that goes on.
+Wave Rush(std::size_t length, double frequency, double width, std::uint32_t& random)
 {
-	const std::size_t length = static_cast<std::size_t>(printer.seconds * kRate);
-	Wave steps(length), turned(length), motor(length), paper(length), gears(length);
+	Wave rush(length);
+	AddBand(rush, NoiseFor(length, random), frequency, width, 1.0);
+	Level(rush);
+	return rush;
+}
+
+void AddMotor(Wave& wave, std::uint32_t& random)
+{
+	const std::size_t length = static_cast<std::size_t>(kPrinting * kRate);
+	Wave motor(length);
 	double phase = 0.0;
-	for (std::size_t i = 0; i < length; ++i)
+	for (std::size_t i = 1; i < length; ++i)
 	{
 		const double at = static_cast<double>(i) / kRate;
-		const double speed = std::max(0.25, Fade(at, printer.seconds, 0.05, 0.05)) * (1.0 + 0.004 * std::sin(2.0 * kPi * 23.0 * at));
+		const double turn = kSteps * (0.45 + 0.55 * Smooth(std::min(at, kPrinting - at) / 0.07)) / kRate;
 		const double before = std::floor(phase);
-		phase += printer.steps * speed / kRate;
-		turned[i] = phase;
-		if (std::floor(phase) > before)
-			steps[i] = (1.0 + 0.4 * Noise(random)) * (static_cast<int>(phase) % 2 == 0 ? 0.8 : 1.0);
-	}
-	AddBand(motor, steps, 420, 1.0, 1.0);
-	AddBand(motor, steps, 1300, 1.0, 0.9);
-	AddBand(motor, steps, 2900, 1.2, 0.5);
-	AddBand(paper, NoiseFor(length, random), 3300, 0.6, 1.0);
-	AddBand(gears, NoiseFor(length, random), 700, 0.8, 1.0);
-	Level(motor);
-	Level(paper);
-	Level(gears);
+		phase += turn;
+		const double step = std::floor(phase);
+		if (step <= before)
+			continue;
 
-	// Dark rows of text are heavier going than the space between them.
-	const double row = 0.03 * kRate;
-	Wave rows(static_cast<std::size_t>(length / row) + 2);
-	for (double& value : rows)
-		value = 0.775 + 0.225 * Noise(random);
+		// The step falls between two samples. Moving it to one of them would rasp.
+		const double late = (phase - step) / turn / kRate;
+		const double level = (static_cast<int>(step) % 2 == 0 ? 1.0 : 0.82) * (1.0 + 0.05 * Noise(random));
+		for (std::size_t j = i; j < std::min(length, i + 800); ++j)
+		{
+			const double since = static_cast<double>(j - i) / kRate + late;
+			double value = 0.0;
+			for (const Ring& ring : kStep)
+				value += ring.level * std::exp(-since / ring.fade) * std::sin(2.0 * kPi * ring.frequency * since);
+			motor[j] += level * Smooth(since / 0.00015) * value;
+		}
+	}
+	Level(motor);
+	const Wave paper = Rush(length, 3200, 0.6, random);
 	for (std::size_t i = 0; i < length; ++i)
 	{
-		const std::size_t now = static_cast<std::size_t>(i / row);
-		const double text = rows[now] + (rows[now + 1] - rows[now]) * (i / row - now);
-		const double teeth = 0.7 + (std::sin(2.0 * kPi * turned[i] / 24.0) < 0.0 ? -0.3 : 0.3);
-		wave[i] += Fade(static_cast<double>(i) / kRate, printer.seconds, 0.012, 0.02)
-			* (printer.whirr * motor[i] * std::sqrt(text) + printer.hiss * (paper[i] * text + 0.35 * gears[i] * teeth));
+		const double at = static_cast<double>(i) / kRate, line = std::fmod(at, kLine) / kLine;
+		const double text = 0.15 + 0.85 * Smooth(std::min(line, 1.0 - line) / 0.15);
+		wave[i] += Smooth(std::min(at / 0.015, (kPrinting - at) / 0.03)) * (0.10 * motor[i] * text + 0.035 * paper[i] * (0.6 + 0.4 * text));
 	}
 }
 
@@ -171,7 +188,7 @@ void AddHit(Wave& wave, double at, double fade, const Band (&bands)[kBands], dou
 	for (std::size_t i = 0; i < length; ++i)
 	{
 		const double since = static_cast<double>(i) / kRate;
-		burst[i] *= std::min(1.0, since / 0.0002) * std::exp(-since / fade);
+		burst[i] *= Smooth(since / 0.0008) * std::exp(-since / fade);
 	}
 	for (const Band& band : bands)
 		AddBand(hit, burst, band.frequency, band.width, band.level);
@@ -182,31 +199,35 @@ void AddHit(Wave& wave, double at, double fade, const Band (&bands)[kBands], dou
 		wave[start + i] += level * hit[i] / most;
 }
 
-Wave MakePrinter(const Printer& printer, std::uint32_t random)
+Wave MakePrinter(std::uint32_t random)
 {
-	const double cutter = printer.seconds + printer.pause, fall = cutter + 2.0 * printer.stroke + 0.18;
-	Wave wave(static_cast<std::size_t>((fall + 0.14) * kRate));
-	AddMotor(wave, printer, random);
+	Wave wave(static_cast<std::size_t>(kPrinted * kRate));
+	AddMotor(wave, random);
 
 	// The blade goes through the paper, hits its stop and comes back.
-	const std::size_t start = static_cast<std::size_t>(cutter * kRate), length = static_cast<std::size_t>(2.0 * printer.stroke * kRate);
-	Wave drive(length), shear(length);
-	AddBand(drive, NoiseFor(length, random), 850, 1.2, 1.0);
-	AddBand(shear, NoiseFor(length, random), 3800, 0.8, 1.0);
-	Level(drive);
-	Level(shear);
+	const std::size_t start = static_cast<std::size_t>(kCut * kRate), length = static_cast<std::size_t>(2.0 * kStroke * kRate);
+	const Wave drive = Rush(length, 627, 1.0, random), shear = Rush(length, 2850, 0.7, random);
 	for (std::size_t i = 0; i < length; ++i)
 	{
-		const double at = static_cast<double>(i) / kRate, through = (at / printer.stroke - 0.45) / 0.55;
-		wave[start + i] += printer.cut * (0.10 * drive[i] * (0.6 + 0.4 * std::sin(2.0 * kPi * 130.0 * at)) * Fade(at, 2.0 * printer.stroke, 0.01, 0.01)
-			+ (through > 0.0 && through < 1.0 ? 0.22 * shear[i] * through * through : 0.0));
+		const double at = static_cast<double>(i) / kRate;
+		wave[start + i] += 0.056 * drive[i] * Smooth(std::min(at, 2.0 * kStroke - at) / 0.02)
+			+ 0.08 * shear[i] * Smooth((at / kStroke - 0.45) / 0.5) * Smooth((1.05 - at / kStroke) / 0.1);
 	}
-	AddHit(wave, cutter + printer.stroke, 0.006, kMetal, printer.cut, random);
-	AddHit(wave, cutter + printer.stroke + 0.002, 0.016, kCase, 0.8 * printer.cut, random);
-	AddHit(wave, cutter + 2.0 * printer.stroke, 0.008, kCase, 0.45 * printer.cut, random);
-	AddHit(wave, fall, 0.010, kPaper, 0.22, random);
-	AddHit(wave, fall + 0.035, 0.014, kPaper, 0.13, random);
-	AddHit(wave, fall + 0.037, 0.010, kCase, 0.11, random);
+	AddHit(wave, kCut + kStroke, 0.008, kBlade, 0.48, random);
+	AddHit(wave, kCut + kStroke + 0.002, 0.022, kCutterCase, 0.72, random);
+	AddHit(wave, kCut + 2.0 * kStroke, 0.014, kCutterCase, 0.32, random);
+	AddHit(wave, kFall, 0.014, kPaper, 0.20, random);
+	AddHit(wave, kFall + 0.040, 0.018, kPaper, 0.12, random);
+	AddHit(wave, kFall + 0.042, 0.014, kHopper, 0.12, random);
+
+	// Takes the edge off.
+	const double follow = 1.0 - std::exp(-2.0 * kPi * 9000.0 / kRate);
+	for (int pass = 0; pass < 3; ++pass)
+	{
+		double behind = 0.0;
+		for (double& value : wave)
+			value = behind += follow * (value - behind);
+	}
 	return wave;
 }
 
@@ -229,7 +250,7 @@ std::vector<unsigned char> MakeSound(Sound sound, int variant)
 	const bool lift = sound == Sound::Lift;
 	Wave wave;
 	if (sound == Sound::Print)
-		wave = MakePrinter(kPrinter, 1000u + variant);
+		wave = MakePrinter(1000u + variant);
 	else
 	{
 		wave.resize(static_cast<std::size_t>(kRate * (lift ? 0.05 : 0.08)));
