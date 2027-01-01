@@ -118,6 +118,20 @@ std::string QnhOf(const std::string& pressure)
 	return valid ? digits : std::string();
 }
 
+std::vector<std::string> RouteBehind(const std::string& sid, const std::string& route)
+{
+	std::vector<std::string> points;
+	std::istringstream words(route);
+	for (std::string word; words >> word;)
+	{
+		if (word != sid)
+			points.push_back(word);
+		else if (std::all_of(points.begin(), points.end(), [](const std::string& point) { return point == "DCT"; }))
+			points.clear();		// the way to it has been written with it
+	}
+	return points;
+}
+
 std::string AirportOf(const std::string& login)
 {
 	const std::size_t end = login.find('_');

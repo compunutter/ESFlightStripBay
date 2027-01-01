@@ -32,6 +32,10 @@ std::string PressureIn(const std::string& metar);
 // As it is said and written on a strip: 1013 of Q1013, and 998 of Q0998. Empty if it is not a pressure.
 std::string QnhOf(const std::string& pressure);
 
+// What is left to write of a route behind its SID. EuroScope gives the first point for the SID at
+// airports such as Newquay: then it is DCT ELRIP of "DCT DAWLY DCT ELRIP" behind DAWLY.
+std::vector<std::string> RouteBehind(const std::string& sid, const std::string& route);
+
 // "EGCC" from EGCC_S_TWR. Nothing for a login that is not that of an airport.
 std::string AirportOf(const std::string& login);
 

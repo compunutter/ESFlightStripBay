@@ -2093,6 +2093,13 @@ void TestCodes()
 	CHECK(AirportOf("MAN_E_CTR").empty() && AirportOf("ESSEX_APP").empty() && AirportOf("").empty() && AirportOf("EGCC").empty());
 	CHECK(AirportsIn(" egcc,EGGP egcc  eg ") == (std::vector<std::string>{ "EGCC", "EGGP", "EG" }));
 	CHECK(AirportsIn("").empty() && AirportsIn("E, MANCHESTER").empty());
+
+	typedef std::vector<std::string> Points;
+	CHECK(RouteBehind("DAWLY", "DCT DAWLY DCT ELRIP DCT OTMET OTMET1G") == (Points{ "DCT", "ELRIP", "DCT", "OTMET", "OTMET1G" }));
+	CHECK(RouteBehind("EXMOR", "EXMOR DCT CDF") == (Points{ "DCT", "CDF" }) && RouteBehind("DAWLY", "DCT DAWLY").empty());
+	CHECK(RouteBehind("MONTY1R", "MONTY1R MONTY UN862 MEDOG") == (Points{ "MONTY", "UN862", "MEDOG" }));
+	CHECK(RouteBehind("MONTY1R", "DCT MONTY DCT MEDOG") == (Points{ "DCT", "MONTY", "DCT", "MEDOG" }));
+	CHECK(RouteBehind("", "DCT DAWLY") == (Points{ "DCT", "DAWLY" }) && RouteBehind("DAWLY", "").empty());
 }
 
 void TestCommands()
