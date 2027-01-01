@@ -271,6 +271,8 @@ void CESFlightStripBayPlugin::FollowLogin()
 	const bool changed = !m_LoginKnown || login != m_Login;
 	m_Login = login;
 	m_LoginKnown = true;
+	if (changed)
+		m_LeftOut.clear();
 
 	Position position;
 	const bool known = PositionFor(login, position);
@@ -735,7 +737,9 @@ void CESFlightStripBayPlugin::OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFl
 		Position own;
 		if (!PositionFor(myself, own) || !m_Desk.Accepts(own, flight))
 		{
-			Tell(std::string(sSenderController) + " passed the strip of " + callsign + ", which is between other airports. It was not added. +STRIP and its callsign adds it");
+			// Some pass on all of their traffic, so this is said once for each of them.
+			if (m_LeftOut.insert(sSenderController).second)
+				Tell(std::string(sSenderController) + " passed the strip of " + callsign + ", which is between other airports. Such strips from there are not added. +STRIP and the callsign adds one", false);
 			return;
 		}
 		board = own;
@@ -1000,9 +1004,9 @@ void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
 	StripsChanged();
 }
 
-void CESFlightStripBayPlugin::Tell(const std::string& message)
+void CESFlightStripBayPlugin::Tell(const std::string& message, bool unread)
 {
-	DisplayUserMessage(kName, kName, message.c_str(), true, true, false, false, false);
+	DisplayUserMessage(kName, kName, message.c_str(), true, unread, false, false, false);
 }
 
 // ---- new versions ------------------------------------------------------------------------

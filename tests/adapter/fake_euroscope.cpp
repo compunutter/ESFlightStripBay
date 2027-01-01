@@ -76,6 +76,7 @@ struct World
 		{ "EGNT Newcastle", { "07", "25" }, { false, false }, { false, false } } };
 	std::map<std::string, std::string> settings;
 	std::vector<std::string> messages, log, functions, items;
+	bool unread = false;
 	std::vector<Sent> sent;
 	POINT point = {};					// where a function of another plugin was asked for
 	std::vector<std::string> popup;		// "DS Deconfliction 5", with a * when it is the current one
@@ -299,7 +300,11 @@ void CPlugIn::SaveDataToSettings(const char* sVariableName, const char* sVariabl
 	g_World.settings[sVariableName] = sValue;
 	++g_World.saved;
 }
-void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); }
+void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool ShowUnread, bool, bool, bool)
+{
+	g_World.messages.push_back(sMessage);
+	g_World.unread = ShowUnread;
+}
 void CPlugIn::RegisterTagItemFunction(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.functions.push_back(sDisplayName); }
 void CPlugIn::RegisterTagItemType(const char* sDisplayName, int Code) { CHECK(Code > 0); g_World.items.push_back(sDisplayName); }
 void CPlugIn::OpenPopupList(RECT, const char* sTitle, int ColumnNumber) { CHECK(sTitle != nullptr && (ColumnNumber == 1 || ColumnNumber == 2)); g_World.popup.clear(); }
@@ -894,14 +899,32 @@ void TestCommands()
 	CHECK(Strip(window, "AFR12") == nullptr && Told("MAN_E_CTR passed the strip of AFR12, which is between other airports"));
 	Get("AFR12").rules = 'V';
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "MAN_E_CTR", "EGCC_TWR");
-	CHECK(Strip(window, "AFR12") != nullptr && Told("MAN_E_CTR passed the strip of AFR12"));
+	CHECK(Strip(window, "AFR12") != nullptr && Told("MAN_E_CTR passed the strip of AFR12") && g_World.unread);
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGCC_TWR", "MAN_E_CTR");
 	CHECK(Strip(window, "EZY1LP") == nullptr);
 
 	// One for a departure that is taxiing at another airport.
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGGP_GND", "EGCC_TWR");
 	Tick();
-	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is between other airports"));
+	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is between other airports") && !g_World.unread);
+
+	// It is said once for each controller, and again after another login.
+	const auto pass = [&](const char* target)
+	{
+		const std::size_t before = g_World.messages.size();
+		g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGGP_GND", target);
+		Tick();
+		CHECK(Strip(window, "EZY1LP") == nullptr);
+		return g_World.messages.size() - before;
+	};
+	CHECK(pass("EGCC_TWR") == 0 && pass("EGCC_TWR") == 0);
+	const std::string myself = g_World.myself, controller = g_World.controllers[0].callsign;
+	g_World.controllers[0].callsign = g_World.myself = "EGCC_GND";
+	Tick();
+	CHECK(pass("EGCC_GND") == 1 && pass("EGCC_GND") == 0);
+	g_World.myself = myself;
+	g_World.controllers[0].callsign = controller;
+	Tick();
 }
 
 // The UK Controller Plugin opens its own windows for the releases, on the radar and not below the strips.
