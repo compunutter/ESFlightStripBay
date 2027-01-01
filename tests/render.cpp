@@ -120,6 +120,8 @@ int main(int argc, char** argv)
 	Picture(painter, jersey, folder + "\\jersey-dragging.png", 1280, 1000, Position::Tower, Size::Medium, Look::Jersey, "EZY38DB", false, "EZY38DB", { 560, 900 });
 	Picture(painter, desk, folder + "\\jersey-ground.png", 1280, 800, Position::Ground, Size::Medium, Look::Jersey);
 	Picture(painter, sector, folder + "\\jersey-area.png", 1280, 800, Position::Area, Size::Medium, Look::Jersey);
+	Picture(painter, desk, folder + "\\jersey-tower-ground.png", 1280, 800, Position::TowerGround, Size::Medium, Look::Jersey);
+	Picture(painter, desk, folder + "\\jersey-tower-ground-approach.png", 1600, 1000, Position::TowerGroundApproach, Size::Medium, Look::Jersey);
 	Picture(painter, desk, folder + "\\jersey-all.png", 1600, 1000, Position::All, Size::Medium, Look::Jersey);
 	return 0;
 }

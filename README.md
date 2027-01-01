@@ -243,7 +243,7 @@ The heading dialog with **xx0 / xx5 TOGGLE**, and without:
 
 ![Jersey Zone](docs/jersey-zone.png)
 
-Departures are blue, arrivals yellow and overflights green. **GND**, **AREA** and the combined boards keep their own bays, in these colours. It works at any airport, but the bays are made for Jersey.
+Departures are blue, arrivals yellow and overflights green. **GND**, **AREA** and the combined boards keep their own bays, in these colours. **TWR+GND** has no runway strips, as on the board of the tower controller, and the other combined boards keep them. It works at any airport, but the bays are made for Jersey.
 
 | On the strip, from left to right | Meaning |
 |---|---|
