@@ -410,7 +410,7 @@ bool CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseSt
 	}
 	if (m_Screen == nullptr)
 	{
-		Tell("Open a radar screen first. The UK Controller Plugin shows the releases there");
+		TellNoScreen("The UK Controller Plugin shows the releases");
 		return false;
 	}
 	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
@@ -466,7 +466,7 @@ void CESFlightStripBayPlugin::OpenPlan(const std::string& callsign)
 	}
 	if (m_Screen == nullptr)
 	{
-		Tell("Open a radar screen first. EuroScope shows the flight plan from there");
+		TellNoScreen("EuroScope shows the flight plan");
 		return;
 	}
 	SetASELAircraft(plan);
@@ -1044,6 +1044,14 @@ void CESFlightStripBayPlugin::RunOnStrip(const Command& command)
 void CESFlightStripBayPlugin::Tell(const std::string& message, bool unread)
 {
 	DisplayUserMessage(kName, kName, message.c_str(), true, unread, false, false, false);
+}
+
+// EuroScope gives no screen to a plugin that may not draw on its type, although one is open.
+void CESFlightStripBayPlugin::TellNoScreen(const std::string& what)
+{
+	Tell(what + " on a radar screen, and this plugin can not reach one");
+	Tell("In Other SET, Plug-ins, select ESFlightStripBay and move Standard ES radar screen to \"Allowed to draw on types\"");
+	Tell("Then close the radar screen and open it again");
 }
 
 // ---- new versions ------------------------------------------------------------------------

@@ -442,6 +442,14 @@ bool Say(const char* command)
 bool Last(const std::string& text) { return !g_World.log.empty() && g_World.log.back() == text; }
 bool Told(const std::string& text) { return !g_World.messages.empty() && g_World.messages.back().find(text) != std::string::npos; }
 
+// What is wrong, and then what to do about it.
+bool ToldNoScreen()
+{
+	const std::vector<std::string>& told = g_World.messages;
+	return told.size() >= 3 && told[told.size() - 3].find("can not reach one") != std::string::npos
+		&& told[told.size() - 2].find("Allowed to draw on types") != std::string::npos && Told("open it again");
+}
+
 BOOL CALLBACK VisitWindow(HWND window, LPARAM parameter)
 {
 	char name[64] = "";
@@ -974,7 +982,7 @@ void TestReleases()
 	const HMODULE library = LoadLibraryA(file.c_str());
 	CHECK(library != NULL);
 	ask("0");
-	CHECK(Told("Open a radar screen first"));
+	CHECK(ToldNoScreen());
 	EuroScopePlugIn::CRadarScreen* const screen = g_Plugin->OnRadarScreenCreated("Standard ES radar screen", true, true, true, true);
 	screen->OnRefresh(NULL, EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS);
 	g_World.asel = "VIR75B";
@@ -1024,7 +1032,7 @@ void TestReleases()
 	Tick();
 	screen->OnAsrContentToBeClosed();
 	ask("0");
-	CHECK(Told("Open a radar screen first"));
+	CHECK(ToldNoScreen());
 	FreeLibrary(library);
 	DeleteFileA(file.c_str());
 }

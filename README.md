@@ -164,7 +164,7 @@ These go through the [UK Controller Plugin](https://github.com/VATSIM-UK/uk-cont
 
 ![The box on Tower with its choices, and on Approach](docs/release.png)
 
-Click it and choose **Request**, **Status** or **Cancel request**. The windows and lists of the UK Controller Plugin open on the radar, beside the strips if there is room, so a radar screen has to be open. **Release** in the menu of the strip does the same where a strip is too narrow for the box, or **SMALL**. The heading is still in that menu.
+Click it and choose **Request**, **Status** or **Cancel request**. The windows and lists of the UK Controller Plugin open on the radar, beside the strips if there is room, so a radar screen has to be open that the plugin may draw on (see [Install](#install)). **Release** in the menu of the strip does the same where a strip is too narrow for the box, or **SMALL**. The heading is still in that menu.
 
 The UK Controller Plugin does not tell other plugins about releases, so the box can not show whether one has been requested or given. Its **Departure Release Status Indicator** in your departure list does. Paper strips have no such box.
 
@@ -374,7 +374,11 @@ For tags and lists there are four functions, **Strip - next step**, **Strip - me
 
 EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESFlightStripBay.dll`.
 
-Other SET → Plug-ins → Load, and select `ESFlightStripBay.dll`. The window is not part of a radar screen, so there are no display types to allow.
+1. Other SET → Plug-ins → Load, and select `ESFlightStripBay.dll`.
+2. Select ESFlightStripBay in the list, and move **Standard ES radar screen** from *Forbidden to draw on types* to *Allowed to draw on types*. Do the same for other types of radar screen that you use.
+3. Close a radar screen that was already open, and open it again.
+
+The plugin draws nothing on the radar screen. It needs one to open the windows of departure releases and flight plans, and to keep docked strips clear of the tool bar and the chat. The strips themselves also work without steps 2 and 3.
 
 ### New versions
 
