@@ -37,6 +37,7 @@ struct Recorder : Controls
 	void SetCruise(const std::string& c, int feet) override { calls.push_back(c + " cruise " + std::to_string(feet)); }
 	void SetHeading(const std::string& c, int degrees) override { calls.push_back(c + " heading " + std::to_string(degrees)); }
 	void SetSpeed(const std::string& c, int knots) override { calls.push_back(c + " speed " + std::to_string(knots)); }
+	void SetMach(const std::string& c, int hundredths) override { calls.push_back(c + " mach " + std::to_string(hundredths)); }
 	void SetSquawk(const std::string& c, const std::string& code) override { calls.push_back(c + " squawk " + code); }
 	void SetDirect(const std::string& c, const std::string& fix) override { calls.push_back(c + " direct " + fix); }
 	void SetNote(const std::string& c, const std::string& note) override { calls.push_back(c + " note " + note); }
@@ -51,6 +52,7 @@ struct Host : BayHost
 {
 	Recorder euroscope;
 	Desk desk{ euroscope };
+	std::string played;
 	std::string selected, passed, airports, release;
 	std::vector<OnlineController> online = { { "MAN_E_CTR", "MTR", "134.430" }, { "MAN_W_CTR", "MWL", "128.050" }, { "EGCC_ATIS", "ATI", "128.180" } };
 	int saved = 0, created = 0, removed = 0;
@@ -72,6 +74,7 @@ struct Host : BayHost
 	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
 	void ChooseTogglesHeadings(bool toggles) override { desk.SetTogglesHeadings(toggles); }
 	void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); }
+	void Play(Sound sound) override { played += sound == Sound::Lift ? 'L' : 'D'; }
 	void StripsChanged() override {}
 	void SettingsChanged() override { ++saved; }
 	void NewWindow(BayWindow&) override { ++created; }
@@ -449,8 +452,11 @@ void TestCruise()
 	CHECK(s.host.euroscope.calls.size() == calls && flight->cruise == 28500);
 	s.Menu(s.Box(with, BoxId::Callsign));
 	Picture(s.window->Popup().Window(), "picker-menu.png");
-	CHECK(s.Pick("cruise") && s.Pick("0") && s.host.euroscope.Last(with + " cruise 0"));
-	CHECK(flight->cruise == 28500);		// until EuroScope says what was filed
+	const int filed = flight->filedCruise;
+	CHECK(filed > 0 && filed != 28500 && s.Pick("cruise") && s.Pick("0"));
+	CHECK(s.host.euroscope.Last(with + " cruise " + std::to_string(filed)) && flight->cruise == filed);
+	s.Click(s.Box(with, BoxId::Cruise));
+	CHECK(s.Pick("600") && s.host.euroscope.Last(with + " cruise 60000"));
 }
 
 // Area goes down to the levels and speeds of an approach.
@@ -467,12 +473,90 @@ void TestAreaValues()
 	RECT area;
 	s.Click(s.Box(id, BoxId::Cleared));
 	Picture(s.window->Popup().Window(), "picker-area-level.png");
-	for (const int feet : { 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 41000, 45000 })
+	for (const int feet : { 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 41000, 45000, 47000, 49000, 51000, 60000 })
 		CHECK(s.window->Popup().Find(LevelText(feet, s.host.desk.Transition()), area));
 	CHECK(s.Pick(LevelText(2500, s.host.desk.Transition())) && s.host.euroscope.Last(id + " level 2500"));
 	s.Click(s.Box(id, BoxId::Speed));
 	Picture(s.window->Popup().Window(), "picker-area-speed.png");
 	CHECK(s.window->Popup().Find("350", area) && s.Pick("160") && s.host.euroscope.Last(id + " speed 160"));
+
+	// Knots or a Mach number, and the one takes the place of the other.
+	const Flight* const flight = s.host.desk.Find(id);
+	const auto& calls = s.host.euroscope.calls;
+	s.Click(s.Box(id, BoxId::Speed));
+	CHECK(s.Pick("toggle:mach") && !s.window->Popup().Find("160", area));
+	Picture(s.window->Popup().Window(), "picker-area-mach.png");
+	CHECK(s.Pick("M78") && s.host.euroscope.Last(id + " mach 78") && calls[calls.size() - 2] == id + " speed 0");
+	CHECK(flight->mach == 78 && flight->speed == 0);
+	Picture(s.window->Window(), "area-mach.png");
+	s.Click(s.Box(id, BoxId::Speed));
+	CHECK(s.window->Popup().Find("M80", area));		// begins with what it has
+	s.Type("82\r");
+	CHECK(s.host.euroscope.Last(id + " mach 82"));
+	s.Click(s.Box(id, BoxId::Speed));
+	s.Type("250\r");
+	CHECK(s.host.euroscope.Last(id + " mach 250"));
+	s.Click(s.Box(id, BoxId::Speed));
+	CHECK(s.Pick("toggle:knots") && s.Pick("250") && s.host.euroscope.Last(id + " speed 250") && calls[calls.size() - 2] == id + " mach 0");
+	CHECK(flight->mach == 0 && flight->speed == 250);
+	s.Click(s.Box(id, BoxId::Speed));
+	s.Type("m.8\r");
+	CHECK(s.host.euroscope.Last(id + " mach 80"));
+	s.Click(s.Box(id, BoxId::Speed));
+	CHECK(s.Pick("0") && flight->mach == 0 && flight->speed == 0 && s.host.euroscope.Last(id + " speed 0"));
+}
+
+// Strips of paper can be heard when they are moved, if the user wants that.
+void TestSounds()
+{
+	Stage s(Position::Tower);
+	RECT area;
+	const auto drag = [&]
+	{
+		const POINT from = s.Box("EZY39PB", BoxId::Callsign);
+		s.Mouse(WM_LBUTTONDOWN, from);
+		s.Mouse(WM_MOUSEMOVE, { from.x, from.y - 30 });
+		s.Mouse(WM_LBUTTONUP, { from.x, from.y - 30 });
+	};
+	s.Bar(BarId::Menu);
+	CHECK(!s.window->Popup().Find("sounds", area));
+	s.window->Popup().Close();
+	s.window->SetLook(Look::Paper);
+	drag();
+	CHECK(s.host.played.empty());
+	s.Bar(BarId::Menu);
+	CHECK(s.Pick("sounds") && s.window->Settings().sounds && s.host.played == "D");
+	s.Bar(BarId::Menu);
+	Picture(s.window->Popup().Window(), "menu-sound.png");
+	s.window->Popup().Close();
+	drag();
+	CHECK(s.host.played == "DLD");
+	s.Click(s.Box("EZY39PB", BoxId::Callsign));
+	CHECK(s.host.played == "DLD");		// it stays where it is
+	s.window->Do("EZY39PB", Action::Remove);
+	CHECK(s.host.played == "DLDD");
+	s.window->SetLook(Look::Digital);
+	s.window->Do("RYR9ZT", Action::Remove);
+	CHECK(s.host.played == "DLDD");
+
+	for (const Sound sound : { Sound::Lift, Sound::Drop })
+		for (int variant = 0; variant < kVariants; ++variant)
+		{
+			const std::vector<unsigned char> file = MakeSound(sound, variant);
+			int loudest = 0;
+			for (std::size_t i = 44; i + 1 < file.size(); i += 2)
+				loudest = std::max(loudest, std::abs(static_cast<int>(static_cast<short>(file[i] | file[i + 1] << 8))));
+			CHECK(file.size() > 4000 && file.size() < 12000 && loudest > 4000 && loudest < 12000);
+			CHECK(MakeSound(sound, (variant + 1) % kVariants) != file);
+			if (g_Folder.empty())
+				continue;
+			const std::string name = g_Folder + (sound == Sound::Lift ? "\\lift" : "\\drop") + std::to_string(variant) + ".wav";
+			if (std::FILE* const out = std::fopen(name.c_str(), "wb"))
+			{
+				std::fwrite(file.data(), 1, file.size(), out);
+				std::fclose(out);
+			}
+		}
 }
 
 void TestService()
@@ -1141,6 +1225,7 @@ int main(int argc, char** argv)
 	TestValues();
 	TestCruise();
 	TestAreaValues();
+	TestSounds();
 	TestHandoff();
 	TestService();
 	TestQnh();

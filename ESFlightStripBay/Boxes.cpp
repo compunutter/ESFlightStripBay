@@ -560,6 +560,40 @@ bool ParseLevel(const std::string& typed, int transition, int& feet)
 	return feet <= 66000;
 }
 
+std::string MachText(int hundredths)
+{
+	return hundredths <= 0 ? std::string() : "M" + Digits(hundredths, 2);
+}
+
+bool ParseMach(const std::string& typed, bool plain, int& hundredths)
+{
+	std::string text;
+	for (const char c : typed)
+		if (!std::isspace(static_cast<unsigned char>(c)))
+			text += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	if (!text.empty() && text[0] == 'M')
+	{
+		text.erase(0, 1);
+		plain = true;
+	}
+	const std::size_t point = text.find_first_of(".,");
+	if (point != std::string::npos)
+	{
+		// .8 is 80 hundredths and 1.02 is 102.
+		const std::size_t after = text.size() - point - 1;
+		if (after < 1 || after > 2 || point > 1)
+			return false;
+		text.erase(point, 1);
+		text.append(2 - after, '0');
+	}
+	else if (!plain)
+		return false;
+	if (text.size() < 2 || text.size() > 3 || !std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+		return false;
+	hundredths = std::atoi(text.c_str());
+	return hundredths >= 30 && hundredths <= 250;
+}
+
 BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId box)
 {
 	const Marks& marks = desk.MarksOf(flight.callsign);
@@ -621,7 +655,10 @@ BoxText Fill(const Desk& desk, Position position, const Flight& flight, BoxId bo
 		if (flight.heading == 0 && !flight.direct.empty())
 			return Plain(flight.direct);
 		return OrLabel(flight.heading > 0 ? Digits(flight.heading, 3) : "", "HDG");
-	case BoxId::Speed: return OrLabel(flight.speed > 0 ? Digits(flight.speed, 3) : "", "SPD");
+	case BoxId::Speed:
+		if (flight.mach > 0)
+			return Plain(MachText(flight.mach));
+		return OrLabel(flight.speed > 0 ? Digits(flight.speed, 3) : "", "SPD");
 	case BoxId::Sequence:
 	{
 		const Strip* const strip = desk.FindStrip(position, flight.callsign);

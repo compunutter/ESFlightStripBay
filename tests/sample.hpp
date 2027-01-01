@@ -15,6 +15,7 @@ struct NoControls : ESFlightStripBay::Controls
 	void SetCruise(const std::string&, int) override {}
 	void SetHeading(const std::string&, int) override {}
 	void SetSpeed(const std::string&, int) override {}
+	void SetMach(const std::string&, int) override {}
 	void SetSquawk(const std::string&, const std::string&) override {}
 	void SetDirect(const std::string&, const std::string&) override {}
 	void SetNote(const std::string&, const std::string&) override {}
@@ -53,7 +54,7 @@ inline Flight Out(const char* callsign, const char* type, char wake, const char*
 	flight.squawk = squawk;
 	flight.squawking = ground == GroundState::None ? "2000" : squawk;
 	flight.departureTime = time;
-	flight.cruise = cruise;
+	flight.cruise = flight.filedCruise = cruise;
 	flight.trueAirspeed = cruise > 0 ? 250 + cruise / 200 : 0;
 	flight.enroute = cruise > 0 ? 20 + cruise / 400 : 0;
 	flight.ground = ground;
@@ -83,7 +84,7 @@ inline Flight In(const char* callsign, const char* type, char wake, const char* 
 	flight.radar = true;
 	flight.altitude = altitude;
 	flight.cleared = cleared;
-	flight.cruise = 36000;
+	flight.cruise = flight.filedCruise = 36000;
 	flight.trueAirspeed = 440;
 	flight.enroute = 85;
 	flight.fromOrigin = 500.0;
@@ -244,7 +245,7 @@ inline Flight Through(const char* callsign, const char* type, char wake, const c
 	flight.squawk = flight.squawking = squawk;
 	flight.altitude = altitude;
 	flight.cleared = cleared;
-	flight.cruise = 37000;
+	flight.cruise = flight.filedCruise = 37000;
 	flight.trueAirspeed = 450;
 	flight.enroute = 95;
 	flight.entryFix = entry;

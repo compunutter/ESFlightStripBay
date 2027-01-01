@@ -21,6 +21,7 @@ const unsigned long long kRemember = 10ULL * 60 * 1000;
 const int kTaxiSpeed = 5;			// knots, more than most pushbacks
 const int kPendingMinutes = 30;		// how early a sector gets its strips
 const unsigned long long kFresh = 30ULL * 1000;	// how long a strip that came by itself stands out
+const unsigned long long kHandoff = 10ULL * 1000;	// how far apart a handoff and the strip that goes with it may come
 const unsigned long long kAnswer = 5ULL * 1000;		// how long EuroScope may take to know what it was told
 
 struct ActionText
@@ -476,7 +477,11 @@ BayId Desk::Automatic(Position position, const Flight& flight, const Marks& mark
 
 	case Position::Tower:
 		if (kind == Kind::Transit)
-			return HasIt(flight) && air ? BayId::Circuit : BayId::Hidden;
+		{
+			// Whoever has the radar as well works the IFR ones there, with Approach or Area.
+			const bool here = flight.rules == 'V' || !m_Radar;
+			return here && HasIt(flight) && air ? BayId::Circuit : BayId::Hidden;
+		}
 		if (kind == Kind::Local && (air || (marks.flown && flight.radar && !ground)))	// also while it touches and goes
 			return within(flight.fromOrigin, 25.0, BayId::Circuit) ? BayId::Circuit : BayId::Hidden;
 		if (outbound)
@@ -791,6 +796,7 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 		Flight& known = m_Flights[flight.callsign];
 		known = flight;
 		PlaceAll(known);
+		Unpin(known);
 	}
 
 	std::vector<std::string> gone;
@@ -813,6 +819,22 @@ void Desk::Update(const std::vector<Flight>& flights, const Clock& now)
 			if (first || now.ticks - entry.second.since > kFresh)
 				entry.second.fresh = false;
 	}
+}
+
+// EuroScope passes a strip with every handoff, also one that is taken back or was for somebody else.
+// Where the offer itself has a place for the strip, it goes when the offer does.
+void Desk::Unpin(const Flight& flight)
+{
+	const auto passed = m_Passed.find(flight.callsign);
+	if (passed == m_Passed.end())
+		return;
+	const Position position = passed->second.first;
+	const Strip* const strip = FindStrip(position, flight.callsign);
+	if (flight.control == Control::OfferedToMe && strip != nullptr && strip->automatic != BayId::Hidden)
+		m_Pinned[static_cast<int>(position)].erase(flight.callsign);
+	else if (m_Now.ticks - passed->second.second <= kHandoff)
+		return;
+	m_Passed.erase(passed);
 }
 
 void Desk::Drop(const std::string& callsign)
@@ -1389,8 +1411,11 @@ void Desk::SetCruise(const std::string& callsign, int feet)
 	const auto found = m_Flights.find(callsign);
 	if (found == m_Flights.end())
 		return;
-	if (feet > 0 || found->second.manual)
-		found->second.cruise = feet;	// the filed one comes from EuroScope
+	if (feet == 0)
+		feet = found->second.filedCruise;	// EuroScope has no way to take its own away, and ignores 0
+	if (feet == 0 && !found->second.manual)
+		return;
+	found->second.cruise = feet;
 	if (!found->second.manual)
 		m_Controls.SetCruise(callsign, feet);
 }
@@ -1410,9 +1435,29 @@ void Desk::SetSpeed(const std::string& callsign, int knots)
 	const auto found = m_Flights.find(callsign);
 	if (found == m_Flights.end())
 		return;
+	const bool mach = found->second.mach != 0;
 	found->second.speed = knots;
-	if (!found->second.manual)
-		m_Controls.SetSpeed(callsign, knots);
+	found->second.mach = 0;
+	if (found->second.manual)
+		return;
+	if (mach)
+		m_Controls.SetMach(callsign, 0);
+	m_Controls.SetSpeed(callsign, knots);
+}
+
+void Desk::SetMach(const std::string& callsign, int hundredths)
+{
+	const auto found = m_Flights.find(callsign);
+	if (found == m_Flights.end())
+		return;
+	const bool speed = found->second.speed != 0;
+	found->second.mach = hundredths;
+	found->second.speed = 0;
+	if (found->second.manual)
+		return;
+	if (speed)
+		m_Controls.SetSpeed(callsign, 0);
+	m_Controls.SetMach(callsign, hundredths);
 }
 
 void Desk::SetSquawk(const std::string& callsign, const std::string& code)
@@ -1560,6 +1605,7 @@ bool Desk::Write(Position position, const std::string& text)
 	rest.erase(0, rest.find_first_not_of(' '));
 
 	m_Pinned[static_cast<int>(position)].insert(callsign);
+	m_Passed.erase(callsign);
 	if (Find(callsign) == nullptr)
 	{
 		Flight& flight = m_Flights[callsign];
@@ -1616,12 +1662,20 @@ void Desk::SetInfo(Position position, const std::string& id, const std::string& 
 	strip->colour = colour;
 }
 
-// An IFR flight on the ground at another airport is nothing to Ground or Tower. Their only bay for
-// it is the one for circuits and VFR, where it would look like traffic of theirs.
+// An IFR flight between other airports is nothing to Ground or Tower. Their only bay for it is the
+// one for circuits and VFR, where it would look like traffic of theirs.
 bool Desk::Accepts(Position position, const Flight& flight) const
 {
-	const bool local = position == Position::Ground || position == Position::Tower || position == Position::TowerGround;
-	return !local || m_Airports.empty() || flight.rules == 'V' || InTheAir(flight) || KindOf(position, flight) != Kind::Transit;
+	const bool local = position == Position::Ground || position == Position::Tower || position == Position::TowerGround
+		|| position == Position::JerseyTower;
+	return !local || m_Airports.empty() || flight.rules == 'V' || KindOf(position, flight) != Kind::Transit;
+}
+
+void Desk::Passed(Position position, const std::string& callsign)
+{
+	if (m_Pinned[static_cast<int>(position)].count(callsign) == 0)
+		m_Passed[callsign] = { position, m_Now.ticks };		// it is not there for another reason already
+	Bring(position, callsign);
 }
 
 void Desk::Bring(Position position, const std::string& callsign)

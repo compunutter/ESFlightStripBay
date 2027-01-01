@@ -42,6 +42,7 @@ public:
 	void SetCruise(const std::string& callsign, int feet) override { calls.push_back(callsign + " cruise " + std::to_string(feet)); }
 	void SetHeading(const std::string& callsign, int degrees) override { calls.push_back(callsign + " heading " + std::to_string(degrees)); }
 	void SetSpeed(const std::string& callsign, int knots) override { calls.push_back(callsign + " speed " + std::to_string(knots)); }
+	void SetMach(const std::string& callsign, int hundredths) override { calls.push_back(callsign + " mach " + std::to_string(hundredths)); }
 	void SetSquawk(const std::string& callsign, const std::string& code) override { calls.push_back(callsign + " squawk " + code); }
 	void SetDirect(const std::string& callsign, const std::string& fix) override { calls.push_back(callsign + " direct " + fix); }
 	void SetNote(const std::string& callsign, const std::string& note) override { calls.push_back(callsign + " note " + note); }
@@ -432,6 +433,10 @@ void TestTowerGround()
 		t.Tick();
 		CHECK(t.Bay(TG, "GMPS15") == BayId::Hidden);
 		transit.control = Control::Mine;
+		t.Tick();
+		CHECK(t.Bay(TG, "GMPS15") == (login ? BayId::Hidden : BayId::Circuit) && t.Bay(T, "GMPS15") == t.Bay(TG, "GMPS15"));
+		CHECK(t.Bay(A, "GMPS15") == BayId::Transits);		// where a radar controller works the IFR ones
+		transit.rules = 'V';
 		t.Tick();
 		CHECK(t.Bay(TG, "GMPS15") == BayId::Circuit && t.desk.Next(TG, "GMPS15") == Action::Handoff);
 		CHECK(t.desk.Write(TG, "GABCD PA28 circuits") && t.Bay(TG, "GABCD") == BayId::Circuit);
@@ -1300,10 +1305,45 @@ void TestWritten()
 	away.rules = 'I';
 	away.groundSpeed = 250;
 	away.fromOrigin = 10.0;
-	CHECK(taken() == "111111");		// on its way, perhaps diverting to here
+	CHECK(taken() == "001011");		// flying past, or handed to the next controller by mistake
 	away.groundSpeed = 0;
 	away.destination = "EGCC";
 	CHECK(taken() == "111111");
+
+	// EuroScope passes the strip with a handoff, before or after it offers the aircraft. It is there as long as that is.
+	for (const bool before : { true, false })
+	{
+		Table h;
+		Flight& offered = h.Add("EZY9ED", "EGPH", "EGBB");
+		offered.groundSpeed = 400;
+		offered.altitude = 20000;
+		offered.fromOrigin = offered.toDestination = 150.0;
+		h.Tick();
+		if (before)
+			offered.control = Control::OfferedToMe;
+		h.desk.Passed(C, "EZY9ED");
+		h.Tick();
+		offered.control = Control::OfferedToMe;
+		h.Tick();
+		CHECK(h.Bay(C, "EZY9ED") == BayId::Offered && h.Bay(T, "EZY9ED") == BayId::Hidden);
+		offered.control = Control::NotConcerned;
+		h.Tick();
+		CHECK(h.Bay(C, "EZY9ED") == BayId::Hidden);
+		offered.control = Control::Mine;
+		h.Tick();
+		CHECK(h.Bay(C, "EZY9ED") == BayId::Accepted && h.Bay(T, "EZY9ED") == BayId::Hidden);
+
+		// One that was sent by hand stays, also when a handoff follows much later.
+		h.Add("BAW7ED", "EGPH", "EGBB").groundSpeed = 400;
+		h.desk.Passed(C, "BAW7ED");
+		h.Tick(20);
+		CHECK(h.Bay(C, "BAW7ED") == BayId::AreaPending);
+		h.Of("BAW7ED").control = Control::OfferedToMe;
+		h.Tick();
+		h.Of("BAW7ED").control = Control::NotConcerned;
+		h.Tick();
+		CHECK(h.Bay(C, "BAW7ED") != BayId::Hidden);
+	}
 
 	// Written by hand it is there all the same.
 	away.destination = "VHHH";
@@ -1364,6 +1404,10 @@ void TestLevels()
 	CHECK(LevelText(0, ta).empty() && LevelText(1, ta) == "ILS" && LevelText(2, ta) == "VIS");
 	CHECK(LevelText(4000, ta) == "A40" && LevelText(6000, ta) == "A60" && LevelText(7000, ta) == "070" && LevelText(35000, ta) == "350");
 	const auto parse = [&](const char* text) { int feet = -1; return ParseLevel(text, ta, feet) ? feet : -1; };
+	const auto mach = [](const char* text, bool plain) { int hundredths = -1; return ParseMach(text, plain, hundredths) ? hundredths : -1; };
+	CHECK(mach("78", true) == 78 && mach("M78", false) == 78 && mach("m.8", false) == 80 && mach("0.78", false) == 78 && mach(".78", true) == 78 && mach("1.02", false) == 102 && mach("M2.0", false) == 200);
+	CHECK(mach("250", false) == -1 && mach("78", false) == -1 && mach("780", true) == -1 && mach("0", true) == -1 && mach("", true) == -1 && mach("M", false) == -1 && mach(".", true) == -1 && mach("MIRSI", true) == -1 && mach("10.5", true) == -1);
+	CHECK(MachText(78) == "M78" && MachText(0).empty());
 	CHECK(parse("80") == 8000 && parse("FL080") == 8000 && parse("fl 80") == 8000 && parse("350") == 35000);
 	CHECK(parse("A40") == 4000 && parse("a4") == 4000 && parse("4000") == 4000 && parse("A2500") == 2500);
 	CHECK(parse("ils") == 1 && parse("VIS") == 2 && parse("0") == 0);
@@ -1994,7 +2038,7 @@ void TestSettings()
 	settings.shown = false;
 	settings.collapsed = true;
 	settings.maximized = true;
-	settings.top = true;
+	settings.top = settings.sounds = true;
 	settings.place = { 5, 6, 700, 800 };
 	settings.apart = { -1900, -20, -100, 1000 };	// a second screen on the left
 	settings.extent = 420;

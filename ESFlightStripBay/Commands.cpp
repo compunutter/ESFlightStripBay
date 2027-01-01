@@ -202,7 +202,7 @@ std::string ToText(const WindowSettings& settings)
 	std::ostringstream text;
 	text << "position=" << static_cast<int>(settings.position) << " auto=" << settings.automatic << " size=" << static_cast<int>(settings.size)
 		<< " paper=" << (settings.look == Look::Paper) << " look=" << static_cast<int>(settings.look) << " dock=" << static_cast<int>(settings.dock) << " shown=" << settings.shown << " collapsed=" << settings.collapsed
-		<< " max=" << settings.maximized << " columns=" << settings.columns << " top=" << settings.top;
+		<< " max=" << settings.maximized << " columns=" << settings.columns << " top=" << settings.top << " sounds=" << settings.sounds;
 	const auto place = [&](const char* name, const RECT& area)
 		{ text << ' ' << name << '=' << area.left << ',' << area.top << ',' << area.right - area.left << ',' << area.bottom - area.top; };
 	place("place", settings.place);
@@ -264,6 +264,8 @@ WindowSettings FromText(const std::string& text)
 			settings.maximized = number != 0;
 		else if (name == "top")
 			settings.top = number != 0;
+		else if (name == "sounds")
+			settings.sounds = number != 0;
 		else if (name == "place")
 			place(settings.place);
 		else if (name == "apart")

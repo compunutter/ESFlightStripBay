@@ -74,6 +74,7 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	if (flight.departureTime.size() < 4)
 		flight.departureTime.insert(0, flight.departureTime.empty() ? 0 : 4 - flight.departureTime.size(), '0');
 	flight.cruise = plan.GetFinalAltitude();
+	flight.filedCruise = filed.GetFinalAltitude();
 	flight.trueAirspeed = filed.GetTrueAirspeed();
 	flight.enroute = std::atoi(Text(filed.GetEnrouteHours()).c_str()) * 60 + std::atoi(Text(filed.GetEnrouteMinutes()).c_str());
 
@@ -85,6 +86,7 @@ Flight Read(CPlugIn& euroscope, const CFlightPlan& plan, Control control, int tr
 	flight.cleared = assigned.GetClearedAltitude();
 	flight.heading = assigned.GetAssignedHeading();
 	flight.speed = assigned.GetAssignedSpeed();
+	flight.mach = assigned.GetAssignedMach();
 	flight.direct = Text(assigned.GetDirectToPointName());
 	flight.ground = ParseGroundState(Text(plan.GetGroundState()));
 	flight.clearance = plan.GetClearenceFlag();

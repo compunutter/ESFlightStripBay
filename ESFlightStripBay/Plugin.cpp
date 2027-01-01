@@ -497,6 +497,15 @@ void CESFlightStripBayPlugin::SetSpeed(const std::string& callsign, int knots)
 		Check(plan.GetControllerAssignedData().SetAssignedSpeed(knots), callsign, "speed");
 }
 
+// The header says both "multiplied by 100" and "750 indicates 0.75". The former goes with M75, EuroScope's
+// own code for it, and with the other Mach numbers of the interface.
+void CESFlightStripBayPlugin::SetMach(const std::string& callsign, int hundredths)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	if (plan.IsValid())
+		Check(plan.GetControllerAssignedData().SetAssignedMach(hundredths), callsign, "Mach number");
+}
+
 void CESFlightStripBayPlugin::SetSquawk(const std::string& callsign, const std::string& code)
 {
 	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
@@ -718,14 +727,24 @@ void CESFlightStripBayPlugin::OnFlightPlanFlightStripPushed(EuroScopePlugIn::CFl
 	if (!FlightPlan.IsValid() || sTargetController == nullptr || sSenderController == nullptr || myself != sTargetController || myself == sSenderController)
 		return;
 	const std::string callsign = FlightPlan.GetCallsign();
-	if (!m_Desk.Accepts(Board(), ReadFlight(*this, FlightPlan)))
+	const Flight flight = ReadFlight(*this, FlightPlan);
+	Position board = Board();
+	std::string where;
+	if (!m_Desk.Accepts(board, flight))
 	{
-		Tell(std::string(sSenderController) + " passed the strip of " + callsign + ", which is on the ground at another airport. It was not added. +STRIP and its callsign adds it");
-		return;
+		// A radar controller may only have the board of a tower in sight.
+		Position own;
+		if (!PositionFor(myself, own) || !m_Desk.Accepts(own, flight))
+		{
+			Tell(std::string(sSenderController) + " passed the strip of " + callsign + ", which is between other airports. It was not added. +STRIP and its callsign adds it");
+			return;
+		}
+		board = own;
+		where = std::string(". It is on the board ") + NameOf(own);
 	}
-	m_Desk.Bring(Board(), callsign);
+	m_Desk.Passed(board, callsign);
 	Refresh();
-	Tell(std::string(sSenderController) + " passed the strip of " + callsign);
+	Tell(std::string(sSenderController) + " passed the strip of " + callsign + where);
 }
 
 // ---- tags --------------------------------------------------------------------------------
