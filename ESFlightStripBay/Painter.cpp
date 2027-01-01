@@ -1,10 +1,11 @@
 #include "Painter.hpp"
 
+#include "Codes.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
-#include <sstream>
 #include <vector>
 
 #include <objidl.h>
@@ -732,11 +733,8 @@ void Painter::PaintBox(HDC dc, const View& view, const Flight& flight, const Box
 	if (view.Paper() && box.id == BoxId::Sid && box.place == Place::Left)
 	{
 		// The route follows, as far as there is room for whole points of it.
-		std::istringstream route(flight.route);
-		for (std::string point; route >> point;)
+		for (const std::string& point : RouteBehind(content.text, flight.route))
 		{
-			if (point == content.text)
-				continue;
 			const std::string longer = content.text + (content.text.empty() ? "" : " ") + point;
 			if (WidthOf(dc, view.size, Font::PrintText, longer) > area.right - area.left)
 				break;
