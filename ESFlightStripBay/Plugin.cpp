@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <exception>
 #include <iterator>
 
@@ -24,11 +26,6 @@ enum TagFunction { kFunctionNext = 1, kFunctionMenu, kFunctionNote, kFunctionSer
 enum TagItem { kItemNote = 1, kItemService, kItemServiceOrBlank };
 
 const char kNoService[] = "--";
-
-// From docs/TAG_FUNCTIONS.md of the UK Controller Plugin, in the order of ReleaseStep.
-const char kController[] = "UK Controller Plugin";
-const wchar_t kControllerLibrary[] = L"UKControllerPluginCore.dll";
-const int kReleaseFunctions[] = { 9012, 9013, 9014, 9015 };
 
 struct Search
 {
@@ -316,13 +313,13 @@ void CESFlightStripBayPlugin::Refresh()
 
 void CESFlightStripBayPlugin::OnTimer(int Counter)
 {
-	if (!m_Releasing)
-		m_Removed.clear();	// one of them may have opened it
+	m_Removed.clear();
 	if (m_Windows.empty())
 		CreateWindows();
 	if (Counter % 30 == 0)
 		m_RunwaysChanged = true;	// a new sector file does not announce itself
 	FollowLogin();
+	FollowReleases();
 	Refresh();
 	TellUpdate();
 
@@ -397,47 +394,29 @@ void CESFlightStripBayPlugin::ChooseTogglesHeadings(bool toggles)
 	SaveValue("HeadingToggle", "The heading dialog changes between xx0 and xx5", toggles ? "1" : "0");
 }
 
-// The UK Controller Plugin does the rest, in windows and lists of its own as if its function had been
-// clicked in a tag. They come up on the radar, where the strips do not cover it.
-bool CESFlightStripBayPlugin::OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window)
+// Only when the strips show releases, and only on the network. In a simulation or a recording the
+// controllers are not there to answer.
+void CESFlightStripBayPlugin::FollowReleases()
 {
-	if (m_Releasing)
-		return false;
-	if (GetModuleHandleW(kControllerLibrary) == NULL)
-	{
-		Tell("Departure releases need the UK Controller Plugin, which is not loaded");
-		return false;
-	}
-	if (m_Screen == nullptr)
-	{
-		TellNoScreen("The UK Controller Plugin shows the releases");
-		return false;
-	}
-	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
-	if (!plan.IsValid())
-		return false;
-	SetASELAircraft(plan);	// it works on the selected one
+	const int connection = GetConnectionType();
+	const bool online = connection == EuroScopePlugIn::CONNECTION_TYPE_DIRECT || connection == EuroScopePlugIn::CONNECTION_TYPE_VIA_PROXY || connection == EuroScopePlugIn::CONNECTION_TYPE_SWEATBOX;
+	const bool shown = m_Desk.Releases() || std::any_of(m_Windows.begin(), m_Windows.end(), [](const std::unique_ptr<BayWindow>& window) { return window->Settings().look == Look::Jersey; });
 
-	Search search = { NULL, 0 };
-	EnumChildWindows(m_Owner, &VisitView, reinterpret_cast<LPARAM>(&search));
-	RECT free = m_RadarArea, strips = window, common;
-	MapWindowPoints(NULL, search.window == NULL ? m_Owner : search.window, reinterpret_cast<POINT*>(&strips), 2);
-	if (IntersectRect(&common, &free, &strips))
+	for (ApiAnswer answer; m_Api.Receive(answer); )
+		m_Releases.Receive(answer);
+	Station myself;
+	std::vector<Station> others;
+	if (online && shown && ControllerMyself().IsValid() && ControllerMyself().IsController())
 	{
-		const RECT whole = free;
-		const RECT beside[] = { { whole.left, whole.top, common.left, whole.bottom }, { common.right, whole.top, whole.right, whole.bottom },
-			{ whole.left, whole.top, whole.right, common.top }, { whole.left, common.bottom, whole.right, whole.bottom } };
-		const auto size = [](const RECT& area) { return (area.right - area.left) * (area.bottom - area.top); };
-		const RECT* const most = std::max_element(std::begin(beside), std::end(beside), [&](const RECT& left, const RECT& right) { return size(left) < size(right); });
-		if (size(*most) > 0)
-			free = *most;
+		myself.callsign = Login();
+		myself.frequency = ControllerMyself().GetPrimaryFrequency();
+		for (const OnlineController& each : Controllers())
+			others.push_back({ each.callsign, std::atof(each.frequency.c_str()) });
 	}
-	const POINT at = { (free.left + free.right) / 2, (free.top + free.bottom) / 2 };
-	m_Releasing = true;
-	m_Screen->StartTagFunction(callsign.c_str(), NULL, EuroScopePlugIn::TAG_ITEM_TYPE_CALLSIGN, callsign.c_str(), kController,
-		kReleaseFunctions[static_cast<int>(step)], at, { at.x, at.y, at.x + 1, at.y + 1 });
-	m_Releasing = false;
-	return true;
+	m_Releases.Update(online && shown, myself, others, static_cast<long long>(std::time(nullptr)));
+	for (const std::string& news : m_Releases.TakeNews())
+		Tell(news);
+	m_Desk.SetReleaseStates(m_Releases.States());
 }
 
 std::vector<Unlisted> CESFlightStripBayPlugin::WithoutStrip(Position board)

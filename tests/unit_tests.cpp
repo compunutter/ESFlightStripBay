@@ -8,6 +8,8 @@
 #include "../ESFlightStripBay/Frame.hpp"
 #include "../ESFlightStripBay/Painter.hpp"
 #include "../ESFlightStripBay/Scene.hpp"
+#include "../ESFlightStripBay/Json.hpp"
+#include "../ESFlightStripBay/ReleaseBook.hpp"
 #include "../ESFlightStripBay/Updates.hpp"
 
 #include <algorithm>
@@ -1825,6 +1827,18 @@ void TestRelease()
 	CHECK(!shows(G, "DEP1", BoxId::Release) && !shows(C, "DEP1", BoxId::Release));
 	CHECK(Fill(t.desk, T, *t.desk.Find("DEP1"), BoxId::Release).text == "REL" && IsEditable(BoxId::Release));
 
+	// The server goes before what was set by hand.
+	const auto tone = [&] { return Fill(t.desk, T, *t.desk.Find("DEP1"), BoxId::Release).tone; };
+	t.desk.SetReleased("DEP1", Released::Yes);
+	CHECK(tone() == Tone::Good);
+	for (const auto& each : std::map<Released, Tone>{ { Released::Asked, Tone::Plain }, { Released::Wanted, Tone::Caution }, { Released::Later, Tone::Caution }, { Released::Refused, Tone::Alert } })
+	{
+		t.desk.SetReleaseStates({ { "DEP1", each.first } });
+		CHECK(tone() == each.second && Fill(t.desk, T, *t.desk.Find("DEP1"), BoxId::Release).pressed);
+	}
+	t.desk.SetReleaseStates({});
+	t.desk.SetReleased("DEP1", Released::No);
+
 	t.Do(T, "DEP1", Action::LineUp);
 	CHECK(t.Bay(T, "DEP1") == BayId::Runway && shows(T, "DEP1", BoxId::Release));
 	t.Do(T, "DEP1", Action::TakeOff);
@@ -2554,6 +2568,166 @@ void TestJersey()
 
 } // namespace
 
+void TestJson()
+{
+	Json value;
+	CHECK(Json::Parse(" {\"a\" : [1, -2.5, true, null, \"x\\\"\\u00e9\\ud83d\\ude00\\n\"], \"b\":{\"c\":\"d\"}} ", value));
+	CHECK(value["a"].Items().size() == 5 && value["a"].Items()[0].Integer() == 1 && value["a"].Items()[1].Number() == -2.5 && value["a"].Items()[2].IsTrue());
+	CHECK(value["a"].Items()[4].Text() == "x\"\xC3\xA9\xF0\x9F\x98\x80\n" && value["b"]["c"].Text() == "d" && value["no"]["thing"].Integer() == 0);
+	for (const char* const bad : { "", "{", "[1,]", "{\"a\"}", "\"x", "tru", "1 2", "[\"\\u12\"]", "[\"\\ud800\"]", "{\"a\":1,}", "<html>" })
+		CHECK(!Json::Parse(bad, value) && value.Kind() == Json::Type::Null);
+	CHECK(!Json::Parse(std::string(100000, '['), value));
+	CHECK(Json::Parse("[]", value) && value.Kind() == Json::Type::List && value.Items().empty());
+	CHECK(Json::Quote("a\"b\\c\n\xE9") == "\"a\\\"b\\\\c ?\"");
+}
+
+void TestReleaseBook()
+{
+	CHECK(ReleaseBook::TimeIn("1970-01-02 00:00:01") == 86401 && ReleaseBook::TimeIn("2026-12-29 20:05:00") == 1798574700);
+	for (const long long time : { 0LL, 951782400LL, 1798574700LL, 1798761599LL, 1798761600LL, 1835395200LL })
+		CHECK(ReleaseBook::TimeIn(ReleaseBook::TimeText(time)) == time);
+	CHECK(ReleaseBook::TimeIn("") == 0 && ReleaseBook::TimeIn("tomorrow at around 5") == 0 && ReleaseBook::Shortly(1798574700) == "2005Z");
+
+	std::vector<ApiCall> calls;
+	ReleaseBook book([&](const ApiCall& call) { calls.push_back(call); });
+	const Station tower{ "EGJJ_M_TWR", 119.455 };
+	std::vector<Station> others = { { "EGJJ_C_APP", 118.55 }, { "LON_W_CTR", 126.08 }, { "EGJJ_GND", 121.9 }, { "LFRR_CTR", 125.5 } };
+	long long now = 1798574400;		// 2000Z
+	const auto update = [&](int seconds = 1, bool wanted = true) { now += seconds; book.Update(wanted, tower, others, now); };
+	const auto answer = [&](int status, const std::string& body) { book.Receive({ calls.back().ticket, status, body }); update(0); };
+	const auto last = [&](const std::string& method, const std::string& path) { return calls.back().method == method && calls.back().path == path; };
+	const auto state = [&](const char* callsign) { const auto states = book.States(); const auto found = states.find(callsign); return found == states.end() ? Released::No : found->second; };
+	int event = 100;
+	const auto hear = [&](const std::string& name, const std::string& data)
+	{
+		update(10);
+		CHECK(last("GET", "/plugin-events/recent?previous=" + std::to_string(event)));
+		++event;
+		answer(200, "[{\"id\":" + std::to_string(event) + ",\"event\":{\"channel\":\"private-departure-releases\",\"event\":\"" + name + "\",\"data\":" + data + "}}]");
+	};
+	const auto requested = [&](int id, const char* callsign, int from, int to)
+	{
+		hear("departure_release.requested", "{\"id\":" + std::to_string(id) + ",\"callsign\":\"" + callsign + "\",\"requesting_controller\":" + std::to_string(from)
+			+ ",\"target_controller\":" + std::to_string(to) + ",\"expires_at\":\"" + ReleaseBook::TimeText(now + 300) + "\"}");
+	};
+
+	// Nobody is asked anything without a reason.
+	update(1, false);
+	CHECK(calls.empty());
+	update();
+	CHECK(calls.size() == 1 && last("GET", "/controller-positions-v2") && !calls.back().keyed);
+	update();
+	CHECK(calls.size() == 1);
+	answer(kNoKey, "");
+	CHECK(!book.Problem().empty() && calls.size() == 1);
+	update(60);
+	CHECK(calls.size() == 2);
+	answer(200, "[{\"id\":1,\"callsign\":\"EGJJ_TWR\",\"frequency\":119.455,\"requests_departure_releases\":true,\"receives_departure_releases\":false},"
+		"{\"id\":2,\"callsign\":\"EGJJ_APP\",\"frequency\":118.55,\"requests_departure_releases\":true,\"receives_departure_releases\":true},"
+		"{\"id\":3,\"callsign\":\"LON_W_CTR\",\"frequency\":126.08,\"requests_departure_releases\":true,\"receives_departure_releases\":true},"
+		"{\"id\":4,\"callsign\":\"EGJJ_GND\",\"frequency\":121.9,\"requests_departure_releases\":false,\"receives_departure_releases\":false}]");
+	CHECK(last("GET", "/plugin-events/sync") && calls.back().keyed && book.Problem().empty());
+	answer(200, "{\"event_id\":100}");
+	const std::size_t before = calls.size();
+	update(5);
+	CHECK(calls.size() == before);
+
+	// Only those who can release, by the names that they have logged in with.
+	std::vector<Station> targets = book.Targets("BAW1");
+	CHECK(targets.size() == 2 && targets[0].callsign == "EGJJ_C_APP" && targets[1].callsign == "LON_W_CTR");
+	book.Request("BAW1", "EGJJ_GND");
+	CHECK(calls.size() == before);
+	book.Request("BAW1", "EGJJ_C_APP");
+	CHECK(last("POST", "/departure/release/request") && calls.back().body == "{\"callsign\":\"BAW1\",\"requesting_controller_id\":1,\"target_controller_id\":2,\"expires_in_seconds\":300}");
+	CHECK(state("BAW1") == Released::No);
+	answer(201, "{\"id\":7}");
+	CHECK(state("BAW1") == Released::Asked && book.Targets("BAW1").size() == 1 && book.Of("BAW1").size() == 1);
+	requested(7, "BAW1", 1, 2);
+	CHECK(state("BAW1") == Released::Asked && book.Of("BAW1").size() == 1 && book.TakeNews().empty());
+
+	// It takes both controllers.
+	requested(8, "BAW1", 1, 3);
+	hear("departure_release.acknowledged", "{\"id\":8}");
+	CHECK(state("BAW1") == Released::Asked && book.Of("BAW1")[1].state == ReleaseRequest::State::Acknowledged);
+	hear("departure_release.approved", "{\"id\":7,\"released_at\":\"" + ReleaseBook::TimeText(now) + "\",\"expires_at\":null,\"remarks\":\"HDG 230 \\u2013 A060\"}");
+	CHECK(state("BAW1") == Released::Asked);
+	std::vector<std::string> news = book.TakeNews();
+	CHECK(news.size() == 1 && news[0] == "EGJJ_C_APP released BAW1: HDG 230 ? A060");
+	hear("departure_release.approved", "{\"id\":8,\"released_at\":\"" + ReleaseBook::TimeText(now + 30) + "\",\"expires_at\":\"" + ReleaseBook::TimeText(now + 90) + "\",\"remarks\":\"\"}");
+	CHECK(state("BAW1") == Released::Later);
+	update(25);
+	CHECK(state("BAW1") == Released::Yes);
+	answer(200, "[]");
+	update(70);
+	CHECK(state("BAW1") == Released::Refused && book.Targets("BAW1").size() == 1);
+	answer(200, "[]");
+	update(100);
+	CHECK(state("BAW1") == Released::Yes && book.Of("BAW1").size() == 1);
+	answer(200, "[]");
+	hear("departure_release.request_cancelled", "{\"id\":7}");
+	CHECK(state("BAW1") == Released::No);
+	book.TakeNews();
+
+	// Nobody answers, somebody refuses, and another try takes its place.
+	requested(9, "BAW2", 1, 2);
+	hear("departure_release.rejected", "{\"id\":9,\"remarks\":\"Traffic\"}");
+	news = book.TakeNews();
+	CHECK(state("BAW2") == Released::Refused && news.size() == 1 && news[0] == "EGJJ_C_APP rejected the release of BAW2: Traffic" && book.Targets("BAW2").size() == 2);
+	requested(10, "BAW2", 1, 2);
+	CHECK(state("BAW2") == Released::Asked && book.Of("BAW2").size() == 1);
+	update(301);
+	CHECK(state("BAW2") == Released::No);
+	answer(200, "[]");
+
+	// What the server does not take is said, and nothing of the answer of a stranger.
+	requested(11, "BAW3", 1, 3);
+	const std::size_t count = calls.size();
+	book.Approve(11, 0, 60, "");
+	book.Reject(11, "");
+	book.Acknowledge(11);
+	book.Cancel(99);
+	CHECK(calls.size() == count);
+	book.Cancel(11);
+	CHECK(last("DELETE", "/departure/release/request/11"));
+	answer(403, "{\"message\":\"no\"}");
+	news = book.TakeNews();
+	CHECK(news.size() == 1 && news[0].find("not yours") != std::string::npos && state("BAW3") == Released::Asked);
+	book.Receive({ 9999, 200, "{}" });
+	hear("departure_release.requested", "{\"id\":\"x\"}");
+	hear("stand-assignments", "{\"id\":11}");
+	CHECK(state("BAW3") == Released::Asked);
+
+	// It waits longer each time that the server does not answer, and says so once.
+	for (int i = 0; i < 6; ++i)
+	{
+		update(120);
+		answer(i % 2 == 0 ? kNotReached : 502, "<html>");
+	}
+	news = book.TakeNews();
+	CHECK(news.size() == 1 && !book.Problem().empty());
+	const std::size_t slow = calls.size();
+	update(100);
+	CHECK(calls.size() == slow);
+	update(20);
+	CHECK(calls.size() == slow + 1 && last("GET", "/plugin-events/recent?previous=" + std::to_string(event)));
+	answer(200, "[]");
+	CHECK(book.TakeNews().size() == 1 && book.Problem().empty());
+
+	// Another login begins anew, and an answer to the last one is nothing to it.
+	requested(12, "BAW4", 2, 1);
+	CHECK(state("BAW4") == Released::Wanted);
+	update(10);
+	const int old = calls.back().ticket;
+	book.Update(true, { "EGJJ_APP", 118.55 }, { tower }, ++now);
+	CHECK(state("BAW4") == Released::No && last("GET", "/plugin-events/sync"));
+	book.Receive({ old, 200, "[{\"id\":500,\"event\":{\"event\":\"x\",\"data\":{}}}]" });
+	CHECK(last("GET", "/plugin-events/sync"));
+	book.Update(true, { "EGJJ_OBS", 199.998 }, {}, ++now);
+	const std::size_t quiet = calls.size();
+	book.Update(true, { "EGJJ_OBS", 199.998 }, {}, now += 60);
+	CHECK(calls.size() == quiet && !book.Problem().empty() && book.Targets("BAW4").empty());
+}
+
 int main()
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -2596,6 +2770,8 @@ int main()
 	TestAircraftTypes();
 	TestSettings();
 	TestUpdates();
+	TestJson();
+	TestReleaseBook();
 	std::printf("%d checks, %d failed\n", g_Checks, g_Failures);
 	return g_Failures == 0 ? 0 : 1;
 }

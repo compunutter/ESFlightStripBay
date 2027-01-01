@@ -2,6 +2,7 @@
 
 #include "Painter.hpp"
 #include "Picker.hpp"
+#include "ReleaseBook.hpp"
 #include "Sounds.hpp"
 
 #include <set>
@@ -50,9 +51,6 @@ struct Unlisted
 	std::string from, to;
 };
 
-// What the UK Controller Plugin has a window or a list for.
-enum class ReleaseStep { Request, Answer, Status, Cancel };
-
 class BayWindow;
 BayId InfoBay(Position position);		// where new information strips go
 
@@ -75,7 +73,7 @@ public:
 	virtual void ChooseClearsNotes(bool clears) = 0;	// see Desk::SetClearsNotes
 	virtual void ChooseReleases(bool releases) = 0;		// see Desk::SetReleases
 	virtual void ChooseTogglesHeadings(bool toggles) = 0;	// see Desk::SetTogglesHeadings
-	virtual bool OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
+	virtual ReleaseBook& Releases() = 0;
 	virtual std::vector<Unlisted> WithoutStrip(Position board) = 0;
 	virtual void OpenPlan(const std::string& callsign) = 0;		// EuroScope's own window
 	virtual void Play(Sound sound) = 0;
@@ -104,6 +102,7 @@ public:
 	const WindowSettings& Settings() const { return m_Settings; }
 	Position Board() const { return BoardFor(m_Settings.position, m_Settings.look); }	// of the desk
 	Picker& Popup() { return m_Picker; }
+	ReleaseBook& Releases() { return m_Host.Releases(); }
 
 	void Redraw() const;
 	void Show(bool show);
@@ -129,6 +128,9 @@ public:
 	void AskForNote(const std::string& id, POINT screen);
 	void AskForService(const std::string& id, POINT screen);
 	void AskForRelease(const std::string& id, POINT screen);
+	void AskForRemarks(int request, bool approve, POINT screen);
+	void AskForDelay(int request, POINT screen);
+	void AskForValidity(int request, int delay, const std::string& remarks, POINT screen);
 	void AskForStrip();
 	void AskForPoint(const std::string& id, POINT screen);
 	void AskForAtis(const std::string& id, POINT screen);

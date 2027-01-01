@@ -113,6 +113,9 @@
     <ClCompile Include="Plugin.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="Sounds.cpp" />
+    <ClCompile Include="ApiLink.cpp" />
+    <ClCompile Include="Json.cpp" />
+    <ClCompile Include="ReleaseBook.cpp" />
     <ClCompile Include="Updates.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -131,6 +134,9 @@
     <ClInclude Include="Plugin.hpp" />
     <ClInclude Include="Scene.hpp" />
     <ClInclude Include="Sounds.hpp" />
+    <ClInclude Include="ApiLink.hpp" />
+    <ClInclude Include="Json.hpp" />
+    <ClInclude Include="ReleaseBook.hpp" />
     <ClInclude Include="Updates.hpp" />
     <ClInclude Include="sdk\EuroScopePlugIn.h" />
   </ItemGroup>

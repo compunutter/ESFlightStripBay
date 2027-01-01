@@ -53,7 +53,9 @@ struct Host : BayHost
 	Recorder euroscope;
 	Desk desk{ euroscope };
 	std::string played;
-	std::string selected, passed, airports, release, plan;
+	std::vector<ApiCall> calls;		// to the server of the UK Controller Plugin
+	ReleaseBook book{ [this](const ApiCall& call) { calls.push_back(call); } };
+	std::string selected, passed, airports, plan;
 	std::vector<Unlisted> unlisted;
 	std::vector<OnlineController> online = { { "MAN_E_CTR", "MTR", "134.430" }, { "MAN_W_CTR", "MWL", "128.050" }, { "EGCC_ATIS", "ATI", "128.180" } };
 	int saved = 0, created = 0, removed = 0;
@@ -74,7 +76,7 @@ struct Host : BayHost
 	void ChooseClearsNotes(bool clears) override { desk.SetClearsNotes(clears); }
 	void ChooseReleases(bool releases) override { desk.SetReleases(releases); }
 	void ChooseTogglesHeadings(bool toggles) override { desk.SetTogglesHeadings(toggles); }
-	bool OpenRelease(const std::string& callsign, ReleaseStep step, const RECT&) override { release = callsign + " " + std::to_string(static_cast<int>(step)); return true; }
+	ReleaseBook& Releases() override { return book; }
 	std::vector<Unlisted> WithoutStrip(Position) override { return unlisted; }
 	void OpenPlan(const std::string& callsign) override { plan = callsign; }
 	void Play(Sound sound) override { played += sound == Sound::Lift ? 'L' : sound == Sound::Drop ? 'D' : 'P'; }
@@ -301,6 +303,77 @@ void TestAircraftType()
 	CHECK(tip().empty());
 }
 
+// Everything that can be asked of the server from a strip, on both sides.
+void TestReleases()
+{
+	const std::string positions = "[{\"id\":1,\"callsign\":\"EGCC_TWR\",\"frequency\":118.625,\"requests_departure_releases\":true,\"receives_departure_releases\":true},"
+		"{\"id\":2,\"callsign\":\"MAN_E_CTR\",\"frequency\":134.43,\"requests_departure_releases\":true,\"receives_departure_releases\":true}]";
+	Stage s(Position::Tower);
+	s.host.desk.SetReleases(true);
+	long long now = 1000;
+	const auto update = [&] { s.host.book.Update(true, { "EGCC_TWR", 118.625 }, { { "MAN_E_CTR", 134.43 } }, ++now); };
+	const auto answer = [&](const std::string& body) { s.host.book.Receive({ s.host.calls.back().ticket, 200, body }); update(); s.host.desk.SetReleaseStates(s.host.book.States()); s.window->Updated(); };
+	update();
+	answer(positions);
+	answer("{\"event_id\":5}");
+	const auto event = [&](const char* name, const std::string& data)
+	{
+		now += 10;
+		update();
+		answer(std::string("[{\"id\":6,\"event\":{\"event\":\"departure_release.") + name + "\",\"data\":{" + data + "}}}]");
+	};
+	const auto sent = [&](const char* method, const std::string& path, const std::string& part)
+	{
+		const ApiCall& call = s.host.calls.back();
+		return call.method == method && call.path == path && call.body.find(part) != std::string::npos;
+	};
+
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	Picture(s.window->Popup().Window(), "release-request.png");
+	CHECK(s.Pick("ask:MAN_E_CTR") && sent("POST", "/departure/release/request", "\"target_controller_id\":2"));
+	answer("{\"id\":70}");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Asked);
+	Picture(s.window->Window(), "release-requested.png");
+	event("approved", "\"id\":70,\"released_at\":\"1970-01-01 00:10:00\",\"expires_at\":\"1970-01-01 01:00:00\",\"remarks\":\"Heading 230, climb 6000 feet, then contact 128.055\"");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Yes);
+	Picture(s.window->Window(), "release-released.png");
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	Picture(s.window->Popup().Window(), "release-released-menu.png");
+	CHECK(s.Pick("cancel:70") && sent("DELETE", "/departure/release/request/70", ""));
+	answer("");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::No);
+
+	// From the other side.
+	const auto wanted = [&](int id) { event("requested", "\"id\":" + std::to_string(id) + ",\"callsign\":\"LOG5WF\",\"requesting_controller\":2,\"target_controller\":1,\"expires_at\":\"1970-01-01 01:00:00\""); };
+	wanted(71);
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Wanted);
+	Picture(s.window->Window(), "release-wanted.png");
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	Picture(s.window->Popup().Window(), "release-answer.png");
+	CHECK(s.Pick("with:71"));
+	s.Type("hdg 230\r");
+	Picture(s.window->Popup().Window(), "release-valid.png");
+	CHECK(s.Pick("300") && sent("PATCH", "/departure/release/request/71/approve", "\"expires_in_seconds\":300,\"remarks\":\"hdg 230\""));
+	answer("");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Yes);
+	wanted(72);
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	CHECK(s.Pick("later:72") && s.Pick("120") && s.Pick("0") && sent("PATCH", "/departure/release/request/72/approve", "\"expires_in_seconds\":null"));
+	answer("");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Later);
+	wanted(73);
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	CHECK(s.Pick("acknowledge:73") && sent("PATCH", "/departure/release/request/73/acknowledge", "\"controller_position_id\":1"));
+	answer("");
+	s.Click(s.Box("LOG5WF", BoxId::Release));
+	CHECK(s.Pick("reject:73"));
+	s.Type("\r");
+	CHECK(sent("PATCH", "/departure/release/request/73/reject", "\"remarks\":\"\""));
+	answer("");
+	CHECK(s.host.desk.ReleaseOf("LOG5WF") == Released::Refused);
+	Picture(s.window->Window(), "release-refused.png");
+}
+
 // The look of Jersey, with the buttons that only it has.
 void TestJersey()
 {
@@ -329,7 +402,7 @@ void TestJersey()
 	CHECK(s.Pick("K") && s.host.desk.MarksOf("NJU644N").atis == "K");
 	s.Click(s.Box("NJU644N", BoxId::Release));
 	Picture(s.window->Popup().Window(), "jersey-release.png");
-	CHECK(s.Pick("0") && s.host.release == "NJU644N 0" && s.host.desk.MarksOf("NJU644N").release == Released::Asked);
+	CHECK(s.Pick("show:1") && s.host.desk.ReleaseOf("NJU644N") == Released::Asked && s.host.calls.empty());
 	s.Click(s.Box("NJU644N", BoxId::Release));
 	CHECK(s.Pick("show:2") && s.host.desk.MarksOf("NJU644N").release == Released::Yes);
 	s.Click(s.Box("NJU644N", BoxId::Sid));
@@ -1206,12 +1279,9 @@ void TestRelease()
 	Picture(s.window->Popup().Window(), "menu-release.png");
 	s.window->Popup().Close();
 	RECT area;
-	s.Click(s.Box("EZY39PB", BoxId::Release));
-	Picture(s.window->Popup().Window(), "release.png");
-	CHECK(s.host.selected == "EZY39PB" && !s.window->Popup().Find("1", area));		// nobody asks Tower for one
-	CHECK(s.Pick("0") && s.host.release == "EZY39PB 0");
 	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
-	CHECK(s.Pick("release") && s.Pick("3") && s.host.release == "EZY39PB 3");
+	CHECK(s.Pick("release") && s.window->Popup().IsOpen() && s.window->Popup().Content().choices.back().style == Choice::Style::Heading);	// nobody to ask
+	s.window->Popup().Close();
 	s.window->SetLook(Look::Paper);
 	s.Menu(s.Box("EZY39PB", BoxId::Callsign));
 	CHECK(s.window->Popup().IsOpen() && !s.window->Popup().Find("release", area));
@@ -1221,7 +1291,7 @@ void TestRelease()
 	radar.host.desk.SetReleases(true);
 	Picture(radar.window->Window(), "approach-release.png");
 	radar.Click(radar.Box("EZY39PB", BoxId::Release));
-	CHECK(radar.Pick("1") && radar.host.release == "EZY39PB 1");
+	CHECK(radar.window->Popup().IsOpen());
 }
 
 void TestScroll()
@@ -1338,6 +1408,7 @@ int main(int argc, char** argv)
 	TestMouse();
 	TestRadioCallsign();
 	TestAircraftType();
+	TestReleases();
 	TestJersey();
 	TestValues();
 	TestCruise();
