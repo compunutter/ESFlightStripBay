@@ -98,6 +98,7 @@ private:
 	void RunUpdate(const std::string& text);
 	void TellUpdate();
 	void Tell(const std::string& message, bool unread = true);	// whether EuroScope marks the tab
+	void TellNoScreen(const std::string& what);
 	std::string LoadValue(const std::string& variable);
 	void SaveValue(const std::string& variable, const std::string& description, const std::string& value);
 
