@@ -143,7 +143,7 @@ Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mou
 
 **+STRIP** writes a strip for an aircraft without a flight plan: `GABCD PA28 circuits`. **+INFO** adds an information strip, such as *RUNWAY BLOCKED* or *WORK IN PROGRESS*. Both can be moved like any other.
 
-**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab. EuroScope also passes the strip by itself with every handoff. That strip goes when the handoff is taken back. An IFR flight between other airports does not go on the boards of Ground and Tower: if you are logged in as a radar or area controller it goes on that board, and otherwise it is only mentioned in the chat tab. **+STRIP** with its callsign adds it. IFR flights that you track as a radar or area controller are not in *CIRCUIT / VFR* either, but on your own board.
+**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab. EuroScope also passes the strip by itself with every handoff. That strip goes when the handoff is taken back. An IFR flight between other airports does not go on the boards of Ground and Tower: if you are logged in as a radar or area controller it goes on that board, and otherwise it is left out. The chat tab mentions that once for each controller who passes such strips, without being marked as unread. **+STRIP** with its callsign adds it. IFR flights that you track as a radar or area controller are not in *CIRCUIT / VFR* either, but on your own board.
 
 ### Radio callsigns and aircraft types
 

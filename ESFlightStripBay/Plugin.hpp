@@ -11,6 +11,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -94,7 +95,7 @@ private:
 	void RunOnStrip(const ESFlightStripBay::Command& command);
 	void RunUpdate(const std::string& text);
 	void TellUpdate();
-	void Tell(const std::string& message);
+	void Tell(const std::string& message, bool unread = true);	// whether EuroScope marks the tab
 	std::string LoadValue(const std::string& variable);
 	void SaveValue(const std::string& variable, const std::string& description, const std::string& value);
 
@@ -106,6 +107,7 @@ private:
 	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Removed;	// until nothing is running in them
 	std::string m_Airports;		// chosen by hand
 	std::string m_Login;
+	std::set<std::string> m_LeftOut;	// controllers that passed strips which are nothing to this one, since the login
 	ESFlightStripBay::Airlines m_Airlines;
 	std::string m_AirlineFile;	// that they are from
 	bool m_AirlinesLooked = false;
