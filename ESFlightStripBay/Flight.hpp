@@ -12,9 +12,18 @@ enum class GroundState { None, StartUp, Push, Taxi, Depart, Arrived, TaxiIn, Par
 // Who has the aircraft, as seen from this controller.
 enum class Control { NotConcerned, Notified, Coordinated, OfferedToMe, OfferedByMe, Mine, Redundant };
 
-// Cleared levels that are not a level. The values are EuroScope's own.
+// Cleared levels that are not a level. The values of the first two are EuroScope's own. It has no others, so
+// for it the rest are an ILS approach, and only this plugin knows which one it is.
 const int kClearedIls = 1;
 const int kClearedVisual = 2;
+const int kClearedRnp = 3;
+const int kClearedVor = 4;
+const int kClearedNdb = 5;
+
+inline bool IsApproach(int cleared)
+{
+	return cleared >= kClearedIls && cleared <= kClearedNdb;
+}
 
 // One aircraft as EuroScope knows it at this moment. Levels are in feet, distances in nautical
 // miles and times in minutes from now, or -1 when there is none.
@@ -53,6 +62,7 @@ struct Flight
 	double toDestination = 0.0;
 	int bearing = -1;				// from the controller's airport to the aircraft, in degrees
 	int towards = -1;				// and to its destination, also without radar
+	int starBearing = -1;			// and to the point that its STAR is named after
 
 	Control control = Control::NotConcerned;
 	std::string tracker;			// position ID of whoever tracks it
