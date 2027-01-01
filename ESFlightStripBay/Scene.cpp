@@ -379,6 +379,12 @@ static std::vector<std::vector<const Bay*>> Columns(const Desk& desk, Position p
 	return columns;
 }
 
+// At Jersey the runway of Tower has no strips for the runways themselves, and so that of Tower and Ground.
+static bool HasGroups(Position position, const Bay& bay, Look look)
+{
+	return bay.grouping != Grouping::None && !(look == Look::Jersey && position == Position::TowerGround && bay.grouping == Grouping::Runway);
+}
+
 Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 	const std::map<BayId, int>& scroll, const std::set<BayId>& folded, int chosen, Look look)
 {
@@ -405,7 +411,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			entry.bay = &bay;
 			entry.folded = folded.count(bay.id) != 0;
 			entry.content = static_cast<int>(desk.StripsIn(position, bay).size()) * pitch
-				+ static_cast<int>(desk.Groups(position, bay.id).size()) * (metrics.group + metrics.gap);
+				+ (HasGroups(position, bay, look) ? static_cast<int>(desk.Groups(position, bay.id).size()) * (metrics.group + metrics.gap) : 0);
 			const int least = scene.columns == 1 ? 0 : metrics.strip / 2;
 			needs.push_back(metrics.header + kDivider + (entry.folded ? 0 : std::max(least, entry.content + (entry.content > 0 ? 2 * kMargin : 0))));
 			weights.push_back(entry.folded ? 0 : bay.weight);
@@ -521,7 +527,7 @@ Scene Arrange(const Desk& desk, Position position, const RECT& area, Size size,
 			};
 
 			const std::vector<std::string> strips = desk.StripsIn(position, bay);
-			if (bay.grouping == Grouping::None)
+			if (!HasGroups(position, bay, look))
 				for (const std::string& id : strips)
 					add(id);
 			else

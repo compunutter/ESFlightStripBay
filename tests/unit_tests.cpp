@@ -2384,6 +2384,34 @@ void TestJersey()
 	b.desk.SetAtis("AAA3", "I");
 	CHECK(text(BoxId::Point) == "A1" && text(BoxId::Atis) == "I");
 
+	// Tower and Ground has no runway strips in this look, and every other combined board keeps them.
+	{
+		Table r;
+		r.desk.SetRunways({ { "EGCC", "23R", true, false }, { "EGCC", "23L", false, true } });
+		for (const char* const callsign : { "RWY1", "RWY2" })
+		{
+			r.Add(callsign, "EGCC", "EGLL").ground = GroundState::Taxi;
+			r.Tick();
+			r.Do(TG, callsign, Action::LineUp);
+		}
+		for (const Position position : { TG, TGA, E })
+			for (const Look look : { Look::Digital, Look::Jersey, Look::Paper })
+				for (const int columns : { 1, 3 })
+				{
+					const Scene scene = Arrange(r.desk, position, { 0, 0, 1200, 900 }, Size::Medium, {}, {}, columns, look);
+					const BayArea& runway = *scene.FindBay(BayId::Runway);
+					CHECK(runway.groups.size() == (position == TG && look == Look::Jersey ? 0u : 2u));
+					if (position == TG)
+						CHECK(runway.strips.size() == 2);
+				}
+		const Scene scene = Arrange(r.desk, TG, { 0, 0, 1200, 900 }, Size::Medium, {}, {}, 3, Look::Jersey);
+		const RECT front = scene.Find("RWY1")->area;
+		const Target target = TargetAt(scene, r.desk, TG, { front.left + 20, front.top + 2 }, "RWY2");
+		CHECK(target.valid && target.bay == BayId::Runway && target.group.empty() && target.before == "RWY1");
+		r.desk.Move(TG, "RWY2", target.bay, target.before, target.group);
+		CHECK(r.desk.At(TG).In(BayId::Runway).front() == "RWY2");
+	}
+
 	// Nothing overlaps or leaves the strip, at any width, and what is needed most is always there.
 	b.desk.SetNote("AAA3", "A04DT");
 	for (const Size size : { Size::Small, Size::Medium, Size::Large })
