@@ -72,6 +72,7 @@ struct Marks
 	std::string instead;			// of the SID, such as RH or L180
 	std::string clearedSid;			// that it had when it was cleared
 	Released release = Released::No;
+	int approach = 0;				// that it is cleared for, if EuroScope has no value for it
 	int touches = 0;				// how often it has touched and gone
 	unsigned long long seen = 0;	// when EuroScope last knew the aircraft
 	unsigned printed = 0;			// a bit for each position that has had a strip for it

@@ -1509,7 +1509,7 @@ void TestSeveralAirports()
 void TestLevels()
 {
 	const int ta = 6000;
-	CHECK(LevelText(0, ta).empty() && LevelText(1, ta) == "ILS" && LevelText(2, ta) == "VIS");
+	CHECK(LevelText(0, ta).empty() && LevelText(1, ta) == "ILS" && LevelText(2, ta) == "VIS" && LevelText(3, ta) == "RNP" && LevelText(4, ta) == "VOR" && LevelText(5, ta) == "NDB");
 	CHECK(LevelText(4000, ta) == "A40" && LevelText(6000, ta) == "A60" && LevelText(7000, ta) == "070" && LevelText(35000, ta) == "350");
 	const auto parse = [&](const char* text) { int feet = -1; return ParseLevel(text, ta, feet) ? feet : -1; };
 	const auto mach = [](const char* text, bool plain) { int hundredths = -1; return ParseMach(text, plain, hundredths) ? hundredths : -1; };
@@ -1518,7 +1518,7 @@ void TestLevels()
 	CHECK(MachText(78) == "M78" && MachText(0).empty());
 	CHECK(parse("80") == 8000 && parse("FL080") == 8000 && parse("fl 80") == 8000 && parse("350") == 35000);
 	CHECK(parse("A40") == 4000 && parse("a4") == 4000 && parse("4000") == 4000 && parse("A2500") == 2500);
-	CHECK(parse("ils") == 1 && parse("VIS") == 2 && parse("0") == 0);
+	CHECK(parse("ils") == 1 && parse("VIS") == 2 && parse("rnp") == 3 && parse("VOR") == 4 && parse("NDB") == 5 && parse("0") == 0);
 	CHECK(parse("") == -1 && parse("A") == -1 && parse("FL") == -1 && parse("BIG") == -1 && parse("-80") == -1 && parse("99999") == -1 && parse("123456") == -1);
 }
 
@@ -1550,6 +1550,31 @@ void TestBoxes()
 	CHECK(text(A, BoxId::Heading).text == "045");
 	t.desk.SetLevel("SHT4C", kClearedIls);
 	CHECK(text(A, BoxId::Cleared).text == "ILS" && text(A, BoxId::Cleared).tone == Tone::Good && text(A, BoxId::Cleared).arrow == 0);
+
+	// EuroScope only has the ILS and the visual approach, so the others are an ILS approach there.
+	t.Of("SHT4C").cleared = kClearedIls;
+	for (const int approach : { kClearedRnp, kClearedVor, kClearedNdb })
+	{
+		t.euroscope.calls.clear();
+		t.desk.SetLevel("SHT4C", approach);
+		CHECK(t.euroscope.calls.size() == 1 && t.euroscope.calls[0] == "SHT4C level 1");
+		for (int i = 0; i < 60; ++i)
+			t.Tick();
+		CHECK(text(A, BoxId::Cleared).text == LevelText(approach, 6000) && text(A, BoxId::Cleared).tone == Tone::Good && text(A, BoxId::Cleared).arrow == 0);
+		CHECK(t.Bay(A, "SHT4C") == BayId::FinalApproach);
+	}
+	t.desk.SetLevel("SHT4C", kClearedIls);
+	t.Tick();
+	CHECK(text(A, BoxId::Cleared).text == "ILS");
+	t.desk.SetLevel("SHT4C", kClearedRnp);
+	t.Tick();
+	t.Of("SHT4C").cleared = 3000;		// another controller cancels it
+	for (int i = 0; i < 60; ++i)
+		t.Tick();
+	CHECK(text(A, BoxId::Cleared).text == "A30");
+	t.Of("SHT4C").cleared = kClearedIls;
+	t.Tick();
+	CHECK(text(A, BoxId::Cleared).text == "ILS");
 
 	for (int position = 0; position < kPositions; ++position)
 	{
@@ -2289,7 +2314,7 @@ void TestJersey()
 
 	// Arrivals by the point that they come in at, by any way of naming it. Without one they are for the controller to assign.
 	const struct { const char* star; const char* fix; const char* route; BayId pending, active; } sides[] = {
-		{ "ORTAC1J", "", "", BayId::InNorth, BayId::North }, { "ORT1P", "", "", BayId::InNorth, BayId::North }, { "", "SKERY", "", BayId::InNorth, BayId::North }, { "", "", "N866 BIGNO DCT", BayId::InNorth, BayId::North },
+		{ "ORTAC1J", "", "", BayId::InNorth, BayId::North }, { "ORT1P", "", "", BayId::InNorth, BayId::North }, { "LELNA1P", "JJT", "", BayId::InNorth, BayId::North }, { "", "SKERY", "", BayId::InNorth, BayId::North }, { "", "", "N866 BIGNO DCT", BayId::InNorth, BayId::North },
 		{ "KETIK1A", "", "", BayId::InEast, BayId::East }, { "", "LUSIT", "", BayId::InEast, BayId::East }, { "", "", "ORTAC Q41 BEVAV/N0300F190", BayId::InEast, BayId::East }, { "GUL1B", "", "", BayId::InEast, BayId::East },
 		{ "MIN1A", "", "", BayId::InSouth, BayId::South }, { "", "LERAK", "", BayId::InSouth, BayId::South }, { "", "ORVAL", "", BayId::InSouth, BayId::South }, { "", "TUNIT", "", BayId::InWest, BayId::West },
 		{ "", "", "DCT", BayId::NonAirways, BayId::NonAirways }, { "", "", "ORT", BayId::NonAirways, BayId::NonAirways } };
@@ -2331,6 +2356,23 @@ void TestJersey()
 	in.control = Control::Mine;
 	z.Tick();
 	CHECK(z.Bay(JZ, "ARR1") == BayId::West);	// the side that was chosen by hand
+
+	// A STAR that is not in the list counts by where its first point is, except for VFR.
+	for (const auto& side : std::vector<std::pair<int, BayId>>{ { 10, BayId::InNorth }, { 90, BayId::InEast }, { 180, BayId::InSouth }, { 270, BayId::InWest }, { -1, BayId::NonAirways } })
+	{
+		Table y("EGJJ");
+		Flight& other = y.AddInbound("ARR1", 60.0);
+		other.destination = "EGJJ";
+		other.star = "KOKOS1P";
+		other.starBearing = side.first;
+		other.bearing = 130;
+		Flight& slow = y.AddInbound("GVFR", 30.0);
+		slow = other;
+		slow.callsign = "GVFR";
+		slow.rules = 'V';
+		y.Tick();
+		CHECK(y.Bay(JZ, "ARR1") == side.second && y.Bay(JZ, "GVFR") == BayId::NonAirways);
+	}
 
 	// The other islands belong to the zone but not to Tower, and VFR has a bay of its own.
 	CHECK(z.desk.Wants("X", "EGJB", "EGKK", Control::NotConcerned) && !t.desk.Wants("X", "EGHI", "EGKK", Control::NotConcerned) && !Table().desk.Wants("X", "EGJB", "EGKK", Control::NotConcerned));
