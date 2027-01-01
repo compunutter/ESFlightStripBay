@@ -16,7 +16,7 @@
 namespace ESFlightStripBay
 {
 
-const char kVersion[] = "1.13.5";
+const char kVersion[] = "1.14.0";
 const wchar_t kReleases[] = L"https://github.com/compunutter/ESFlightStripBay/releases/latest";
 
 namespace
