@@ -766,6 +766,7 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 	m_Mode = Mode::Pressed;
 	m_Id.clear();
 	m_Box = BoxId::None;
+	m_Button = { 0, 0, 0, 0 };
 	m_Bay = BayId::Hidden;
 	m_Header = false;
 	m_Item.id = BarId::None;
@@ -796,6 +797,10 @@ void BayWindow::Down(POINT point, Source source, bool menu)
 	}
 	m_Id = strip->id;
 	m_Box = BoxAt(*strip, point);
+	if (source != Source::Mouse && IsButton(m_Box))
+		for (const BoxArea& box : strip->boxes)
+			if (box.id == m_Box && PtInRect(&box.area, point))
+				m_Button = box.area;
 	m_Host.Strips().Look(Board(), m_Id);
 
 	// With WRITE on, the pen and the mouse write, except where they take hold of the strip or press the button.
@@ -829,6 +834,8 @@ void BayWindow::Track(POINT point)
 		const int slack = m_Source == Source::Mouse ? 4 : m_Source == Source::Pen ? 8 : 12;
 		if (std::abs(point.x - m_Start.x) <= slack && std::abs(point.y - m_Start.y) <= slack)
 			return;
+		if (PtInRect(&m_Button, point))
+			return;		// a tap that slid on a fine screen
 		if (m_Window != nullptr)
 			KillTimer(m_Window, kTimerHold);
 		if (!m_Id.empty())
@@ -2429,12 +2436,15 @@ LRESULT BayWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 	{
 		TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, window, 0 };
 		TrackMouseEvent(&track);
-		Track(point);
+
+		// Windows also sends this when the mouse is still, and then it would pull at what a pen or finger holds.
+		if (m_Mode == Mode::None || m_Mouse)
+			Track(point);
 		return 0;
 	}
 	case WM_LBUTTONUP:
 	case WM_RBUTTONUP:
-		if (m_Mode != Mode::None && m_Menu == (message == WM_RBUTTONUP))
+		if (m_Mouse && m_Mode != Mode::None && m_Menu == (message == WM_RBUTTONUP))
 			Up(point);
 		return 0;
 	case WM_CAPTURECHANGED:

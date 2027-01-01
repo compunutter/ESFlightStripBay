@@ -215,6 +215,7 @@ private:
 	POINT m_Start = { 0, 0 }, m_Last = { 0, 0 };
 	std::string m_Id;			// what was pressed
 	BoxId m_Box = BoxId::None;
+	RECT m_Button = { 0, 0, 0, 0 };		// where a pen or finger can slide without taking the strip
 	BayId m_Bay = BayId::Hidden;
 	bool m_Header = false;
 	BarItem m_Item = { BarId::None, 0, std::string(), false, { 0, 0, 0, 0 } };

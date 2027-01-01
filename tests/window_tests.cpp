@@ -907,6 +907,69 @@ void TestPen()
 	CHECK(s.Get("RYR9ZT")->ink.empty());
 }
 
+// Issue 37: a tap on a button took the strip.
+void TestTapOnButton()
+{
+	for (const Look look : { Look::Digital, Look::Paper, Look::Jersey })
+	{
+		for (const BayWindow::Source source : { BayWindow::Source::Pen, BayWindow::Source::Touch })
+		{
+			Stage s(Position::Ground, Size::Large);
+			s.window->SetLook(look);
+			std::string id;
+			RECT button = {};
+			for (const BayArea& bay : s.window->Layout().scene.bays)
+				for (const StripArea& strip : bay.strips)
+					for (const BoxArea& box : strip.boxes)
+						if (id.empty() && bay.bay->id != BayId::Hidden && PtInRect(&bay.body, { box.area.left, box.area.bottom })
+							&& (box.id == BoxId::DoTaxi || (look != Look::Jersey && box.id == BoxId::Next && s.host.desk.Next(s.At(), strip.id) == Action::Taxi)))
+						{
+							id = strip.id;
+							button = box.area;
+						}
+			CHECK(!id.empty());
+			if (id.empty())
+				continue;
+			const POINT from = { button.left + 3, (button.top + button.bottom) / 2 }, to = { button.right - 3, from.y };
+			const auto lifted = [&] { return !s.window->Layout().dragged.empty(); };
+			const BayId before = s.Bay(id);
+
+			// The mouse lies still somewhere else, and its button is not down.
+			s.window->Down(from, source, false);
+			s.Mouse(WM_MOUSEMOVE, { button.left - 200, from.y + 90 });
+			CHECK(!lifted());
+			s.Mouse(WM_LBUTTONUP, { button.left - 200, from.y + 90 });
+			CHECK(!lifted() && s.Bay(id) == before);
+
+			// Sliding stays a tap on the button, and leaving it takes the strip.
+			s.window->Track(to);
+			CHECK(!lifted());
+			s.window->Track({ button.left - 30, from.y });
+			CHECK(lifted());
+			s.Mouse(WM_MOUSEMOVE, { 5, 5 });
+			CHECK(s.window->Layout().offset.x == button.left - 30 - from.x);
+			s.window->Abort();
+			CHECK(s.Bay(id) == before);
+			s.window->Down(from, source, false);
+			s.window->Track(to);
+			s.window->Up(to);
+			CHECK(s.Bay(id) != before);
+		}
+	}
+
+	// The mouse is as it was.
+	Stage s(Position::Ground);
+	const BayArea* bay = nullptr;
+	for (const BayArea& each : s.window->Layout().scene.bays)
+		if (bay == nullptr && !each.strips.empty())
+			bay = &each;
+	const POINT at = s.Box(bay->strips.front().id, BoxId::Next);
+	s.Mouse(WM_LBUTTONDOWN, at);
+	s.Mouse(WM_MOUSEMOVE, { at.x + 6, at.y });
+	CHECK(!s.window->Layout().dragged.empty());
+	s.window->Abort();
+}
+
 void TestTouch()
 {
 	Stage s(Position::Tower, Size::Large);
@@ -1418,6 +1481,7 @@ int main(int argc, char** argv)
 	TestService();
 	TestQnh();
 	TestPen();
+	TestTapOnButton();
 	TestTouch();
 	TestInformation();
 	TestWindow();

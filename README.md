@@ -139,6 +139,8 @@ Choosing a level, a service, and the menu of a strip:
 
 Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mouse, and again to stop. While it is on, drag a strip by its callsign to move it. A pen held on the callsign still opens the menu. The eraser of a pen takes away what it touches, also without **WRITE**.
 
+A pen or finger that slides a little on a button still presses it. To move the strip from there, drag until you are off the button.
+
 **Cock out** in the menu pushes a strip out sideways as a reminder. **UNDO** brings back the last strip you removed.
 
 **+STRIP** writes a strip for an aircraft without a flight plan: `GABCD PA28 circuits`. **+INFO** adds an information strip, such as *RUNWAY BLOCKED* or *WORK IN PROGRESS*. Both can be moved like any other.
