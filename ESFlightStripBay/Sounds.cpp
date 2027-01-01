@@ -17,27 +17,24 @@ namespace ESFlightStripBay
 namespace
 {
 
-const int kRate = 22050;
+const int kRate = 44100;
 const double kLoudest = 0.35;	// of what is possible, as the radio matters more
 
-// One tone of a knock on plastic.
-struct Ring
+// What a thin holder of hard plastic rings with, for a few thousandths of a second. The tones do not go
+// together, or it would sound like a bell.
+struct Tone
 {
-	double at, frequency, fade, level;	// seconds, Hz, seconds, 1 for the loudest
+	double frequency, fade, level;	// Hz, seconds, 1 for the loudest
 };
+const Tone kPlastic[] = { { 540, 0.011, 0.45 }, { 1230, 0.009, 0.9 }, { 2070, 0.007, 1.0 }, { 3390, 0.005, 0.8 }, { 4870, 0.0035, 0.6 }, { 6650, 0.002, 0.4 } };
 
-// Something that slides, which is noise that comes and goes.
-struct Slide
+// A strip never comes down flat: one end hits first, then the other, and then it rattles.
+struct Knock
 {
-	double from, to, level;
+	double at, pitch, level;		// seconds, 1 for the tones as they are, 1 for the hardest
 };
-
-const Ring kLiftRings[] = { { 0.000, 2900, 0.006, 0.5 }, { 0.000, 1700, 0.010, 0.4 } };
-const Slide kLiftSlide = { 0.000, 0.110, 0.55 };
-
-// Along the rails first, and then against the next holder, with a small bounce.
-const Ring kDropRings[] = { { 0.060, 620, 0.022, 0.9 }, { 0.060, 1480, 0.014, 0.7 }, { 0.060, 3300, 0.005, 0.6 }, { 0.105, 700, 0.014, 0.3 }, { 0.105, 1650, 0.009, 0.25 } };
-const Slide kDropSlide = { 0.000, 0.065, 0.35 };
+const Knock kLift[] = { { 0.000, 1.25, 0.6 }, { 0.016, 1.42, 1.0 }, { 0.041, 1.33, 0.25 } };
+const Knock kDrop[] = { { 0.000, 1.12, 0.55 }, { 0.021, 0.94, 1.0 }, { 0.052, 1.06, 0.4 }, { 0.071, 1.17, 0.2 }, { 0.084, 1.21, 0.1 } };
 
 void Put(std::vector<unsigned char>& file, std::uint32_t value, int bytes)
 {
@@ -56,31 +53,27 @@ void Put(std::vector<unsigned char>& file, const char* text)
 std::vector<unsigned char> MakeSound(Sound sound, int variant)
 {
 	const bool lift = sound == Sound::Lift;
-	const Ring* const rings = lift ? kLiftRings : kDropRings;
-	const std::size_t count = lift ? sizeof(kLiftRings) / sizeof(Ring) : sizeof(kDropRings) / sizeof(Ring);
-	const Slide& slide = lift ? kLiftSlide : kDropSlide;
-	const double pitch = 1.0 + 0.06 * (variant - 1), turn = 2.0 * 3.14159265358979;
+	const Knock* const knocks = lift ? kLift : kDrop;
+	const std::size_t count = lift ? sizeof(kLift) / sizeof(Knock) : sizeof(kDrop) / sizeof(Knock);
+	const double pitch = 1.0 + 0.05 * (variant - 1), spread = 1.0 + 0.15 * (variant - 1), turn = 2.0 * 3.14159265358979;
 
-	std::vector<double> wave(static_cast<std::size_t>(kRate * (lift ? 0.13 : 0.22)));
+	std::vector<double> wave(static_cast<std::size_t>(kRate * (lift ? 0.10 : 0.16)));
 	std::uint32_t random = 12345u + 977u * static_cast<std::uint32_t>(variant);
-	double low = 0.0, lower = 0.0, most = 0.0;
+	double most = 0.0;
 	for (std::size_t i = 0; i < wave.size(); ++i)
 	{
 		const double now = static_cast<double>(i) / kRate;
 		random = random * 1664525u + 1013904223u;
 		const double noise = static_cast<double>(random >> 16) / 32768.0 - 1.0;
-		low += 0.55 * (noise - low);		// takes the hiss off
-		lower += 0.12 * (low - lower);		// and this the rumble
-		if (now >= slide.from && now < slide.to)
+		for (std::size_t knock = 0; knock < count; ++knock)
 		{
-			const double shape = std::sin(turn / 2.0 * (now - slide.from) / (slide.to - slide.from));
-			wave[i] += slide.level * shape * shape * (low - lower);
-		}
-		for (std::size_t ring = 0; ring < count; ++ring)
-		{
-			const double since = now - rings[ring].at;
-			if (since >= 0.0)
-				wave[i] += rings[ring].level * std::min(1.0, since / 0.0006) * std::exp(-since / rings[ring].fade) * std::sin(turn * rings[ring].frequency * pitch * since);
+			const double since = now - knocks[knock].at * spread;
+			if (since < 0.0)
+				continue;
+			double value = 0.9 * noise * std::exp(-since / 0.0008);		// the click of the edges
+			for (const Tone& tone : kPlastic)
+				value += tone.level * std::exp(-since / tone.fade) * std::sin(turn * tone.frequency * pitch * knocks[knock].pitch * since);
+			wave[i] += knocks[knock].level * value;
 		}
 		most = std::max(most, std::fabs(wave[i]));
 	}
@@ -100,7 +93,7 @@ std::vector<unsigned char> MakeSound(Sound sound, int variant)
 	Put(file, 16, 2);
 	Put(file, "data");
 	Put(file, size, 4);
-	const double scale = (lift ? 0.5 : 1.0) * kLoudest * 32767.0 / most;
+	const double scale = (lift ? 0.6 : 1.0) * kLoudest * 32767.0 / most;
 	for (const double value : wave)
 		Put(file, static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(value * scale))), 2);
 	return file;

@@ -53,6 +53,7 @@ struct Marks
 	bool grounded = false;			// has been seen on the ground before its departure
 	bool taxied = false;			// has been seen moving before its departure
 	bool flown = false;				// has been seen in the air
+	bool away = false;				// on the ground, but not where it came from
 	bool worked = false;			// this controller has tracked it
 	std::string runway;				// chosen here instead of EuroScope's
 	std::string airborneAt, landedAt;
