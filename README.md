@@ -121,6 +121,7 @@ The button of a strip still leads through every step, and the strip moves up or 
 | Point at the callsign | Hold the pen above it | Its radio callsign, such as *SPEEDBIRD 12A* for BAW12A |
 | Point at the aircraft type | Hold the pen above it | What it is, such as *AIRBUS A320* for A320 |
 | Click the QNH | Tap | It has been read back. The strip gets the airport's current QNH, also in place of an old one. Click again to type another or clear it |
+| **MACH** in the speed dialog | The same | Mach numbers instead of knots, and **KNOTS** to go back. M78 or .78 can also be typed. One takes the place of the other |
 | Click level, requested level, heading, speed, squawk, runway, FIS or note | Tap | Change it. Choose a value or type one and press Enter |
 | Drag a strip | Drag it | Change the order, or move it to another bay |
 | Right click a strip | Hold a finger or pen on it for a moment, or use the button on the pen | Everything else that can be done with it |
@@ -142,7 +143,7 @@ Tap **WRITE** in the bottom bar to write on the strips with a **pen** or the mou
 
 **+STRIP** writes a strip for an aircraft without a flight plan: `GABCD PA28 circuits`. **+INFO** adds an information strip, such as *RUNWAY BLOCKED* or *WORK IN PROGRESS*. Both can be moved like any other.
 
-**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab. On the boards of Ground and Tower, one of an IFR flight on the ground at another airport is only mentioned in the chat tab. **+STRIP** with its callsign adds it.
+**Pass strip to** in the menu sends the strip to another controller, as EuroScope's own strip pushing does. A strip that is passed to you appears on your board and in the `ESFlightStripBay` chat tab. EuroScope also passes the strip by itself with every handoff. That strip goes when the handoff is taken back. An IFR flight between other airports does not go on the boards of Ground and Tower: if you are logged in as a radar or area controller it goes on that board, and otherwise it is only mentioned in the chat tab. **+STRIP** with its callsign adds it. IFR flights that you track as a radar or area controller are not in *CIRCUIT / VFR* either, but on your own board.
 
 ### Radio callsigns and aircraft types
 
@@ -188,7 +189,7 @@ Without a METAR, a click asks for the QNH instead. The box is at the right-hand 
 
 ### What is shared with other controllers
 
-These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, requested level, heading, speed, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too. The requested level goes over the filed one as with **F5** in EuroScope, and **AS FILED** takes it away again.
+These are changed in EuroScope, so other controllers and plugins see them: clearance, ground state, level, requested level, heading, speed or Mach number, direct, squawk, notes, tracking and handoffs. Moving a strip to a bay such as *TAXI OUT* sets that ground state too. The requested level goes over the filed one as with **F5** in EuroScope, and **AS FILED** sets it to the filed one again.
 
 These are only on your own board: the order, line-up and landing clearances, a runway chosen on the strip, the service, the QNH, handwriting, cocked strips, information strips and strips written by hand. They last until EuroScope closes, or until ten minutes after the aircraft has gone.
 
@@ -213,6 +214,7 @@ A strip moves by itself when the aircraft's state changes: another controller se
 | **2ND SCREEN** | The same, filling your other screen |
 | **ALWAYS ON TOP** | A tick box. With it, the window stays above all others, including EuroScope's dialogs and other programs. Without it, a window within EuroScope is only above the radar and goes below EuroScope's own windows, and one that is **OUTSIDE** is like any other window |
 | **-**, or double click the top bar | Collapse to one bar with the number of strips in each bay |
+| **SOUND** | A tick box that is there with the **PAPER** look. With it, you hear a strip when you pick it up, put it down, or move it to another bay with a button. Strips that move by themselves are silent |
 | **OPACITY** | See the radar through it |
 | **CLEAR SCRATCHPAD** | A tick box, **ON T/O, VAC**, for [all windows](#what-is-shared-with-other-controllers) |
 | **DEPARTURE RELEASES** | A tick box, **REL BOX**, for [all windows](#departure-releases) |

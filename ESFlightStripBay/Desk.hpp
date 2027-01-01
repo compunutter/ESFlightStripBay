@@ -152,7 +152,8 @@ public:
 	void SetLevel(const std::string& callsign, int feet);
 	void SetCruise(const std::string& callsign, int feet);		// 0 for the filed one
 	void SetHeading(const std::string& callsign, int degrees);
-	void SetSpeed(const std::string& callsign, int knots);
+	void SetSpeed(const std::string& callsign, int knots);		// instead of a Mach number, and 0 for neither
+	void SetMach(const std::string& callsign, int hundredths);	// instead of a speed
 	void SetSquawk(const std::string& callsign, const std::string& code);
 	void SetDirect(const std::string& callsign, const std::string& fix);
 	void SetRunway(const std::string& callsign, const std::string& runway);
@@ -201,6 +202,7 @@ public:
 
 	// Whether a strip from another controller is of any use on this board.
 	bool Accepts(Position position, const Flight& flight) const;
+	void Passed(Position position, const std::string& callsign);	// brings it, for as long as it is offered if it comes with a handoff
 	bool Recover(Position position);
 	bool Recover(Position position, const std::string& callsign);
 	void Resort(Position position, const Bay& bay);	// as it was before anyone moved strips
@@ -239,6 +241,7 @@ private:
 	void Sort(Position position);
 	double SortKey(const Bay& bay, const std::string& id) const;
 	void Drop(const std::string& callsign);
+	void Unpin(const Flight& flight);
 	Asked& Ask(const std::string& callsign);
 	void ReadPad(const Flight& flight, Marks& marks);
 	void Honour(Flight& flight);
@@ -254,6 +257,7 @@ private:
 	std::map<std::string, Asked> m_Asked;
 	std::map<std::string, Pad> m_Pads;
 	std::set<std::string> m_Pinned[kPositions];	// on the board whatever their state is
+	std::map<std::string, std::pair<Position, unsigned long long>> m_Passed;	// pinned by another controller just now, and when
 	std::vector<std::string> m_Airports;
 	std::vector<ActiveRunway> m_Runways;
 	std::map<std::string, std::string> m_Pressures;

@@ -82,6 +82,9 @@ bool IsEditable(BoxId box);
 
 // Altitudes are written as A40 and flight levels as 070.
 std::string LevelText(int feet, int transition);
+// As it is said, M78 for Mach 0.78. Takes that, .78 and 0.78, and 78 where a Mach number is asked for.
+std::string MachText(int hundredths);
+bool ParseMach(const std::string& typed, bool plain, int& hundredths);
 bool ParseLevel(const std::string& text, int transition, int& feet);
 
 } // namespace ESFlightStripBay

@@ -155,6 +155,7 @@ const char* CFlightPlanData::GetStarName(void) const { return Of(HandleIn(*this)
 const char* CFlightPlanData::GetDepartureRwy(void) const { return Of(HandleIn(*this))->flight.departureRunway.c_str(); }
 const char* CFlightPlanData::GetArrivalRwy(void) const { return Of(HandleIn(*this))->flight.arrivalRunway.c_str(); }
 const char* CFlightPlanData::GetEstimatedDepartureTime(void) const { return Of(HandleIn(*this))->flight.departureTime.c_str(); }
+int CFlightPlanData::GetFinalAltitude(void) const { return Of(HandleIn(*this))->flight.filedCruise; }
 int CFlightPlanData::GetTrueAirspeed(void) const { return Of(HandleIn(*this))->flight.trueAirspeed; }
 const char* CFlightPlanData::GetEnrouteHours(void) const { static std::string text; return (text = std::to_string(Of(HandleIn(*this))->flight.enroute / 60)).c_str(); }
 const char* CFlightPlanData::GetEnrouteMinutes(void) const { static std::string text; return (text = std::to_string(Of(HandleIn(*this))->flight.enroute % 60)).c_str(); }
@@ -166,6 +167,7 @@ const char* CFlightPlanExtractedRoute::GetPointName(int Index) const { return Of
 
 const char* CFlightPlanControllerAssignedData::GetSquawk(void) const { return Of(HandleIn(*this))->flight.squawk.c_str(); }
 int CFlightPlanControllerAssignedData::GetClearedAltitude(void) const { return Of(HandleIn(*this))->flight.cleared; }
+int CFlightPlanControllerAssignedData::GetAssignedMach(void) const { return Of(HandleIn(*this))->flight.mach; }
 int CFlightPlanControllerAssignedData::GetAssignedSpeed(void) const { return Of(HandleIn(*this))->flight.speed; }
 int CFlightPlanControllerAssignedData::GetAssignedHeading(void) const { return Of(HandleIn(*this))->flight.heading; }
 const char* CFlightPlanControllerAssignedData::GetDirectToPointName(void) const { return Of(HandleIn(*this))->flight.direct.c_str(); }
@@ -175,7 +177,8 @@ const char* CFlightPlanControllerAssignedData::GetFlightStripAnnotation(int Inde
 #define UNLESS_LOCKED if (Locked(HandleIn(*this))) return false; Aircraft& aircraft = *Of(HandleIn(*this)); const std::string& callsign = aircraft.flight.callsign
 bool CFlightPlanControllerAssignedData::SetSquawk(const char* sSquawk) { UNLESS_LOCKED; aircraft.flight.squawk = sSquawk; return Log(callsign + " squawk " + sSquawk); }
 bool CFlightPlanControllerAssignedData::SetClearedAltitude(int ClearedAltitude) { UNLESS_LOCKED; aircraft.flight.cleared = ClearedAltitude; return Log(callsign + " level " + std::to_string(ClearedAltitude)); }
-bool CFlightPlanControllerAssignedData::SetFinalAltitude(int FinalAltitude) { UNLESS_LOCKED; aircraft.flight.cruise = FinalAltitude; return Log(callsign + " cruise " + std::to_string(FinalAltitude)); }
+bool CFlightPlanControllerAssignedData::SetFinalAltitude(int FinalAltitude) { UNLESS_LOCKED; if (FinalAltitude > 0) aircraft.flight.cruise = FinalAltitude; return Log(callsign + " cruise " + std::to_string(FinalAltitude)); }
+bool CFlightPlanControllerAssignedData::SetAssignedMach(int AssignedMach) { UNLESS_LOCKED; aircraft.flight.mach = AssignedMach; return Log(callsign + " mach " + std::to_string(AssignedMach)); }
 bool CFlightPlanControllerAssignedData::SetAssignedSpeed(int AssignedSpeed) { UNLESS_LOCKED; aircraft.flight.speed = AssignedSpeed; return Log(callsign + " speed " + std::to_string(AssignedSpeed)); }
 bool CFlightPlanControllerAssignedData::SetAssignedHeading(int AssignedHeading) { UNLESS_LOCKED; aircraft.flight.heading = AssignedHeading; return Log(callsign + " heading " + std::to_string(AssignedHeading)); }
 bool CFlightPlanControllerAssignedData::SetDirectToPointName(const char* sPointName) { UNLESS_LOCKED; aircraft.flight.direct = sPointName; return Log(callsign + " direct " + sPointName); }
@@ -567,6 +570,29 @@ void TestLogin()
 			CHECK(In(window)->Layout().desk->Airports() == (std::vector<std::string>{ "EGCC", "EGGP" }));
 	}
 
+	// A centre with only the board of a tower on the screen. Its IFR traffic is on the one for Area.
+	g_World.controllers[0].callsign = g_World.myself = "MAN_E_CTR";
+	Say(".strips twr");
+	Tick();
+	const auto board = [&](Sample::Position position) { const ESFlightStripBay::Strip* const strip = In(window)->Layout().desk->FindStrip(position, "AFR12"); return strip == nullptr ? ESFlightStripBay::BayId::Hidden : strip->bay; };
+	Aircraft& passing = *Of(HandleOf("AFR12"));
+	const Aircraft before = passing;
+	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "EGPH_APP", "MAN_E_CTR");
+	CHECK(Told("EGPH_APP passed the strip of AFR12. It is on the board AREA"));
+	passing.by = "EGPH_APP";
+	passing.flight.control = Control::OfferedToMe;
+	Tick();
+	CHECK(board(Sample::Position::Tower) == ESFlightStripBay::BayId::Hidden && board(Sample::Position::Area) == ESFlightStripBay::BayId::Offered);
+	passing.by = "MAN_E_CTR";
+	passing.flight.control = Control::Mine;
+	Tick();
+	CHECK(board(Sample::Position::Tower) == ESFlightStripBay::BayId::Hidden && board(Sample::Position::Area) == ESFlightStripBay::BayId::Accepted);
+	passing = before;
+	Tick();
+	CHECK(board(Sample::Position::Area) == ESFlightStripBay::BayId::Hidden);
+	g_World.controllers[0].callsign = g_World.myself = "EGCC_TWR";
+	Tick();
+
 	// Everything on one board. How much of it there is depends on whether the login has radar.
 	Say(".strips all");
 	Tick();
@@ -832,6 +858,10 @@ void TestCommands()
 
 	// Another controller passes a strip.
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "MAN_E_CTR", "EGCC_TWR");
+	Tick();
+	CHECK(Strip(window, "AFR12") == nullptr && Told("MAN_E_CTR passed the strip of AFR12, which is between other airports"));
+	Get("AFR12").rules = 'V';
+	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("AFR12"), "MAN_E_CTR", "EGCC_TWR");
 	CHECK(Strip(window, "AFR12") != nullptr && Told("MAN_E_CTR passed the strip of AFR12"));
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGCC_TWR", "MAN_E_CTR");
 	CHECK(Strip(window, "EZY1LP") == nullptr);
@@ -839,7 +869,7 @@ void TestCommands()
 	// One for a departure that is taxiing at another airport.
 	g_Plugin->OnFlightPlanFlightStripPushed(g_Plugin->FlightPlanSelect("EZY1LP"), "EGGP_GND", "EGCC_TWR");
 	Tick();
-	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is on the ground at another airport"));
+	CHECK(Strip(window, "EZY1LP") == nullptr && Told("EGGP_GND passed the strip of EZY1LP, which is between other airports"));
 }
 
 // The UK Controller Plugin opens its own windows for the releases, on the radar and not below the strips.
@@ -941,6 +971,16 @@ void TestHandoffs()
 	CHECK(In(window)->Popup().Find("240", area));
 	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
 	CHECK(Last("BAW1387 cruise 24000"));
+	Get("BAW1387").filedCruise = 37000;
+	Tick();
+	Say(".strip menu");
+	CHECK(In(window)->Popup().Find("cruise", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(In(window)->Popup().Find("0", area));
+	SendMessageA(In(window)->Popup().Window(), WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
+	CHECK(Last("BAW1387 cruise 37000"));
+	Tick();
+	CHECK(In(window)->Layout().desk->Find("BAW1387")->cruise == 37000);
 
 	// Neither the ATIS, an observer nor myself can be handed anything.
 	const auto button = [&]() { return ESFlightStripBay::Fill(*In(window)->Layout().desk, Sample::Position::Approach, *In(window)->Layout().desk->Find("BAW1387"), BoxId::Next).text; };

@@ -43,6 +43,7 @@ private:
 	void SetCruise(const std::string& callsign, int feet) override;
 	void SetHeading(const std::string& callsign, int degrees) override;
 	void SetSpeed(const std::string& callsign, int knots) override;
+	void SetMach(const std::string& callsign, int hundredths) override;
 	void SetSquawk(const std::string& callsign, const std::string& code) override;
 	void SetDirect(const std::string& callsign, const std::string& fix) override;
 	void SetNote(const std::string& callsign, const std::string& note) override;
@@ -68,6 +69,7 @@ private:
 	void ChooseReleases(bool releases) override;
 	void ChooseTogglesHeadings(bool toggles) override;
 	void OpenRelease(const std::string& callsign, ESFlightStripBay::ReleaseStep step, const RECT& window) override;
+	void Play(ESFlightStripBay::Sound sound) override { m_Sounds.Play(sound); }
 	void StripsChanged() override;
 	void SettingsChanged() override;
 	void NewWindow(ESFlightStripBay::BayWindow& beside) override;
@@ -98,6 +100,7 @@ private:
 
 	ESFlightStripBay::Desk m_Desk;
 	ESFlightStripBay::Painter m_Painter;
+	ESFlightStripBay::SoundPlayer m_Sounds;
 	HWND m_Owner = nullptr;
 	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Windows;
 	std::vector<std::unique_ptr<ESFlightStripBay::BayWindow>> m_Removed;	// until nothing is running in them

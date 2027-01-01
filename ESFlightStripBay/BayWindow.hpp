@@ -2,6 +2,7 @@
 
 #include "Painter.hpp"
 #include "Picker.hpp"
+#include "Sounds.hpp"
 
 #include <set>
 #include <string>
@@ -25,6 +26,7 @@ struct WindowSettings
 	bool collapsed = false;
 	bool maximized = false;		// only when it is apart
 	bool top = false;			// above all other windows, also those of other programs
+	bool sounds = false;		// of strips that are moved, when they are paper
 	RECT place = { 60, 60, 1160, 660 };		// within EuroScope's window
 	RECT apart = { 100, 100, 1300, 860 };	// on the desktop
 	int extent = 360;			// when docked
@@ -67,6 +69,7 @@ public:
 	virtual void ChooseReleases(bool releases) = 0;		// see Desk::SetReleases
 	virtual void ChooseTogglesHeadings(bool toggles) = 0;	// see Desk::SetTogglesHeadings
 	virtual void OpenRelease(const std::string& callsign, ReleaseStep step, const RECT& window) = 0;	// clear of the window, which is on the screen
+	virtual void Play(Sound sound) = 0;
 	virtual void StripsChanged() = 0;
 	virtual void SettingsChanged() = 0;
 	virtual void NewWindow(BayWindow& beside) = 0;
@@ -105,6 +108,7 @@ public:
 	void SetCollapsed(bool collapsed);
 	void SetOpacity(int percent);
 	void SetTop(bool top);
+	void SetSounds(bool sounds);
 	void SetWriting(bool writing);
 	bool Writing() const { return m_Writing; }
 	void Fit() { if (m_Settings.dock != Dock::Apart) Place(); }	// EuroScope's own window has changed
@@ -153,6 +157,7 @@ private:
 	void AskForHeading(const std::string& id, POINT screen);
 	void AskForHeading(const std::string& id, POINT screen, bool fives);	// those that end in 5, where there is a toggle
 	void AskForSpeed(const std::string& id, POINT screen);
+	void AskForSpeed(const std::string& id, POINT screen, bool mach);
 	void AskForSquawk(const std::string& id, POINT screen);
 	void AskForQnh(const std::string& id, POINT screen);
 	void AskForRunway(const std::string& id, POINT screen);
@@ -168,6 +173,8 @@ private:
 	void OpenBayMenu(BayId bay, POINT screen);
 	POINT ToScreen(POINT point) const;
 	POINT Middle() const;
+	void Perform(const std::string& id, Action action, const std::string& controller = std::string());
+	void Play(Sound sound);
 	void Done();	// something has changed
 
 	BayHost& m_Host;

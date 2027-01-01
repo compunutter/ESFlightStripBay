@@ -50,6 +50,9 @@ const Preset kPresets[] =
 	{ "CHECK WHEELS", InfoColour::White },
 };
 
+// Above FL410 levels are 2,000 feet apart. The last one is for Concorde.
+const int kHighest[] = { 43000, 45000, 47000, 49000, 51000, 60000 };
+
 const char* const kColours[] = { "yellow", "orange", "red", "white" };
 
 void Add(PickerContent& content, const std::string& text, const std::string& value, bool on = false)
@@ -594,6 +597,22 @@ void BayWindow::SetTop(bool top)
 	m_Host.SettingsChanged();
 }
 
+void BayWindow::SetSounds(bool sounds)
+{
+	if (sounds == m_Settings.sounds)
+		return;
+	m_Settings.sounds = sounds;
+	Play(Sound::Drop);		// this is what it is like
+	m_Host.SettingsChanged();
+}
+
+// Only strips of paper in their holders make any.
+void BayWindow::Play(Sound sound)
+{
+	if (m_Settings.sounds && m_Settings.look == Look::Paper)
+		m_Host.Play(sound);
+}
+
 void BayWindow::SetWriting(bool writing)
 {
 	m_Writing = writing;
@@ -778,6 +797,7 @@ void BayWindow::Track(POINT point)
 		if (!m_Id.empty())
 		{
 			m_Mode = Mode::Drag;
+			Play(Sound::Lift);
 			m_View.dragged = m_Id;
 			if (m_Window != nullptr)
 				SetTimer(m_Window, kTimerDrag, 60, nullptr);
@@ -829,6 +849,7 @@ void BayWindow::Up(POINT point)
 		}
 		else if (target.valid)
 			m_Host.Strips().Move(Board(), id, target.bay, target.before, target.group);
+		Play(Sound::Drop);		// also when it goes back to where it was
 		Done();
 		return;
 	case Mode::Ink:
@@ -1060,13 +1081,24 @@ void BayWindow::ClickBox(const std::string& id, BoxId box, POINT point)
 	case BoxId::NextSector:
 		AskForController("HANDOFF " + id, screen, [this, id](const std::string& callsign)
 		{
-			m_Host.Strips().Perform(Board(), id, Action::Handoff, callsign);
+			Perform(id, Action::Handoff, callsign);
 			Done();
 		}, false);
 		break;
 	default: break;
 	}
 	Redraw();
+}
+
+// An action may put the strip into another bay, as a hand would.
+void BayWindow::Perform(const std::string& id, Action action, const std::string& controller)
+{
+	Desk& desk = m_Host.Strips();
+	const auto bay = [&] { const Strip* const strip = desk.FindStrip(Board(), id); return strip == nullptr ? BayId::Hidden : strip->bay; };
+	const BayId before = bay();
+	desk.Perform(Board(), id, action, controller);
+	if (bay() != before)
+		Play(Sound::Drop);
 }
 
 void BayWindow::Do(const std::string& id, Action action)
@@ -1077,7 +1109,7 @@ void BayWindow::Do(const std::string& id, Action action)
 		return;
 	if (flight == nullptr || (action != Action::Handoff && action != Action::ToRadar))
 	{
-		desk.Perform(Board(), id, action);
+		Perform(id, action);
 		Done();
 		return;
 	}
@@ -1086,16 +1118,16 @@ void BayWindow::Do(const std::string& id, Action action)
 	const bool online = std::any_of(controllers.begin(), controllers.end(), [&](const OnlineController& controller) { return controller.callsign == flight->nextController; });
 	if (online || action == Action::ToRadar)
 	{
-		desk.Perform(Board(), id, action, online ? flight->nextController : std::string());
+		Perform(id, action, online ? flight->nextController : std::string());
 		Done();
 		return;
 	}
 	AskForController("HANDOFF " + id, Middle(), [this, id](const std::string& callsign)
 	{
 		if (callsign == "release")
-			m_Host.Strips().Perform(Board(), id, Action::Release);
+			Perform(id, Action::Release);
 		else
-			m_Host.Strips().Perform(Board(), id, Action::Handoff, callsign);
+			Perform(id, Action::Handoff, callsign);
 		Done();
 	}, true);
 }
@@ -1153,8 +1185,8 @@ void BayWindow::AskForLevel(const std::string& id, POINT screen)
 			}
 			add(feet);
 		}
-		add(43000);
-		add(45000);
+		for (const int feet : kHighest)
+			add(feet);
 	}
 	Ask(screen, content, [this, id, transition](const std::string& value)
 	{
@@ -1184,8 +1216,8 @@ void BayWindow::AskForCruise(const std::string& id, POINT screen)
 	};
 	for (int feet = 4000; feet <= 41000; feet += 1000)
 		add(feet);
-	add(43000);
-	add(45000);
+	for (const int feet : kHighest)
+		add(feet);
 	Add(content, "AS FILED", "0");
 	const int transition = m_Host.Strips().Transition();
 	Ask(screen, content, [this, id, transition](const std::string& value)
@@ -1261,20 +1293,45 @@ void BayWindow::AskForHeading(const std::string& id, POINT screen, bool fives)
 void BayWindow::AskForSpeed(const std::string& id, POINT screen)
 {
 	const Flight* const flight = m_Host.Strips().Find(id);
+	AskForSpeed(id, screen, flight != nullptr && flight->mach > 0);
+}
+
+void BayWindow::AskForSpeed(const std::string& id, POINT screen, bool mach)
+{
+	const Flight* const flight = m_Host.Strips().Find(id);
 	if (flight == nullptr)
 		return;
 	PickerContent content;
 	content.title = "SPEED " + id;
 	content.typed = true;
-	content.label = "220";
+	content.label = mach ? "78" : "220, or M78";
 	content.columns = 6;
+	Add(content, "KNOTS", "toggle:knots", !mach);
+	Add(content, "MACH", "toggle:mach", mach);
+	AddHeading(content, "");
 	const bool area = m_Host.Strips().RoleFor(Board(), id) == Position::Area;
 	const int from = area ? 160 : 150, to = area || Board() == Position::All ? 350 : 300;
-	for (int knots = from; knots <= to; knots += 10)
+	for (int knots = from; !mach && knots <= to; knots += 10)
 		Add(content, std::to_string(knots), std::to_string(knots), flight->speed == knots);
-	Add(content, "NONE", "0", flight->speed == 0);
-	Ask(screen, content, [this, id](const std::string& value)
+	for (int hundredths = 70; mach && hundredths <= 92; ++hundredths)
+		Add(content, MachText(hundredths), MachText(hundredths), flight->mach == hundredths);
+	Add(content, "NONE", "0", flight->speed == 0 && flight->mach == 0);
+	Ask(screen, content, [this, id, screen, mach](const std::string& value)
 	{
+		if (StartsWith(value, "toggle:"))
+		{
+			AskForSpeed(id, screen, value == "toggle:mach");
+			return;
+		}
+		int hundredths = 0;
+		if (ParseMach(value, mach, hundredths))
+		{
+			m_Host.Strips().SetMach(id, hundredths);
+			Done();
+			return;
+		}
+		if (mach && value != "0")
+			return;
 		if (!IsNumber(value) || value.size() > 3)
 			return;
 		m_Host.Strips().SetSpeed(id, std::atoi(value.c_str()));
@@ -1641,7 +1698,10 @@ void BayWindow::OpenStripMenu(const std::string& id, POINT screen)
 			return;
 		}
 		if (StartsWith(value, "bay:"))
+		{
 			strips.Move(position, id, static_cast<BayId>(std::atoi(value.c_str() + 4)), std::string());
+			Play(Sound::Drop);
+		}
 		else if (value == "cock")
 			strips.Cock(position, id);
 		else if (value == "erase")
@@ -1819,6 +1879,11 @@ void BayWindow::OpenWindowMenu(POINT screen)
 	Add(content, "2ND SCREEN", "dock:" + std::to_string(static_cast<int>(Dock::Apart)), apart && m_Settings.maximized);
 	Add(content, "ALWAYS ON TOP", "top", m_Settings.top);
 	content.choices.back().style = Choice::Style::Tick;
+	if (m_Settings.look == Look::Paper)
+	{
+		Add(content, "SOUND", "sounds", m_Settings.sounds);
+		content.choices.back().style = Choice::Style::Tick;
+	}
 	AddHeading(content, "OPACITY");
 	for (const int percent : { 100, 90, 80, 65 })
 		Add(content, std::to_string(percent) + "%", "opacity:" + std::to_string(percent), m_Settings.opacity == percent);
@@ -1860,6 +1925,8 @@ void BayWindow::OpenWindowMenu(POINT screen)
 			SetOpacity(number);
 		else if (what == "top")
 			SetTop(!m_Settings.top);
+		else if (what == "sounds")
+			SetSounds(!m_Settings.sounds);
 		else if (what == "clearpad")
 			m_Host.ChooseClearsNotes(!m_Host.Strips().ClearsNotes());
 		else if (what == "releases")

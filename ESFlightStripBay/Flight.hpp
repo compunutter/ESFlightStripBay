@@ -27,7 +27,8 @@ struct Flight
 	std::string origin, destination, route, sid, star;
 	std::string departureRunway, arrivalRunway;
 	std::string departureTime;		// estimated off blocks, as "1235"
-	int cruise = 0;
+	int cruise = 0;					// as a controller has changed it, or as filed
+	int filedCruise = 0;
 	int trueAirspeed = 0;
 	int enroute = 0;				// filed time from take-off to landing, in minutes
 
@@ -38,6 +39,7 @@ struct Flight
 	int cleared = 0;
 	int heading = 0;
 	int speed = 0;
+	int mach = 0;					// in hundredths, and then there is no speed
 	std::string direct;
 	GroundState ground = GroundState::None;
 	bool clearance = false;
@@ -97,9 +99,10 @@ public:
 	virtual void SetGroundState(const std::string& callsign, GroundState state) = 0;
 	virtual void SetClearance(const std::string& callsign, bool cleared) = 0;
 	virtual void SetLevel(const std::string& callsign, int feet) = 0;
-	virtual void SetCruise(const std::string& callsign, int feet) = 0;	// 0 for the filed one
+	virtual void SetCruise(const std::string& callsign, int feet) = 0;
 	virtual void SetHeading(const std::string& callsign, int degrees) = 0;
 	virtual void SetSpeed(const std::string& callsign, int knots) = 0;
+	virtual void SetMach(const std::string& callsign, int hundredths) = 0;
 	virtual void SetSquawk(const std::string& callsign, const std::string& code) = 0;
 	virtual void SetDirect(const std::string& callsign, const std::string& fix) = 0;
 	virtual void SetNote(const std::string& callsign, const std::string& note) = 0;
